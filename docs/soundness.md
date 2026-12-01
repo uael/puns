@@ -32,10 +32,13 @@ follows it without a check. So an eager aim is not a requirement but a guarantee
 holds for these reasons:
 
 - No safe code makes a value that holds an eager aim. The field of the aim is an [`InPlace`], which
-  no code but `puns` makes, and no function of `puns` returns such a value or gives a `&mut` to or
-  from one ([No eager aim][api#no-eager-aim]).
+  no code but `puns` makes ([`InPlace`] says why safe code cannot).
+- No function of `puns` returns such a value, which would not be at the place where its pointee was
+  checked, nor gives a `&mut` to or from one, since a write could move it away from its pointee ([No
+  eager aim][api#no-eager-aim]).
 - `puns` gives a `&` to such a value only after its check found the pointee in the bytes that hold
-  both, or where the same aim at the same place of the source proves it ([Checking an
+  both, which must then all be initialized ([Bytes for a pointee][api#bytes-for-a-pointee]), or
+  where the same aim at the same place of the source proves it ([Checking an
   aim][aims#checking-an-aim]).
 - The read follows the reference to the value, whose provenance covers the pointee under the model
   that `puns` follows ([The provenance of a reference to a value with an eager
@@ -219,3 +222,4 @@ assert_eq!(odd.get(), 3);
 [trust]: trust.md
 [uninhabited]: how_puns_decides.md#uninhabited-types
 [valid]: how_puns_decides.md#what-is-a-valid-value
+[api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee

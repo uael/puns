@@ -155,9 +155,9 @@ assert_eq!((note.urgent, &note.text), (true, b"ABC"));
 ## In a constant
 
 Every function of `puns` is a `const fn`, and so is every function that the derive generates. You
-can therefore check bytes in a constant while the program compiles. Since const traits are unstable,
-the implementations of standard traits, such as `From` and `Display`, are not `const` ([Limits of
-Rust][limits#limits-of-rust]). `Result::unwrap` is not `const`: match on the result instead.
+can therefore check bytes in a constant while the program compiles. `Result::unwrap` is not
+`const`: match on the result instead. The implementations of standard traits are not `const` either
+([Limits of Rust][limits#limits-of-rust]).
 
 A check of an address does not compile in a constant, because `core` calls reading an address as an
 integer undefined behavior in const evaluation, and says that using the integer stops the evaluation
@@ -295,10 +295,8 @@ meets the `valid(..)` ranges of the source, though not always its rules ([Writin
 
 ### No eager aim
 
-`D` holds no eager [aim][aims]. For a `&mut`, `S` holds none either. So a reference to a value
-that holds one is made only by the functions that return a `&D`, which check its pointee, or prove
-it by the same aim at the same place of the source. [Checking an aim][aims#checking-an-aim] says
-why.
+`D` holds no eager [aim][aims]. For a `&mut`, `S` holds none either ([Eager
+aims][soundness#eager-aims] says why).
 
 ### Bytes for a pointee
 
@@ -325,7 +323,6 @@ check looks for its pointee in the bytes of the source.
 [`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_ref.html
 [`try_pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun.html
 [aims]: aims.md
-[aims#checking-an-aim]: aims.md#checking-an-aim
 [how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
@@ -339,3 +336,4 @@ check looks for its pointee in the bytes of the source.
 [limits#limits-of-rust]: limits.md#limits-of-rust
 [limits#not-yet]: limits.md#not-yet
 [in_practice#reading-again-after-a-write]: in_practice.md#reading-again-after-a-write
+[soundness#eager-aims]: soundness.md#eager-aims

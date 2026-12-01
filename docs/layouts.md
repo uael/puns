@@ -187,21 +187,27 @@ one algorithm, from the layouts of the fields of the variants. Without the `unst
 - *Which one*: the niche if it makes the enum smaller than the tag, or as large with more free
   values left, and the tag otherwise.
 
-The assumption applies to an enum each of whose variants has at most one field, or several fields
-that all have the same alignment, none of which has size 0, and that give the same bytes in every
-order: all bytes of any value without rules, or all of the same layout, fixed at any depth. If the
-largest variant holds a scalar whose values Rust restricts, its niche must be in a scalar whose
-valid values `puns` knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of an
-enum whose layout Rust specifies or `puns` assumes. It must be at the same place in every layout
-that Rust allows, and no other such scalar of the variant may have as many free values. So the
-largest variant may not have several fields that hold such scalars. On stable Rust, only `core` and
-`std` make niches (`bool`, `char`, `NonZero`, references and other pointers that are never null, the
-tags of enums, and a few types of `std`), and any other type has the niches of its fields. So the
-values that a scalar declared by hand ([`Scalar`]) accepts never give a niche. Its `Spec` may
-declare the type that its bytes are ([`Spec::stored_as`]), such as the `NonZero` that a
-`repr(transparent)` struct holds. The niche is then that type's, in its own bytes. Otherwise the
-enum that would hold it there is not assumed. A variant without values that is not absent is not
-assumed either. Every other enum of the `Rust` representation has an unspecified layout.
+The assumption applies to an enum that meets all of these conditions:
+
+- Each variant has at most one field, or several fields that all have the same alignment, none of
+  which has size 0, and that give the same bytes in every order: all bytes of any value without
+  rules, or all of the same layout, fixed at any depth.
+- If the largest variant holds a scalar whose values Rust restricts, its niche is in a scalar whose
+  valid values `puns` knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of
+  an enum whose layout Rust specifies or `puns` assumes.
+- That niche is at the same place in every layout that Rust allows, and no other such scalar of the
+  variant has as many free values. So the largest variant does not have several fields that hold
+  such scalars.
+- Each variant without values is absent.
+
+Every other enum of the `Rust` representation has an unspecified layout.
+
+On stable Rust, only `core` and `std` make niches (`bool`, `char`, `NonZero`, references and other
+pointers that are never null, the tags of enums, and a few types of `std`), and any other type has
+the niches of its fields. So the values that a scalar declared by hand ([`Scalar`]) accepts never
+give a niche. Its `Spec` may declare the type that its bytes are ([`Spec::stored_as`]), such as the
+`NonZero` that a `repr(transparent)` struct holds. The niche is then that type's, in its own bytes.
+Otherwise the enum that would hold it there is not assumed.
 
 Where the assumption applies, `puns` computes the layout of the enum from the layouts of its fields
 and the alignments of the integers of the target. A `const` compares it with the layout that the
@@ -236,30 +242,40 @@ others, depending on the crate and the path of the type as well.
 
 Stable Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name`
 cannot be called. So `puns` gives a type an *identity*, a name together with the identities of the
-types it is made of. An identity has two uses, and no other. It tells whether two parts with an
-unspecified layout, proven neither field by field nor by the layout that `puns` assumes, are of the
-same type. And it tells whether the pointees of two eager aims are of the same type, so that the
-same aim proves itself ([Checking an aim][aims#checking-an-aim]). The identity of a generic type is
-made of the identities of its parameters, never of their layouts, so that a type that holds itself
-through a generic type has one. A layout that Rust specifies, or that `puns` assumes, is compared by
-its parts, never by an identity. The primitive types, the types of [`num`], arrays, slices, tuples,
-`Option`, `Result`, `MaybeUninit` and `ManuallyDrop` have identities. A part that is a
-`ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
-But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
+types it is made of. An identity has two uses, and no other:
+
+- It tells whether two parts with an unspecified layout, proven neither field by field nor by the
+  layout that `puns` assumes, are of the same type. Two such parts are of one type only if their
+  layouts are the same as well.
+- It tells whether the pointees of two eager aims are of the same type, so that the same aim proves
+  itself ([Checking an aim][aims#checking-an-aim]). Two such pointees are of one type if their
+  identities are: the analysis reads no layout of a pointee there, so two types must never have
+  one identity.
+
+A layout that Rust specifies, or that `puns` assumes, is compared by its parts, never by an
+identity. A type whose parts all have the same layout in every build, such as a generic `repr(C)`
+struct of a `u8` and a `PhantomData<T>`, needs no identity.
+
+These types have an identity:
+
+- The primitive types, the types of [`num`], arrays, slices, tuples, `Option`, `Result`,
+  `MaybeUninit` and `ManuallyDrop`.
+- A type that derives `Pun`, made as [The identity of a type and the compiler][trust-identity] says,
+  from what no path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A
+  generic one has an identity only where its type parameters are bounded as [Generic
+  types][macro@Pun#generic-types] says.
+
+The identity of a generic type is made of the identities of its parameters, never of their
+layouts, so that a type that holds itself through a generic type has one. A `PhantomData`, a
+[`Scalar`] implemented by hand, and a type with a parameter that has none, have no identity. A part
+with an unspecified layout that holds one of them proves itself only with the feature, unless it is
+proven field by field, and the refusal says so. A part that holds a scalar of
+[`Spec::maybe_uninit`] is the same type as nothing, itself included.
+
+A part that is a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives
+them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
 `struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
-`Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently. The derive makes the
-identity of a type as [The identity of a type and the compiler][trust-identity] says, from what no
-path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A generic type that
-derives `Pun` has an identity only where its type parameters are bounded as [Generic
-types][macro@Pun#generic-types] says. A `PhantomData` and a [`Scalar`] implemented by hand have
-none, nor has a type with a parameter that has none. A part with an unspecified layout that holds
-one of them proves itself only with the feature, unless it is proven field by field, and the refusal
-says so. A type whose parts all have the same layout in every build, such as a generic `repr(C)`
-struct of a `u8` and a `PhantomData<T>`, needs no identity. A part that holds a scalar of
-[`Spec::maybe_uninit`] is the same type as nothing, itself included. Two parts with an unspecified
-layout are of one type only if their layouts are the same as well. Two pointees of eager aims are of
-one type if their identities are: the analysis reads no layout of a pointee there, so two types must
-never have one identity.
+`Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently.
 
 [`-Zrandomize-layout`]: https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/randomize-layout.html
 [`mem::discriminant`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.discriminant.html

@@ -46,8 +46,7 @@ What a struct asks of its values with `#[pun(valid(..))]` and with its rules is 
 type does not enforce it: code can write its fields directly or through a pun, private fields
 included. `puns` checks a requirement only when it reads bytes. After a write, a getter of
 `#[pun(get(..))]` may panic, and a [region][macro@Pun#regions] may no longer fit in its field. An
-eager [aim](#aims) is not a requirement but a guarantee, since no safe code makes or writes a value
-that holds one ([Eager aims][soundness#eager-aims]).
+eager [aim](#aims) is not a requirement but a guarantee ([Eager aims][soundness#eager-aims]).
 
 The analysis relies only on validity. A pun makes a `D` only from bytes that are a valid `D`, and a
 reference to a `D` only at an address [properly aligned] for `D`. The requirements of `D` hold of

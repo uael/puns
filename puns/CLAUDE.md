@@ -21,7 +21,8 @@ The library: `#![no_std]`, no dependency but the derive.
   [Layout independence](../docs/layouts.md#layout-independence),
   [Requirements](../docs/how_puns_decides.md#requirements), `Scalar`, the "Safety" of `Pun`, and
   [What the derive trusts](../docs/trust.md).
-- What is not done yet is in [Not yet](../docs/limits.md#not-yet).
+- What is not done yet is in [Not yet](../docs/limits.md#not-yet), and how each item would be done,
+  and what it would cost, in [Not done yet](#not-done-yet).
 
 `cargo doc --no-deps -p puns --document-private-items` renders the private modules, but `view` is
 `#[doc(hidden)]`, so read its documentation in the source.
@@ -96,13 +97,14 @@ The other invariants that cross modules are in the chapters that the first secti
   the aim meets, and on the provenance of the reference ([The provenance of a reference to a value
   with an eager
   aim](../docs/what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
-  There is one read for each pointee, `name(&self)` over `aim_of`, and none from a pointer. Its
-  tests are the module `reads` of `tests/aims.rs` ([Miri](../docs/testing.md#miri)). `aim_mut`
-  writes a pointee from a pointer to the bytes that unsafe code owns, and names an aim by its name,
-  a field of the constant `AIMS` that the derive writes (`AimOf`). The derive writes no method that
-  writes a pointee: such a method would be `unsafe`, and would call a function that the crate path
-  names. The length of a pointee that stores it is read from its sized fields or before its value
-  only, by the check and by the read (`Layout::stores_length`, `validate::own_length`), so the read
+  The one safe read of a pointee is `name(&self)`, over `aim_of`. `Thin::get` is the `unsafe` read
+  from a pointer, for code that owns the bytes. The tests of the safe read are the module `reads` of
+  `tests/aims.rs` ([Miri](../docs/testing.md#miri)). `aim_mut` writes a pointee from a pointer to
+  the bytes that unsafe code owns, and names an aim by its name, a field of the constant `AIMS` that
+  the derive writes (`AimOf`). The derive writes no method that writes a pointee: such a method
+  would be `unsafe`, and would call a function that the crate path names. The length of a pointee
+  that stores it is read from its sized fields or before its value only, by the check and by the
+  read (`Layout::stores_length`, `validate::own_length`), so the read
   never meets a length that the check accepted and it cannot read.
 - A layout cannot hold itself, so an aim holds the size, the alignment and the identity of its
   pointee, and the pointee is reached through `Pun::Rules` (`Rules::Pointee`), so that the type of a
@@ -179,8 +181,20 @@ The frames that the check of each value takes are counted from the lists of its 
 (`validate::frames`, `validate::steps_frames`), which follow the calls of the validation, so a
 change of these calls changes them, and `puns-model/tests/frames.rs` compares them with the frames
 that `rustc` counts. The count leaves out a pointee that must be aligned, which a `const` never
-checks since it cannot read an address. [Bounds of the
-checks](../docs/limits.md#bounds-of-the-checks) states what this gives a check in a `const`.
+checks since it cannot read an address. A check nests values in place only while the 128 frames
+leave room for the loop of a type and for the deepest calls of the check of one of its values, the
+evaluation of its rules included. Of the 128, it leaves 9 to the `const` and to the functions
+between the `const` and the function of `puns` that it calls, and 8 to calls that it does not count.
+The `from_head` and `from_bytes` that the derive writes for a view enum reach the check through 4
+more calls, and one more for each base of the variant, which take frames of the 9.
+
+So a check stays within the 128 frames whatever the depth of the data, if the pointees that hold
+eager aims are of one type, if two such values fit, and if the value at the top is no deeper. What
+the loops do not take nests in place: the pointees past the 64 entries of the loops, those of a
+type without an identity, and those that never wait, at the cursor of their struct. These nest up
+to `AIM_PARTS` parts in place, and again in each loop, at most 3 frames for each part. Each loop
+of another type adds the frames of one of its values, and a shared aim the frames of a check of its
+own. [Bounds of the checks](../docs/limits.md#bounds-of-the-checks) states what this gives a user.
 
 In the value of a loop, every such pointee waits for a loop: the first in a register, the others in
 64 entries in the frame of the first loop, one above another, and one whose type has a loop lower on
@@ -274,3 +288,59 @@ times. The benchmark takes minutes to build (release, LTO), and is not a check o
 `PUNS_BENCH_RUNS=1000` and `PUNS_BENCH_SIDE=puns` (or `hand`), it runs a case that many times
 instead, for `valgrind --tool=callgrind --toggle-collect='*checks*runs*'`, which gives a count of
 instructions per check that a loaded machine does not change.
+
+## Not done yet
+
+How each item of [Not yet](../docs/limits.md#not-yet) would be done, and what it would cost, in its
+order there.
+
+- **`Vec`, `String` and maps.** Their contents are behind a pointer to memory that the source does
+  not hold, which no aim reaches, and `puns` is `no_std` without `alloc`. It would take a part that
+  leads out of the checked bytes, and `alloc` behind a feature.
+- **Precise `head_mut` and `tail_mut`.** The operations of a rule show which fields and bytes it
+  reads, so `analysis::cut` could allow a rule over other fields only, and an enum all of whose
+  variants accept what is written. A `pun_mut` of a whole value does not require this of rules, so
+  the parts and `pun_mut` would be made consistent, by allowing more of the parts or by requiring
+  more of `pun_mut`.
+- **Ranges from conditions.** Narrowing (`narrow.rs`) uses how a value is computed and the reads
+  that succeeded, not a comparison that held. It would follow the branches of a comparison. The
+  walks of `Font` in `examples/images.rs` show the case: their states are a power of two and its
+  exponent, bounded only by their conditions.
+- **Rules implied by other rules.** A prover of arithmetic over the operations of rules, which is
+  unbounded in general. Checking such a rule is sound, and the model check does not count it as
+  imprecise.
+- **A checked pun from an enum to a type that is not an enum.** One relation of the target for each
+  variant of the source whose tag it may accept, so the analysis grows with the variants.
+- **Checking only what is not proven.** Marks that tell the validation which elements, fields and
+  parts are proven, so that it skips them. The marks of the analysis tell parts apart, not
+  elements, and not the fields of a union.
+- **Atomics, `Cell` and `UnsafeCell`.** A layout that says that its bytes may change through a
+  `&`, which the functions that return a `&` refuse, where the `# Safety` of `Pun` now excludes an
+  `UnsafeCell`, and the alignment of an atomic, which is not that of its integer.
+- **More enums of the `Rust` representation assumed.** Each case needs the choice of `rustc`
+  measured and stated as part of the assumption (`assume.rs`).
+- **`Wrapping` and `Saturating`.** An implementation of `Pun` each, with the layout of their
+  integer.
+- **`repr(transparent)` enums with fields.** The derive would read the representation and give the
+  enum the layout of its field, as it does for a `repr(transparent)` struct.
+- **A rule that two variants of a view share.** The later variants with a rule that failed, over the
+  same extent at the same place (`Layout::same_extent`, `Layout::has_rule`), could be skipped at
+  once, and the validation would then report which rule failed. Every check would carry that
+  report, where it is now a `bool` that the optimizer folds.
+- **Checked front and back of a typed value.** Four public functions, over the check that
+  `from_head` and `from_tail` make.
+- **A byte order that a value gives.** A scalar whose byte order is read at run time, which every
+  proof of a layout that holds it would take as unknown.
+- **A value from what its type fixes.** A function that writes the constant fields, and the fields
+  that a `size` or `len` rule reads where the rule reads one field as it is. A rule is not
+  invertible in general.
+- **Fields of fields, and floating-point fields, in rules.** The derive would check the offset of
+  `header.length` or `magic[0]` against the layout of the field, as a scalar of that size there, as
+  it does for the fields of the struct.
+- **The functions of rules in getters.** A getter would evaluate an expression of rules with the
+  evaluator of `layout`, instead of being the Rust code that the derive writes.
+- **A size to the end of what holds the value.** A rule value that depends on the bytes that hold
+  the value, which `from_head` knows and a reference to the value does not.
+- **Choices and recursion in a sequence of types.** A layout that holds itself, which the analysis
+  cannot build in `const` without a bound, and a choice among types at one place, which is a view
+  within a struct.

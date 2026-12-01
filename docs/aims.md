@@ -47,13 +47,9 @@ copy](#the-order-of-the-pointees) shares no byte with another, so the time of a 
 the bytes. A pointee at the cursor is within its struct and shares no byte with the other
 pointees there, so regions nest at any depth that the parts allow.
 
-A value that holds an eager aim exists only where its pointee was checked, so code reads the pointee
-without a check, through a safe method that the derive writes. This is why no function makes such a
-value: the value would not be at the place where its pointee was checked. No function gives a `&mut`
-to or from one either, since a write could move it away from its pointee, and a `try_` function
-checks one only from a source whose bytes are all initialized, since the check reads the pointee in
-them. [No eager aim][api#no-eager-aim] and [Bytes for a pointee][api#bytes-for-a-pointee] state
-these conditions. Only the same aim, at the same place of the source, with a pointee of the same
+A value that holds an eager aim exists only where its pointee was checked, so a safe method that
+the derive writes reads the pointee without a check ([Eager aims][soundness#eager-aims] says why
+this holds). Only the same aim, at the same place of the source, with a pointee of the same
 identity, proves one, since its pointee was checked where the source was made. So a `Pair<O: Pun>`
 that points at a `Pair<O>` proves itself, and a `Pair<O>` with an unbounded `O` does not ([Generic
 types][macro@Pun#generic-types]). A union does not hold an eager aim: which of its fields its bytes
@@ -82,7 +78,9 @@ it, and of the value that the check reads: after it for [`from_head`], [`from_by
 functions, before it for [`from_tail`]. Bytes that no aim reaches may be between them. So no two
 pointees share a byte, and none overlaps a value that holds the aim of another. A cycle, which
 reaches a pointee again, fails the check with [`Error::Validity`]. The pointees form a tree, which a
-write of a pointee with [`aim_mut`] relies on. The check keeps one cursor, the end of the last
+write of a pointee with [`aim_mut`] relies on: in bytes that one check accepted, as `nearest` loads
+a region, the pointee of an aim that the check claimed is reached through that aim only, unless what
+a shared aim reaches overlaps it. The check keeps one cursor, the end of the last
 pointee, and, for a pointee that waits for a loop, where the pointees after it start, which bound
 its own.
 
@@ -158,11 +156,10 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [`Pointee`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pointee.html
 [trait-pun]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pun.html
 [`Thin`]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.Thin.html
-[api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee
-[api#no-eager-aim]: api.md#no-eager-aim
 [how_puns_decides#aims]: how_puns_decides.md#aims
 [macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#generic-types
 [limits#bounds-of-the-checks]: limits.md#bounds-of-the-checks
 [macro@Pun#aims]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#aims
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions
 [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
+[soundness#eager-aims]: soundness.md#eager-aims

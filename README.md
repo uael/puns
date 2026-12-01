@@ -83,6 +83,10 @@ This is at byte 0 of the target.
 `cargo build` reports refusals, but `cargo check`, and therefore your editor, doesn't. [Compile-time
 errors] says why, and explains each message.
 
+```sh
+cargo add puns
+```
+
 ### Reading a packet
 
 Binary formats fix the byte order of their integers, so [`puns::num`][num] has integers of each
@@ -209,8 +213,9 @@ enum OldItem {
   Potion { heal: u8, cursed: bool } = 1,
 }
 
-// Version 2 keeps the tags and fields of version 1, and adds a key of the same size. Its door is a
-// byte where 0 is `None`, a key that opens every door, as `core` stores an `Option<NonZero<u8>>`.
+// Version 2 keeps the tags and fields of version 1, and adds a key of the same size. `door` is
+// `None` for a key that opens every door. `core` stores an `Option<NonZero<u8>>` in one byte, with
+// `None` as 0, so the key keeps the size of the other variants.
 #[derive(Pun, Debug, PartialEq)]
 #[repr(u8)]
 enum Item {
@@ -310,11 +315,12 @@ Rust's own Safe Transmute project compares the two types as well, inside the com
 - Deriving `Pun` bypasses your constructors. Any code can then make a value of the type from bytes
   and read or write its fields, private ones included: don't derive it on a type with a private
   invariant ([details][deriving]).
-- Without a `repr`, the compiler is free to change the layout of a type, and `puns` refuses
-  anything that depends on it unless you turn on the [`unstable` feature][unstable]. For most
-  enums, `Option` and `Result` included, `puns` assumes the layout that `rustc` gives them, and
-  fails to compile if `rustc` ever lays one out otherwise. For data that leaves the program, use
-  the integers of [`puns::num`][num], like `u32be`, whose byte order is the same on every target.
+- Without a `repr`, the compiler is free to change the layout of a type, and `puns` refuses anything
+  that depends on it unless you turn on the [`unstable` feature][unstable]. For [most
+  enums][assumed], `Option` and `Result` included, `puns` assumes the layout that `rustc` gives
+  them, and fails to compile if `rustc` ever lays one out otherwise. For data that leaves the
+  program, use the integers of [`puns::num`][num], like `u32be`, whose byte order is the same on
+  every target.
 
 [Limits, and what is not done yet][limits] lists the other limits, and [Compile-time
 errors] what to expect of the messages.
@@ -322,8 +328,8 @@ errors] what to expect of the messages.
 ### Performance
 
 The chart shows the time of each check by `puns` relative to the same check written by hand. The
-main cost is the time to build. [Measured performance][performance-time] has the numbers and how
-they were measured, and the chapter has the machine code and the build times.
+main cost is the time to build. [Measured performance][performance-time] has the numbers, how they
+were measured, the machine code and the build times.
 
 [![Time of each check by puns, relative to the same check written by hand][chart]][performance]
 
@@ -394,6 +400,7 @@ additional terms or conditions.
 [rules]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/rules.md
 [aims]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/aims.md
 [performance]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md
+[assumed]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/layouts.md#what-puns-assumes
 [chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.1/docs/charts/checks.svg
 [ci-badge]: https://github.com/uael/puns/actions/workflows/ci.yml/badge.svg?branch=main
 [ci]: https://github.com/uael/puns/actions/workflows/ci.yml?query=branch%3Amain

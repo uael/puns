@@ -2559,17 +2559,22 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// all of them wait at once, in any order of the visit, and the entries of a fixed stack are
 /// finite.
 ///
-/// A check that reaches no shared aim takes at most 36.7 KiB of stack in a build without
-/// optimizations on x86-64, and 38.1 KiB on aarch64, and at most 2.9 KiB and 3.0 KiB with them,
-/// whatever the depth of the data, and one that reaches a shared aim at most twice that, and, for
-/// each loop of another type that runs within a loop and for one pointee without eager aims, what
-/// its parts nest (Rust 1.99 on Linux: the stack of a thread filled with a pattern below the frame
-/// that calls the check, then the deepest byte that the check changed, on data of the shapes of
-/// `tests/aims.rs`, a list, a pair, trees, an object of a JSON document, a cycle of three types,
+/// A check that reaches no shared aim takes at most 36.7 KiB of stack on x86-64 and 38.1 KiB on
+/// aarch64 in a build without optimizations, and 2.9 KiB and 3.0 KiB with them, whatever the depth
+/// of the data. One that reaches a shared aim takes at most twice that, and, for each loop of
+/// another type that runs within a loop and for one pointee without eager aims, what its parts
+/// nest.
+///
+/// These figures are the deepest byte that the check changed in the stack of a thread, filled with
+/// a pattern below the frame that calls the check, on data of the shapes of `tests/aims.rs`, 3 to
+/// 100,000 deep: a list, a pair, trees, an object of a JSON document, a cycle of three types,
 /// expressions, combs, a list behind a shared pointer, and a list whose value in a loop lends
-/// another through a shared pointer, 3 to 100,000 deep, and a cycle of three types whose last value
-/// lends another such cycle, which takes the most of these, 49.2 KiB and 51.3 KiB, 5.2 KiB and
-/// 5.4 KiB). A check that takes no loop takes what a check without loops takes, at most 30 KiB and
+/// another through a shared pointer. A cycle of three types whose last value lends another such
+/// cycle takes the most: 49.2 KiB on x86-64 and 51.3 KiB on aarch64 without optimizations, and
+/// 5.2 KiB and 5.4 KiB with them. They were measured with Rust 1.99.1 on the Linux runners of
+/// GitHub, and their revision and date are not recorded.
+///
+/// A check that takes no loop takes what a check without loops takes, at most 30 KiB and
 /// 1.2 KiB: the entries of the loops, 1.6 KiB on a target of 64 bits, are in the frame of the first
 /// loop (`start`), which is never inlined. The frames of the validation are about half as large on
 /// `thumbv7em-none-eabihf`, in its assembly without optimizations, so about 19 KiB there, which is

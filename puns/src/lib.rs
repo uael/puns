@@ -26,6 +26,7 @@
 //! [testing]: reference::testing
 //! [deriving]: reference::soundness#what-deriving-pun-means
 //! [unstable]: reference::layouts
+//! [assumed]: reference::layouts#what-puns-assumes
 #![doc = include_str!("../README.md")]
 #![cfg_attr(not(test), no_std)]
 // Every public item has documentation, as docs.rs counts it. CI checks that each item that rustdoc
@@ -181,7 +182,7 @@ pub use layout::{crc32, sum16};
 ///
 /// The functions of a view return what trying the variants in order would return, but check each
 /// variant at most once, and only for what is not already known about it. A variant is skipped as
-/// soon as the bytes do not match its first constrained scalar, such as an EtherType. A variant is
+/// soon as the bytes do not match its first restricted scalar, such as an EtherType. A variant is
 /// decided after its *base*: the first later variant to which [`pun_ref`] of it is proven, and from
 /// which [`try_pun_ref`] to it compiles. It fails if its base fails, and is checked only for what
 /// its base does not prove. In the view `AnyFrame` of [`ethernet.rs`], a
@@ -233,16 +234,18 @@ pub use layout::{crc32, sum16};
 ///
 /// ## `assert`
 ///
-/// `#[pun(assert(EXPR))]`, on a struct: `EXPR` is true of a value.
+/// `#[pun(assert(EXPR))]`, on a struct: `EXPR` is true of a value ([a header and its
+/// data](crate::reference::in_practice#a-header-and-its-data)).
 ///
 /// ## `len`
 ///
 /// `#[pun(len = EXPR)]`, on the last field of a struct: `EXPR` is the number of elements of the
-/// field if it is an array, a slice or a `str`, whose elements are its bytes. Otherwise it is the
-/// number of elements of the array, slice or `str` that ends the struct of the field, or the
-/// struct that ends that struct, and so on. The derive compiles `len` only if the field is or ends
-/// with one of these, as a length needs elements ("`len` is about a last field that is or ends
-/// with an array, a slice or a `str`").
+/// field if it is an array, a slice or a `str`, whose elements are its bytes ([a header and its
+/// data](crate::reference::in_practice#a-header-and-its-data)). Otherwise it is the number of
+/// elements of the array, slice or `str` that ends the struct of the field, or the struct that ends
+/// that struct, and so on. The derive compiles `len` only if the field is or ends with one of
+/// these, as a length needs elements ("`len` is about a last field that is or ends with an array, a
+/// slice or a `str`").
 ///
 /// ## Aims
 ///
@@ -317,7 +320,9 @@ pub use layout::{crc32, sum16};
 /// each aligned for its type by its offset in the struct, after what it stores before it. A region
 /// with `= EXPR` is that many bytes, one without is as large as what its type stores, and the last
 /// one without takes whatever remains. A region without a type is bytes, `[u8]`. The field of eager
-/// regions is written `InPlace<[u8]>` (or an `InPlace` of an array of bytes).
+/// regions is written `InPlace<[u8]>` (or an `InPlace` of an array of bytes). [Bit fields and
+/// regions](crate::reference::in_practice#bit-fields-and-regions) and [a region with a
+/// type](crate::reference::in_practice#a-region-with-a-type) show both kinds.
 ///
 /// Since safe code may change the fields of a value after it is checked, a lazy region that does
 /// not fit in the field is truncated, and a region whose expression fails takes the rest of the
@@ -327,12 +332,13 @@ pub use layout::{crc32, sum16};
 /// ## `valid`
 ///
 /// `#[pun(valid(0x45..=0x4f, 0x60))]`, on a field of a struct, of an enum with fields that is not a
-/// view, or of a union: the field has one of these values, its bits read as an unsigned integer in
-/// its byte order, so `0xff` is `-1i8`. Each item is a value or a range of unsigned integer
-/// literals, or of constants of an unsigned integer type. A range may omit either bound: the start
-/// is then 0, and the end the greatest unsigned integer of the size of the field. Like a rule,
-/// `valid` is a [requirement](crate::reference::how_puns_decides#requirements): safe code can write
-/// any value to the field.
+/// view, or of a union: the field has one of these values ([a header and its
+/// data](crate::reference::in_practice#a-header-and-its-data)), its bits read as an unsigned
+/// integer in its byte order, so `0xff` is `-1i8`. Each item is a value or a range of unsigned
+/// integer literals, or of constants of an unsigned integer type. A range may omit either bound:
+/// the start is then 0, and the end the greatest unsigned integer of the size of the field. Like a
+/// rule, `valid` is a [requirement](crate::reference::how_puns_decides#requirements): safe code can
+/// write any value to the field.
 ///
 /// The derive compiles `valid` only if it meets these conditions:
 ///
@@ -356,12 +362,13 @@ pub use layout::{crc32, sum16};
 /// ## `get`
 ///
 /// `#[pun(get(name: Type = EXPR, ..))]`, on a struct: generates `const fn name(&self) -> Type`,
-/// which returns `(EXPR) as Type`, such as a bit field, and is as visible as the struct. `EXPR` is
-/// not a rule but any Rust expression that a `const fn` may evaluate. In it, the name of an
-/// unsigned integer field, or `self.name`, is the value of that field as a `u128`, unless a `let`
-/// or a closure declares that name. The field is read by reference, or copied in a packed struct.
-/// The method panics where its code panics, such as on a division by zero, even on a value that met
-/// the rules of the struct when it was checked, since a rule is a
+/// which returns `(EXPR) as Type`, such as a bit field ([bit fields and
+/// regions](crate::reference::in_practice#bit-fields-and-regions)), and is as visible as the
+/// struct. `EXPR` is not a rule but any Rust expression that a `const fn` may evaluate. In it, the
+/// name of an unsigned integer field, or `self.name`, is the value of that field as a `u128`,
+/// unless a `let` or a closure declares that name. The field is read by reference, or copied in a
+/// packed struct. The method panics where its code panics, such as on a division by zero, even on a
+/// value that met the rules of the struct when it was checked, since a rule is a
 /// [requirement](crate::reference::how_puns_decides#requirements) that a write may break.
 ///
 /// Where the method is used, it compiles only if the fields that `EXPR` names are unsigned
@@ -370,8 +377,9 @@ pub use layout::{crc32, sum16};
 ///
 /// ## `tag`
 ///
-/// `#[pun(tag(Key = Type, ..))]`, on a struct: implements [`Tag<Key>`](Tag) with `type Tag =
-/// Type`. Where the struct is carried next to a tag `Key`, that tag must be a `Type`.
+/// `#[pun(tag(Key = Type, ..))]`, on a struct: implements [`Tag<Key>`](Tag) with `type Tag = Type`.
+/// Where the struct is carried next to a tag `Key`, that tag must be a `Type` ([a
+/// tag](crate::reference::in_practice#a-tag)).
 ///
 /// ## `bound`
 ///
@@ -835,22 +843,17 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// struct with a `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no code but `puns`
 /// makes.
 ///
-/// `puns` makes one only in the samples from which it finds the layout of an enum of the `Rust`
-/// representation that holds one, such as an `Option` of a pointer: values of the enum in
-/// `MaybeUninit`s, in constants, which its analysis reads at compile time, and which give no
-/// value and no reference to safe code.
+/// Without it, safe code could make a value whose aim leads nowhere, and `pun_ref` would make it a
+/// reference to a type with the same aim, which the same aim proves, and whose read would then
+/// follow it. With it, no safe code makes a value of a struct that holds one, so the safe read of
+/// a pointee needs no check ([Eager aims](crate::reference::soundness#eager-aims)).
 ///
 /// It is `repr(transparent)` over `T`, which a struct reads with [`InPlace::get`], and whose
 /// layout and values are those of the field in the layout of the struct. Its field is private, it
-/// is not a [`Pun`] type, so no pun makes one, and it is neither `Clone`, `Copy` nor `Default`. So
-/// no safe code makes a value of a struct that holds one, nor a reference to one but through
-/// `puns`, which gives a reference to such a value only where it checked its pointees, or where
-/// the same aim at the same place of a source proves them: the reads of the pointees, which the
-/// derive writes, are safe, and check nothing.
-///
-/// Without it, safe code could make a value whose aim leads nowhere, and `pun_ref` would make it a
-/// reference to a type with the same aim, which the same aim proves, and whose read would then
-/// follow it.
+/// is not a [`Pun`] type, so no pun makes one, and it is neither `Clone`, `Copy` nor `Default`.
+/// `puns` makes one only in the [samples](crate::reference::trust#enums-with-fields) of an enum of
+/// the `Rust` representation that holds one, in constants that its analysis reads at compile time,
+/// and that give safe code no value and no reference.
 ///
 /// # Values made by unsafe code
 ///
@@ -4173,31 +4176,32 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///
 /// The caller must ensure that:
 ///
-/// - `holder` points to a value of `S`, valid for reads, whose bytes that its rules read, and the
-///   bytes of its tail, are initialized, and over which the expressions of the aim succeed.
-/// - Where the aim says, there is a value of its pointee, aligned, that is valid as Rust requires
-///   of the referent of a reference to it, of the size that the aim gives, and, if its extent is
-///   what it stores and it is unsized, the length before it (a `Thin`), or that its `size` or `len`
-///   rule gives from its sized fields, is the length of its tail.
+/// - `holder` points to a value of `S`, valid for reads.
+/// - The bytes of that value that its rules read are initialized.
+/// - The bytes of its tail are initialized.
+/// - The expressions of the aim succeed over that value.
+/// - Where the aim says, there is a value of its pointee, aligned for its type.
+/// - That value is valid as Rust requires of the referent of a reference to it.
+/// - That value has the size that the aim gives. If the extent of the aim is what the pointee
+///   stores and the pointee is unsized, its length is the one before it (a `Thin`), or the one
+///   that its `size` or `len` rule gives from its sized fields.
 /// - `holder` has the provenance of the bytes of that pointee.
-/// - For `'a`, the bytes of the pointee are accessed only through the result, and the bytes of the
-///   value are not written.
+/// - For `'a`, the bytes of the pointee are accessed only through the result.
+/// - For `'a`, the bytes of the value at `holder` are not written.
 /// - What is written through the result leaves a valid value at every pointee that a shared aim
-///   reaches, its own and those of the aims within it at any depth, and that overlaps the bytes
-///   written, as its check found one there: a read of these aims, safe too, trusts it without a
-///   check.
+///   reaches and that overlaps the bytes written: its own, and those of the aims within it at any
+///   depth. A read of these aims, safe too, trusts the value that its check found there.
 ///
-/// A value that a function of `puns` checked with its eager aims meets the first two, such as one
-/// that a reference that `puns` returned points to, or a value within one. Unsafe code that writes
-/// a value with an eager aim, as `nearest` writes its regions, keeps them for each value that it
-/// writes, since safe code reads its pointees. Rules of the pointee that do not give its length,
-/// such as an `assert`, are not needed: the read relies on none. A check of `puns` claims, in the
-/// [order of a copy](crate::reference::aims#the-order-of-the-pointees), the pointee of each eager
-/// aim at a stored place that is not shared and that no shared aim leads to. So no other such aim
-/// that the same check reaches leads to its bytes, nor does a value that holds one: in bytes that
-/// unsafe code owns and that one check accepted, as `nearest` loads a region, the pointee of such
-/// an aim is reached through it only, unless what a shared aim reaches overlaps it. This function
-/// compiles for other aims, whose pointees nothing tells to be reached once:
+/// A value that a function of `puns` checked with its eager aims meets the conditions on the value
+/// and on its pointee, such as one that a reference that `puns` returned points to, or a value
+/// within one. Unsafe code that writes a value with an eager aim, as `nearest` writes its regions,
+/// keeps them for each value that it writes, since safe code reads its pointees. Rules of the
+/// pointee that do not give its length, such as an `assert`, are not needed: the read relies on
+/// none.
+///
+/// Bytes that one check accepted reach the pointee of an aim that the check claimed through that
+/// aim only ([The order of the pointees](crate::reference::aims#the-order-of-the-pointees)). For
+/// these aims, nothing claims the pointee, so the caller answers for the other ways to its bytes:
 ///
 /// - An aim within what a shared aim reaches, even one that is not shared: nothing is claimed
 ///   there, since a shared pointee is checked once for each path to it.

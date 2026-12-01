@@ -24,6 +24,7 @@
 //! [trust]: super::trust
 //! [uninhabited]: super::how_puns_decides#uninhabited-types
 //! [valid]: super::how_puns_decides#what-is-a-valid-value
+//! [api#bytes-for-a-pointee]: super::api#bytes-for-a-pointee
 #![doc = include_str!("../../docs/soundness.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

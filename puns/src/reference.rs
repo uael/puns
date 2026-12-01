@@ -29,7 +29,3 @@ pub mod soundness;
 pub mod testing;
 pub mod trust;
 pub mod what_puns_relies_on;
-
-// The items of the crate, which the links of this chapter name. Only rustdoc reads them.
-#[cfg(doc)]
-use crate::*;

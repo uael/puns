@@ -20,7 +20,6 @@
 //! [`try_pun_ref`]: try_pun_ref
 //! [`try_pun`]: try_pun
 //! [aims]: super::aims
-//! [aims#checking-an-aim]: super::aims#checking-an-aim
 //! [how_puns_decides#layouts-and-rules]: super::how_puns_decides#layouts-and-rules
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
 //! [how_puns_decides#requirements]: super::how_puns_decides#requirements
@@ -34,6 +33,7 @@
 //! [limits#limits-of-rust]: super::limits#limits-of-rust
 //! [limits#not-yet]: super::limits#not-yet
 //! [in_practice#reading-again-after-a-write]: super::in_practice#reading-again-after-a-write
+//! [soundness#eager-aims]: super::soundness#eager-aims
 #![doc = include_str!("../../docs/api.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

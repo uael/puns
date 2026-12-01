@@ -16,14 +16,13 @@
 //! [`Pointee`]: Pointee
 //! [`Thin`]: Thin
 //! [trait-pun]: trait@Pun
-//! [api#bytes-for-a-pointee]: super::api#bytes-for-a-pointee
-//! [api#no-eager-aim]: super::api#no-eager-aim
 //! [how_puns_decides#aims]: super::how_puns_decides#aims
 //! [macro@Pun#generic-types]: macro@Pun#generic-types
 //! [limits#bounds-of-the-checks]: super::limits#bounds-of-the-checks
 //! [macro@Pun#aims]: macro@Pun#aims
 //! [macro@Pun#regions]: macro@Pun#regions
 //! [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
+//! [soundness#eager-aims]: super::soundness#eager-aims
 #![doc = include_str!("../../docs/aims.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.
