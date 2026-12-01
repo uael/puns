@@ -50,10 +50,11 @@
 //! cursor at the end of a sequence is compared with the end of its window once, there, and not at
 //! each claim. A pointee at the cursor is within the struct and claims nothing, so it never waits,
 //! which would give it a window without a claim. The pointee of a shared aim is checked with
-//! [`Shared`], under which nothing is claimed and nothing waits. What is claimed shares no byte, so
-//! the claims bound the time of a check; a pointee at the cursor is within its struct, which no
-//! other pointee at that cursor shares; what other aims may reach takes its size from a budget
-//! ([`Input`]).
+//! [`Shared`], in a check of its own over the same bytes ([`check_shared`]), where nothing is
+//! claimed and every window is all the bytes, and where its pointees wait for loops as others do.
+//! What is claimed shares no byte, so the claims bound the time of a check; a pointee at the cursor
+//! is within its struct, which no other pointee at that cursor shares; what other aims may reach
+//! takes its size from a budget ([`Input`]).
 //!
 //! # Where a check fails
 //!
@@ -187,6 +188,10 @@ pub trait Checks {
   /// aim, and what a pointee stores before its value. An associated type, so that only its
   /// instances are compiled: a choice by a constant compiles both.
   type Whole: Checks;
+  /// What checks the values of the loop of the type `Q` ([`run`]) that a pointee of that type,
+  /// found by this check, starts: [`Looped<Q>`], which claims, or, within what a shared aim
+  /// reaches, [`Looped<Q, true>`], which claims nothing. An associated type, as `Whole` is.
+  type Loop<Q: ?Sized + Pointee>: Checks;
 }
 
 /// The [`Checks`] that check every part.
@@ -195,13 +200,15 @@ pub struct All;
 impl Checks for All {
   const MARKS: Marks = Marks::ALL;
   type Whole = Self;
+  type Loop<Q: ?Sized + Pointee> = Looped<Q>;
 }
 
 /// The [`Checks`] of the value of a pointee `P` in the loop of its type ([`run`]): every part, and
-/// the pointees of that type wait for the loop.
-pub struct Looped<P: ?Sized>(PhantomData<P>);
+/// the pointees of that type wait for the loop. With `SHARED`, the value is within what a shared
+/// aim reaches, and nothing is claimed, as with [`Shared`].
+pub struct Looped<P: ?Sized, const SHARED: bool = false>(PhantomData<P>);
 
-impl<P: ?Sized + Pointee> Checks for Looped<P> {
+impl<P: ?Sized + Pointee, const SHARED: bool> Checks for Looped<P, SHARED> {
   const MARKS: Marks = Marks::ALL;
   const LOOP: PointeeType = PointeeType {
     key: P::POINTEE_ID.key(),
@@ -209,7 +216,9 @@ impl<P: ?Sized + Pointee> Checks for Looped<P> {
     size: P::POINTEE_SIZE,
     align: P::POINTEE_ALIGN,
   };
+  const SHARED: bool = SHARED;
   type Whole = Self;
+  type Loop<Q: ?Sized + Pointee> = Looped<Q, SHARED>;
 }
 
 /// The [`Checks`] of the value of a pointee `P` that is a link of a chain ([`links`]), checked in
@@ -221,16 +230,19 @@ impl<P: ?Sized + Pointee> Checks for InPlace<P> {
   const MARKS: Marks = Marks::ALL;
   const MARK: PointeeType = Looped::<P>::LOOP;
   type Whole = Self;
+  type Loop<Q: ?Sized + Pointee> = Looped<Q>;
 }
 
-/// The [`Checks`] of the pointee of a shared aim and of what it reaches: every part, in place,
-/// and nothing claimed ([`check_stored`]), since other aims may reach it.
+/// The [`Checks`] of the pointee of a shared aim and of what it reaches: every part, and nothing
+/// claimed ([`check_stored`]), since other aims may reach it, in a check of its own
+/// ([`check_shared`]).
 pub struct Shared;
 
 impl Checks for Shared {
   const MARKS: Marks = Marks::ALL;
   const SHARED: bool = true;
   type Whole = Self;
+  type Loop<Q: ?Sized + Pointee> = Looped<Q, true>;
 }
 
 /// Where a check failed: the address of the part that is not valid, or null if every part that
@@ -955,6 +967,9 @@ const unsafe fn check_next<C: Checks, T: ?Sized + Pun, L: Rules>(
 /// the aim leads to no pointee that fits, or else what is stored before its value
 /// ([`Pointee::Prefix`]), then its length ([`measure`]), then its value ([`check_value`]).
 ///
+/// Within what a shared aim reaches (`C::SHARED`), nothing is claimed. A shared aim found anywhere
+/// else is checked in a check of its own ([`check_shared`]).
+///
 /// # Safety
 ///
 /// The caller must ensure that:
@@ -967,7 +982,14 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   size: usize,
   input: &mut Input,
 ) -> Fault {
-  let before = const { size_of::<<L::Pointee as Pointee>::Prefix>() };
+  let (before, shared) = const {
+    let shared = matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(aim)) if aim.shared);
+    (size_of::<<L::Pointee as Pointee>::Prefix>(), shared && !C::SHARED)
+  };
+  if shared {
+    // SAFETY: The requirements of `check_shared` are those of this call.
+    return unsafe { check_shared::<T, L>(base, size, input) };
+  }
   // SAFETY: The requirements of `find_stored` are those of this call.
   let Some((to, wanted)) = (unsafe { find_stored::<T, L>(base, size, input) }) else {
     return base;
@@ -975,25 +997,11 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   // SAFETY: `before <= to <= input.len` (`find_stored`), so `add` stays within the bytes of
   // `input`, in one allocation, and so does `sub`.
   let (addr, start) = unsafe { (input.start.add(to), input.start.add(to - before)) };
-  // The pointee of a shared aim, and what it reaches, what it stores before its value included,
-  // claim nothing and wait for no loop.
-  let shared = const {
-    match T::LAYOUT.rule(L::RULE) {
-      Some(Rule::Aim(aim)) => aim.shared || C::SHARED,
-      _ => C::SHARED,
-    }
-  };
   if before > 0 {
     // SAFETY: The `before` bytes of the prefix are at `start`, within the bytes of `input`, which
-    // are valid for reads and initialized, as `validate` requires, and `Shared` and `C::Whole` mark
-    // every part.
-    let fault = unsafe {
-      if shared {
-        validate::<Shared, Root, <L::Pointee as Pointee>::Prefix>(start.cast(), input)
-      } else {
-        validate::<C::Whole, Root, <L::Pointee as Pointee>::Prefix>(start.cast(), input)
-      }
-    };
+    // are valid for reads and initialized, as `validate` requires, and `C::Whole` marks every part.
+    let fault =
+      unsafe { validate::<C::Whole, Root, <L::Pointee as Pointee>::Prefix>(start.cast(), input) };
     if !fault.is_null() {
       return fault;
     }
@@ -1005,9 +1013,11 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   else {
     return base;
   };
-  if shared {
+  // What a shared aim reaches is claimed by nothing, and takes its size from the budget of bytes,
+  // since other aims may reach it.
+  if const { C::SHARED } {
     // SAFETY: As below.
-    return unsafe { check_value::<Shared, L::Pointee, false, true>(addr, (len, size), input) };
+    return unsafe { check_value::<C, L::Pointee, true, true>(addr, (len, size), input) };
   }
   if !input.claim(to - before, to + size, const { C::LOOP.some() }) {
     return base;
@@ -1015,6 +1025,45 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   // SAFETY: The value is at `addr` with the length `len`, within the bytes of `input`, which are
   // valid for reads and initialized, as `check_value` requires.
   unsafe { check_value::<C, L::Pointee, true, false>(addr, (len, size), input) }
+}
+
+/// Returns where the pointee of the shared aim `L` of the struct `T` at `base`, of `size` bytes, or
+/// what it reaches, is not valid ([`Fault`]), checked by [`check_stored`] with [`Shared`], in an
+/// [`Input`] of its own over the same bytes.
+///
+/// Nothing is claimed there, so its loops ([`run`]) hold nothing of the claims, the windows and the
+/// loops of the check that found the aim, and the pointees that hold an eager aim wait for them as
+/// elsewhere, whatever their depth. Its window is all the bytes, so a sequence of its loops never
+/// ends past it. It takes from the budget of bytes and gives back what is left, so that a cycle
+/// through shared aims ends.
+///
+/// It nests in place with the parts that the check that found the aim has left, then starts a first
+/// loop of its own, with its own entries and parts, whose types may be those of loops that run
+/// below it: a loop below that took a shared pointee would claim it. What it reaches stays in it,
+/// shared aims included, so it is nested once, and a check takes at most the stack of two
+/// ([`AIM_PARTS`]).
+///
+/// # Safety
+///
+/// The requirements of [`check_stored`].
+#[cfg_attr(not(debug_assertions), inline(always))]
+const unsafe fn check_shared<T: ?Sized + Pun, L: Rules>(
+  base: *const u8,
+  size: usize,
+  input: &mut Input,
+) -> Fault {
+  let mut shared = Input {
+    loops: core::ptr::null_mut(),
+    cursor: 0,
+    hi: input.len,
+    open: core::ptr::null_mut(),
+    ..*input
+  };
+  // SAFETY: `shared` spans the bytes of `input`, so the requirements of `check_stored` are those of
+  // this call. With `Shared`, it does not come back here.
+  let fault = unsafe { check_stored::<Shared, T, L>(base, size, &mut shared) };
+  (input.budget, input.limit) = (shared.budget, shared.limit);
+  fault
 }
 
 /// Returns where the value of the pointee of the eager aim at a stored place `L` of the struct `T`
@@ -1095,11 +1144,12 @@ const unsafe fn check_placed<C: Checks, P: ?Sized + Pointee>(
 /// A pointee is checked in place, nested in the check of the value that holds its aim: it takes
 /// its parts from the budget of [`AIM_PARTS`] while it runs ([`Input::nest`]), and, if other aims
 /// may reach its bytes (`SPENDS`), its size from the budget of bytes ([`Input::spends`]): one of a
-/// shared aim. A pointee that is claimed (`WAITS`), or at the cursor of its struct, takes 1 if it
-/// has no byte and holds an eager aim. A link of a chain ([`links`]) whose type has an identity is
+/// shared aim. A pointee that is claimed, or at the cursor of its struct, takes 1 if it has no byte
+/// and holds an eager aim. A link of a chain ([`links`]) whose type has an identity is
 /// checked with [`InPlace`], so that a link of its type within it is known to be nested in it. A
 /// pointee of a type that holds an eager aim and has an identity waits for a loop of its type
-/// instead ([`waits`]), so that the frames stop growing with the data:
+/// instead ([`waits`]), so that the frames stop growing with the data, if it may wait (`WAITS`):
+/// claimed, or within what a shared aim reaches, where nothing is claimed:
 ///
 /// - in a value of a loop ([`Looped`]), always;
 /// - where its parts are not left, where a check without loops stops ([`Error::Limit`]);
@@ -1153,7 +1203,7 @@ const unsafe fn check_value<
       || input.parts < if const { in_place::<C, P>() < AIM_PARTS } { nested } else { parts })
   {
     // SAFETY: The requirements of `waits` are those of this call, and a pointee that waits was
-    // claimed just before (`WAITS`).
+    // claimed just before, or nothing is claimed in this check (`WAITS`).
     return unsafe { waits::<C, P>(addr, len, input) };
   }
   // An empty slice has no part to check, so that no check of it is called where a check of its
@@ -1303,8 +1353,8 @@ const fn parts<P: ?Sized + Pointee>() -> usize {
 /// places, measures and checks the pointee of each aim, the check of the value of a pointee that
 /// holds no eager aim, and, for one that holds an eager aim, [`waits`], where it waits for the loop
 /// of its type in the value of that loop. What these calls call takes no more than [`RESERVED`]
-/// counts. The pointee of an aim that holds an eager aim but has no identity, or is shared, is
-/// checked in place, as deep as the parts allow, and only its [`check_value`] is counted.
+/// counts. The pointee of an aim that holds an eager aim but has no identity is checked in place,
+/// as deep as the parts allow, and only its [`check_value`] is counted.
 const fn frames<T: ?Sized + Pun>() -> (usize, usize) {
   match T::LAYOUT.shape() {
     Shape::Scalar(_) | Shape::Pattern(_) => (0, 1),
@@ -1345,7 +1395,9 @@ const fn variants_frames<V: Variants>(at: usize) -> (usize, usize) {
 /// Returns the frames of [`frames`] through the rule `L` of `T` and those after it, where its
 /// [`check_listed`] is `at` frames deep, the end of the list included. The pointee of an eager aim
 /// that holds an eager aim is checked ([`check_value`]) below [`check_stored`], or below
-/// [`check_next`] and [`check_placed`].
+/// [`check_next`] and [`check_placed`]. That of a shared aim is checked below [`check_shared`] and
+/// [`check_stored`] again, which a shared aim within what another reaches does not take: it is
+/// counted for every shared aim, which counts more frames there than it takes.
 const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
   if L::RULE == usize::MAX {
     return (0, at);
@@ -1354,7 +1406,7 @@ const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
     Some(Rule::Size(_) | Rule::Len(_) | Rule::Assert(_)) => (0, at + evaluated::<L::Expr>()),
     Some(Rule::Aim(aim)) => {
       let pointee = if matches!(aim.check(), Check::Eager) && holds_aims::<L::Pointee>() {
-        at + if matches!(aim.start, Start::Next(_)) { 3 } else { 2 }
+        at + shared_frames(&aim) + if matches!(aim.start, Start::Next(_)) { 3 } else { 2 }
       } else {
         0
       };
@@ -1367,7 +1419,8 @@ const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
 
 /// Returns the frames of [`frames`] below the [`check_listed`] of the aim `L` of `T`, `aim`.
 ///
-/// For an aim at a stored place, [`check_stored`], then [`find_stored`], [`stored_at`],
+/// For an aim at a stored place, [`check_stored`], and, for a shared one, [`check_shared`] and
+/// [`check_stored`] again ([`rules_frames`]), then [`find_stored`], [`stored_at`],
 /// [`value_of`], [`pointer_at`] and the expression of the place, or [`stored_at`] and that of the
 /// extent; [`measure`]; the check of what the pointee stores before its value; [`check_value`].
 /// For an aim at the cursor, [`check_next`], then [`cursor_step`], the expression of the extent or
@@ -1381,10 +1434,11 @@ const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   let measured = 1 + measuring::<L::Pointee>(aim);
   let before = <<L::Pointee as Pointee>::Prefix as Pun>::LAYOUT;
   let prefix = if before.size() > 0 { frames::<<L::Pointee as Pointee>::Prefix>().1 } else { 0 };
-  let checked = pointee_deepest::<L::Pointee>(aim);
+  let checked = pointee_deepest::<L::Pointee>();
   match aim.start {
     Start::Stored(_) => {
-      1 + most(most(4 + evaluated::<L::Expr>(), 2 + extent), most(measured, most(prefix, checked)))
+      let found = most(4 + evaluated::<L::Expr>(), 2 + extent);
+      1 + shared_frames(aim) + most(found, most(measured, most(prefix, checked)))
     }
     Start::Next(Check::Eager) => 1 + most(1 + most(extent, measured), 1 + most(prefix, checked)),
     Start::Next(Check::Lazy) => 2 + most(extent, measured),
@@ -1431,14 +1485,19 @@ const fn length_listed_frames<T: ?Sized + Pun, L: Rules>() -> usize {
 /// Returns the frames of [`frames`] of the check of the pointee `P` of `aim`, from its
 /// [`check_value`], included, in the value of a loop: the check of its value if it holds no eager
 /// aim, or else [`waits`], where it waits for the loop of its type.
-const fn pointee_deepest<P: ?Sized + Pointee>(aim: &Aim) -> usize {
+const fn pointee_deepest<P: ?Sized + Pointee>() -> usize {
   if !holds_aims::<P>() {
     1 + frames::<P::Value>().1
-  } else if loops::<P>() && !aim.shared {
+  } else if loops::<P>() {
     2
   } else {
     1
   }
+}
+
+/// Returns the frames of [`check_shared`] and of [`check_stored`] again, for a shared `aim`.
+const fn shared_frames(aim: &Aim) -> usize {
+  if aim.shared { 2 } else { 0 }
 }
 
 /// Returns the frames of evaluation of an expression whose operations are `S`: [`eval`], then
@@ -1492,7 +1551,9 @@ const fn holds_aims<P: ?Sized + Pointee>() -> bool {
 /// of the value that holds its aim, with `C`, whose loop its pointees still wait for ([`full`]).
 ///
 /// A pointee that waits was claimed just before: it is the last claim of its sequence ([`run`])
-/// until the next one, which ends its window ([`Input::open`]).
+/// until the next one, which ends its window ([`Input::open`]). Within what a shared aim reaches,
+/// nothing is claimed, so no claim ends a window, and every window ends with the bytes
+/// ([`check_shared`]).
 ///
 /// What is out of line is called last, with the pointee in registers, so that the check of a value
 /// of a loop that puts its pointee in the loop, a link of a chain, has no frame.
@@ -1512,7 +1573,7 @@ const unsafe fn waits<C: Checks, P: ?Sized + Pointee>(
   if const { !C::LOOP.some() } {
     // SAFETY: No loop runs, and the requirements of `start` for the pointee are those of this
     // call.
-    return unsafe { start::<P>(value, len, input) };
+    return unsafe { start::<P, C::Loop<P>>(value, len, input) };
   }
   // The types of `P` and of the loop are constants, so that the check of a value of a loop compares
   // nothing to put a pointee of its type in it.
@@ -1568,7 +1629,7 @@ const unsafe fn waits_below<C: Checks, P: ?Sized + Pointee>(
         // loops that run at once are of different types, one frame each.
         let parts = input.parts;
         input.parts = AIM_PARTS;
-        let fault = run::<P>(pointee, input);
+        let fault = run::<P, C::Loop<P>>(pointee, input);
         input.parts = parts;
         fault
       }
@@ -1836,7 +1897,7 @@ struct Running {
 /// pointee, the last claim of the check.
 #[cold]
 #[inline(never)]
-const unsafe fn start<P: ?Sized + Pointee>(
+const unsafe fn start<P: ?Sized + Pointee, L: Checks>(
   value: *const u8,
   len: usize,
   input: &mut Input,
@@ -1859,7 +1920,7 @@ const unsafe fn start<P: ?Sized + Pointee>(
   input.parts = AIM_PARTS;
   // SAFETY: `entries` holds `WAITING` entries, of which none is in use, since no loop ran before
   // this one, and the requirements of `run` for `pointee` are those of this call.
-  let fault = unsafe { run::<P>(Waiting { value, len, hi: input.hi }, input) };
+  let fault = unsafe { run::<P, L>(Waiting { value, len, hi: input.hi }, input) };
   input.parts = parts;
   input.loops = core::ptr::null_mut();
   // No loop is below the first one, so no pointee waits once it returns.
@@ -1918,7 +1979,7 @@ const unsafe fn start<P: ?Sized + Pointee>(
 /// The caller must ensure that a loop runs, the first one or this one ([`start`]), and the
 /// requirements of [`check_value`] for `pointee`, a `P`, the last claim of the check.
 #[cfg_attr(not(debug_assertions), inline(always))]
-const unsafe fn run<P: ?Sized + Pointee>(pointee: Waiting, input: &mut Input) -> Fault {
+const unsafe fn run<P: ?Sized + Pointee, L: Checks>(pointee: Waiting, input: &mut Input) -> Fault {
   let parts = const { parts::<P>() };
   let of = const { &Looped::<P>::LOOP };
   // The loops of the check, in the frame of the first loop, which nothing else uses while this
@@ -1960,7 +2021,7 @@ const unsafe fn run<P: ?Sized + Pointee>(pointee: Waiting, input: &mut Input) ->
       // SAFETY: The value of `pointee` is a `P` within the bytes of `input`, by contract on the
       // caller for the first, and as `waits` put the others, and this loop is the innermost one, as
       // `Looped<P>` requires of the pointees that wait for it.
-      let fault = unsafe { validate::<Looped<P>, Root, P::Value>(value, input) };
+      let fault = unsafe { validate::<L, Root, P::Value>(value, input) };
       if !fault.is_null() {
         break fault;
       }
@@ -2471,14 +2532,22 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// bytes is. Where a pointee of a type that holds an eager aim and has an identity would nest past
 /// this many, it waits for a loop of its type instead, which nests a frame for each type on the
 /// path, not for each value, and each loop counts its parts again from this many: the loops that
-/// run at once are of different types, so the types bound them. What nests in a loop is the value
-/// that it checks, the pointees of a type without an identity, and those for which none of the 64
-/// entries of the loops is left. The check returns [`Error::Limit`](crate::Error::Limit) where these
-/// nest past this many parts, whatever the bytes: a chain of a type without an identity, or a chain
-/// each of whose values has several deep pointees of its type.
+/// run at once are of different types, so the types bound them. The pointee of a shared aim, in
+/// place or in a loop, is checked in a check of its own, which nests in place with the parts that
+/// are left, then takes loops of its own, of any type. What a shared aim reaches stays in that
+/// check, so a check nests at most one other. What nests in a loop is the value that it checks,
+/// the pointees of a type without an identity, which a loop cannot tell from another type, and
+/// those for which none of the 64 entries of the loops is left. The check returns
+/// [`Error::Limit`](crate::Error::Limit) where these nest past this many parts, whatever the bytes:
+/// a chain of a type without an identity, or values of a type that have, in all, more than 64
+/// pointees of their type that wait at once, each deeper than this many parts. The second is a
+/// bound of a check without memory but its stack: a value is checked whole before its pointees, so
+/// all of them wait at once, in any order of the visit, and the entries of a fixed stack are
+/// finite.
 ///
-/// A check takes at most 37 KiB of stack in a build without optimizations, and at most 3 KiB with
-/// them, whatever the depth of the data, and, for each loop of another type that runs within a
+/// A check that reaches no shared aim takes at most 37 KiB of stack in a build without
+/// optimizations, and at most 3 KiB with them, whatever the depth of the data, and one that reaches
+/// a shared aim at most twice that, and, for each loop of another type that runs within a
 /// loop and for one pointee without eager aims, what its parts nest (Rust 1.99 on aarch64: the
 /// stack of a thread filled with a pattern, then the deepest byte that a check changed, on data of
 /// the shapes of `tests/aims.rs`, a list, a pair, trees, an object of a JSON document, a cycle of

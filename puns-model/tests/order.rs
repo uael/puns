@@ -11,6 +11,11 @@
 //! trees of up to 3 values; the `full` feature, those of up to 6: a pointee that a loop hands to
 //! the loop below, which hands one of its own to the loop below it, takes 5.
 //!
+//! Each tree of a `Red` is also under a root that leads to it twice: through a pointer, and through
+//! a shared one, whose pointee and what it reaches are checked in a check of their own that claims
+//! nothing. Its oracle is a walk that follows each pointer as often as it is reached, as long as
+//! the budget of bytes of a check lasts, and that refuses a pointee that does not fit.
+//!
 //! The types are of two families: one of alignment 4, and one of alignment 1, whose values a check
 //! takes in place only while their loops would still fit in the frames of evaluation of a `const`
 //! (`puns::hook::frames`), which starts their loops at another depth. The chains of the second
@@ -66,6 +71,25 @@ macro_rules! family {
         red: Option<Near<Red>>,
         green: Option<Near<Green>>,
         same: Option<Near<Blue>>,
+      }
+
+      /// A `Near` that other pointers may share.
+      #[derive(Pun)]
+      #[pun(bound(T: Pun))]
+      #[repr(transparent)]
+      pub struct Shared<T: ?Sized> {
+        #[pun(pointer(shared Thin<T, i32>))]
+        off: InPlace<$offset>,
+        _t: PhantomData<T>,
+        _pin: PhantomPinned,
+      }
+
+      /// A root that leads to a `Red` through a pointer, then through a shared one.
+      #[derive(Pun)]
+      #[repr(C)]
+      pub struct Lend {
+        own: Option<Near<Red>>,
+        lent: Shared<Red>,
       }
     }
   };
@@ -204,6 +228,9 @@ fn check(kind: Kind, align: usize, image: &[u8], words: &mut Vec<u64>) -> Result
   puns::pun_mut::<[u64], [u8]>(&mut words[..])[..image.len()].copy_from_slice(image);
   let bytes = &puns::as_bytes(&words[..])[..image.len()];
   match (kind, align) {
+    // A word holds no pointer: it stands for the root of `compare_shared`, a `Lend`.
+    (Kind::Word, 4) => puns::from_head::<wide::Lend>(bytes).map(|_| ()),
+    (Kind::Word, _) => puns::from_head::<narrow::Lend>(bytes).map(|_| ()),
     (Kind::Red, 4) => puns::from_head::<wide::Red>(bytes).map(|_| ()),
     (Kind::Green, 4) => puns::from_head::<wide::Green>(bytes).map(|_| ()),
     (_, 4) => puns::from_head::<wide::Blue>(bytes).map(|_| ()),
@@ -246,6 +273,91 @@ fn compare(tree: &Tree, chain: usize, align: usize, words: &mut Vec<u64>) -> usi
   ordered
 }
 
+/// Where the pointer at `pointer` leads, if it is not null and within the bytes.
+fn target(image: &[u8], pointer: usize) -> Option<usize> {
+  match offset(image, pointer) {
+    0 => None,
+    off => pointer.checked_add_signed(isize::try_from(off).unwrap()).filter(|&to| to < image.len()),
+  }
+}
+
+/// The oracle of a shared pointer: whether the pointer at `pointer` to a `kind` is null, or leads
+/// to a value within the bytes, aligned to `align`, whose own pointers do the same, each value
+/// visited once.
+fn fits(
+  image: &[u8],
+  pointer: usize,
+  kind: Kind,
+  align: usize,
+  seen: &mut Vec<(usize, Kind)>,
+) -> bool {
+  if offset(image, pointer) == 0 {
+    return true;
+  }
+  let Some(to) = target(image, pointer) else { return false };
+  if !to.is_multiple_of(align) || to + kind.size() > image.len() {
+    return false;
+  }
+  if seen.contains(&(to, kind)) {
+    return true;
+  }
+  seen.push((to, kind));
+  kind
+    .pointers()
+    .iter()
+    .enumerate()
+    .all(|(i, &pointee)| fits(image, to + 4 * i, pointee, align, seen))
+}
+
+/// The oracle of the budget of bytes of a shared pointer: whether the values that the pointer at
+/// `pointer` to a `kind` reaches, each once for each path, take at most `left` bytes, which they
+/// take from it. A cycle takes them all.
+fn spends(image: &[u8], pointer: usize, kind: Kind, left: &mut usize) -> bool {
+  let Some(to) = target(image, pointer) else { return true };
+  let Some(rest) = left.checked_sub(kind.size()) else { return false };
+  *left = rest;
+  kind.pointers().iter().enumerate().all(|(i, &pointee)| spends(image, to + 4 * i, pointee, left))
+}
+
+/// Compares the check with the oracles on a `Lend` that leads to the copy of `tree`, a `Red`, under
+/// a chain of `chain` values, through its pointer and its shared one, and on that copy with the
+/// shared pointer and each pointer of the tree aimed at each aligned place: the pointer claims the
+/// tree in the order of a copy, and the shared pointer reaches it again, claiming nothing.
+fn compare_shared(tree: &Tree, chain: usize, align: usize, words: &mut Vec<u64>) {
+  let kind = tree.0;
+  let mut image = vec![0; 8 + kind.size()];
+  aim(&mut image, 0, 8);
+  aim(&mut image, 4, 8);
+  let mut at = 8;
+  for _ in 0..chain {
+    let next = image.len();
+    image.resize(next + kind.size(), 0);
+    aim(&mut image, at + kind.same(), next);
+    at = next;
+  }
+  let mut pointers = vec![4];
+  copy(&mut image, at, tree, &mut pointers);
+  assert_eq!(check(Kind::Word, align, &image, words), Ok(()), "a tree under {chain}");
+  for pointer in pointers {
+    let before = offset(&image, pointer);
+    for to in (0..image.len()).step_by(align).filter(|&to| to != pointer) {
+      aim(&mut image, pointer, to);
+      let checked = check(Kind::Word, align, &image, words);
+      let at = format!("{pointer} to {to} under {chain}: {image:?}");
+      if in_order(&image, 8, kind, align, &mut (8 + kind.size()))
+        && fits(&image, 4, kind, align, &mut vec![])
+      {
+        // The budget of bytes of a check: twice the bytes, and `AIM_PARTS`.
+        let spent = spends(&image, 4, kind, &mut (2 * image.len() + puns::AIM_PARTS));
+        assert_eq!(checked, if spent { Ok(()) } else { Err(puns::Error::Limit) }, "{at}");
+      } else {
+        assert!(checked.is_err(), "{at}");
+      }
+    }
+    image[pointer..pointer + 4].copy_from_slice(&before.to_ne_bytes());
+  }
+}
+
 #[test]
 fn every_small_tree_is_checked_as_the_oracle_walks_it() {
   // No chain: the check takes the tree in place. Then chains past what it takes in place, so
@@ -257,6 +369,9 @@ fn every_small_tree_is_checked_as_the_oracle_walks_it() {
     for tree in (1..=values).flat_map(|values| trees(kind, values)) {
       for &chain in chains {
         ordered += compare(&tree, chain, 4, &mut words);
+        if kind == Kind::Red {
+          compare_shared(&tree, chain, 4, &mut words);
+        }
       }
     }
   }
@@ -279,6 +394,9 @@ fn every_small_tree_of_alignment_1_is_checked_as_the_oracle_walks_it() {
     for tree in (1..=values).flat_map(|values| trees(kind, values)) {
       for chain in 0..=6 {
         ordered += compare(&tree, chain, 1, &mut words);
+        if kind == Kind::Red {
+          compare_shared(&tree, chain, 1, &mut words);
+        }
       }
     }
   }

@@ -659,13 +659,15 @@
 //!   of a pointee relies on ([`aim_mut`]). The check keeps one cursor, the end of the last pointee,
 //!   and, for a pointee that waits for a loop, where the pointees after it start, which bound its
 //!   own. An aim declared `shared` may lead to a pointee that other aims reach, anywhere in the
-//!   bytes, within the struct too: it and what it reaches are not counted and are checked in place.
-//!   So is the pointee of an aim within what it reaches, shared or not: other aims may reach that
-//!   one as well. [`aim_mut`] does not compile for a shared aim, and its caller answers for an aim
-//!   within what a shared aim reaches. So a cycle through shared aims, or many paths to one
-//!   pointee, end with [`Error::Limit`], when the pointees checked reach twice the bytes read, not
-//!   with [`Error::Validity`]; and shared pointees do not use the loops, so their depth is bounded
-//!   by [`AIM_PARTS`].
+//!   bytes, within the struct too: it and what it reaches are not counted, and are checked in a
+//!   check of their own, whose loops take them at any depth. So is the pointee of an aim within
+//!   what it reaches, shared or not: a shared pointee is checked once for each path to it, so a
+//!   claim within it would be made once for each path, and telling a second path from a second aim
+//!   would take a memory of the bytes checked, which a check does not keep. [`aim_mut`] does not
+//!   compile for a shared aim, and its caller answers for an aim within what a shared aim reaches.
+//!   For the same reason, a cycle through shared aims, or many paths to one pointee, end with
+//!   [`Error::Limit`] when the pointees checked reach twice the bytes read, not with
+//!   [`Error::Validity`]: the check stops there, before the parts after it, valid or not.
 //! - So a reference to a struct with an eager aim is a reference to a valid pointee, which code
 //!   reads without a check, through a safe method that the derive writes. No function makes a value
 //!   that holds an eager aim (`pun`, `try_pun`, `zeroed` and the other functions that return a
@@ -1143,9 +1145,9 @@
 //!   data, if two such values fit, and the value at the top is no deeper. What the loops do not
 //!   take nests in place, up to [`AIM_PARTS`] parts in place and again in each loop, at most 3
 //!   frames for each part: the pointees past the 64 entries of the loops, those of a type without
-//!   an identity, and those that never wait (at the cursor of their struct, or of a shared aim).
-//!   Each loop of another type adds the frames of one of its values. Such a check may need a
-//!   higher `#![recursion_limit]`.
+//!   an identity, and those that never wait, at the cursor of their struct. Each loop of another
+//!   type adds the frames of one of its values, and a shared aim the frames of a check of its own.
+//!   Such a check may need a higher `#![recursion_limit]`.
 //! - A union does not hold an eager aim.
 //! - The build time of a view enum whose variants overlap grows with the square of the number of
 //!   variants, or faster.
@@ -3741,6 +3743,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
 impl<S: ?Sized + Pun, D: ?Sized + Pun> Checks for Plan<S, D> {
   const MARKS: Marks = Self::ANALYSIS.relation.marks;
   type Whole = All;
+  type Loop<Q: ?Sized + Pointee> = validate::Looped<Q>;
 }
 
 /// The most bytes of a compile-time error message. The rest of a longer one is cut.
@@ -5586,7 +5589,7 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// for other aims, whose pointees nothing tells to be reached once:
 ///
 /// - An aim within what a shared aim reaches, even one that is not shared: nothing is claimed
-///   there.
+///   there, since a shared pointee is checked once for each path to it.
 /// - An aim at the cursor, whose pointee is within its struct: its bytes are bytes of the value,
 ///   which whatever leads to the value reaches.
 /// - An aim of a lazy region: each read of a region is a check of its own, so the pointers of two

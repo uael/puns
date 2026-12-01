@@ -189,11 +189,15 @@ modules, but the module `view` is `#[doc(hidden)]`, so read its documentation in
   pointee stores before its value is checked before the pointee is claimed. The read of a lazy
   region is a check of its own, whose claims start at the end of the region (`region_as`): it does
   not know the claims of another check. The pointee of a shared aim (`Aim::shared`), and what it
-  reaches, are checked in place with `validate::Shared`, which claims nothing, and `aim_mut` refuses
-  the aim at compile time. An aim within what a shared aim reaches is not claimed either, even one
-  that is not shared, for which `aim_mut` compiles: its `# Safety` says that nothing tells that such
-  a pointee is reached once. So a cycle through shared aims ends with `Limit` (the budget of twice
-  the bytes, plus `AIM_PARTS`), and their depth is bounded by `AIM_PARTS`; a write through `aim_mut`
+  reaches, are checked with `validate::Shared` in a check of their own over the same bytes
+  (`validate::check_shared`), which claims nothing, whose windows are all the bytes, and whose loops
+  hold nothing of the loops of the check that found the aim, so they take its pointees at any
+  depth; `aim_mut` refuses the aim at compile time. An aim within what a shared aim reaches is not
+  claimed either, even one that is not shared, for which `aim_mut` compiles: a shared pointee is
+  checked once for each path, and telling a second path from a second aim would take a memory of
+  the bytes checked; its `# Safety` says that nothing tells that such a pointee is reached once.
+  So a cycle through shared aims ends with `Limit` (the budget of twice the bytes, plus
+  `AIM_PARTS`, which the check of its own takes from and gives back); a write through `aim_mut`
   must leave valid every shared pointee that overlaps what it writes, since its read trusts it (the
   `# Safety` of `aim_mut`).
 - The functions that check in place (`from_head` and the others) check a pointee in place, nested in
