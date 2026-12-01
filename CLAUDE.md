@@ -44,7 +44,7 @@ The crates build on **stable** Rust 1.99.1, pinned in `rust-toolchain`: the late
 the `rust-version`, the first stable release with `size_of_val_raw` and `align_of_val_raw` in
 `const`, which the layout of unsized types needs. The pin is the minimum version, so every check
 runs on the oldest `rustc` that the crates support. `nearest` builds `puns` and `puns-derive` on
-1.100, so the CI job "Rust 1.100" runs there what depends on the version of `rustc`: the options of
+1.100, so the CI jobs "Rust 1.100" run there what depends on the version of `rustc`: the options of
 `rustc` that the derive reads, the identities that it writes, and a build of the examples. A change
 that needs a newer feature raises `rust-version` and the pin, and gives the reason in "Minimum Rust
 version" in the crate docs. CI also builds for two targets without `std`: `thumbv7em-none-eabihf`,
