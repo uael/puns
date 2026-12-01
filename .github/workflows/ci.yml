@@ -256,10 +256,18 @@ jobs:
   # `puns` and `puns-derive` on 1.100, so this job runs there what depends on the version of
   # `rustc`: the options of `rustc` that the derive reads (its unit tests), the identities that it
   # writes from them (`puns_model`), and the library and its examples, which a build evaluates,
-  # refusals included. `RUSTUP_TOOLCHAIN` takes precedence over `rust-toolchain`.
+  # refusals included. `RUSTUP_TOOLCHAIN` takes precedence over `rust-toolchain`. The build of the
+  # examples is a job of its own, since it takes about 25 seconds.
   rust_1_100:
-    name: Rust 1.100
+    name: Rust 1.100 (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - part: derive
+            run: cargo test -p puns-derive --lib && cargo test -p puns-model --test puns_model
+          - part: examples
+            run: cargo build -p puns --examples
     env:
       RUSTUP_TOOLCHAIN: 1.100.0
     steps:
@@ -269,10 +277,8 @@ jobs:
           toolchain: 1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
-          key: rust-1.100
-      - run: cargo test -p puns-derive --lib
-      - run: cargo test -p puns-model --test puns_model
-      - run: cargo build -p puns --examples
+          key: rust-1.100-${{ matrix.part }}
+      - run: ${{ matrix.run }}
 
   # A host whose C library gives no arguments to the `std` of a library: musl. The derive, a library
   # in `rustc`, reads them from `/proc/self/cmdline` there. The toolchain of the image is the musl
