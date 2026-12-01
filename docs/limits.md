@@ -80,9 +80,9 @@ evaluator][rules#limits-of-the-evaluator] and [Functions][rules#functions].
 ## Bounds of the checks
 
 The `try_` and `from_` functions follow the pointees of eager [aims] at any depth. They return
-[`Error::Limit`] at two bounds, which its page states: one on the bytes of the pointees that other
-aims may reach, so that a check of a cycle through shared aims ends, and one on how deep the
-pointees nest where their loops cannot take them ([`AIM_PARTS`]).
+[`Error::Limit`] at two bounds, which its page states: one on the bytes of the pointees of shared
+aims, which other aims may reach, so that a check of a cycle through shared aims ends, and one on
+how deep the pointees nest where their loops cannot take them ([`AIM_PARTS`]).
 
 In a `const`, Rust allows 128 frames of evaluation by default. A check counts, from the types, the
 frames that the loop of a type takes, and those that the deepest calls of the check of one of its
@@ -95,10 +95,10 @@ calls, and one more for each base of the variant. These take frames of the 9.
 So a check stays within the 128 frames whatever the depth of the data, if the pointees that hold
 eager aims are of one type, if two such values fit, and if the value at the top is no deeper. What
 the loops do not take nests in place: the pointees past the 64 entries of the loops, those of a
-type without an identity, and those that never wait (at the cursor of their struct, ending with its
-tail, or of a shared aim). These nest up to [`AIM_PARTS`] parts in place, and again in each loop,
-at most 3 frames for each part. Each loop of another type adds the frames of one of its values.
-Such a check may need a higher [`recursion_limit`].
+type without an identity, and those that never wait, at the cursor of their struct. These nest up
+to [`AIM_PARTS`] parts in place, and again in each loop, at most 3 frames for each part. Each loop
+of another type adds the frames of one of its values, and a shared aim the frames of a check of its
+own. Such a check may need a higher [`recursion_limit`].
 
 ## Not yet
 

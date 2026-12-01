@@ -1,8 +1,7 @@
 # Aims
 
 `puns` checks and reads an [aim][how_puns_decides#aims] and its pointee as follows. An aim
-([`layout::Aim`]) says three things, and `puns` checks and reads every combination of them but a
-lazy pointee at a stored place:
+([`layout::Aim`]) says three things:
 
 - Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
   plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
@@ -12,11 +11,11 @@ lazy pointee at a stored place:
   offset from the start of the struct, so that where a pointee is depends on the bytes, not on their
   address.
 - How large it is ([`layout::Extent`]). Its size is the size of its value with its *metadata*, the
-  length of its tail if it is unsized, as `size_of_val` gives. The metadata is given in one of
-  three ways. The pointee stores it, as a length before its value or in its sized fields, or as
-  nothing if it is sized. An expression over the struct gives the length. Or the length is the one
-  of a size in bytes, which an expression gives, or which is what remains of the tail of the
-  struct.
+  length of its tail if it is unsized, as `size_of_val` gives. The pointee stores its metadata, as
+  a length before its value or in its sized fields, or as nothing if it is sized. Or an expression
+  over the struct gives the length, as a wide pointer holds it. A pointee at the cursor may instead
+  have the length of a size in bytes, which an expression gives, or of what remains of the tail of
+  the struct, which cut the tail into regions.
 - When it is checked ([`layout::Check`]): with the struct (*eager*), or when it is read (*lazy*).
   A pointee at a stored place is eager, since nothing but the bytes that hold the struct bounds
   where it is, and a reference to the struct does not give them.
@@ -43,8 +42,7 @@ says how much). They allocate nothing, and stop at a bound ([Bounds of the
 checks][limits#bounds-of-the-checks]). A pointee that is claimed in the [order of a
 copy](#the-order-of-the-pointees) shares no byte with another, so the time of a check grows with
 the bytes. A pointee at the cursor is within its struct and shares no byte with the other
-pointees there, and so is one that ends with the tail of a struct that holds no other eager aim.
-So regions, and such pointees, nest at any depth that the parts allow.
+pointees there, so regions nest at any depth that the parts allow.
 
 A value that holds an eager aim exists only where its pointee was checked, so code reads the
 pointee without a check, through a safe method that the derive writes. This is why no function
@@ -87,17 +85,15 @@ write of a pointee with [`aim_mut`] relies on. The check keeps one cursor, the e
 pointee, and, for a pointee that waits for a loop, where the pointees after it start, which bound
 its own.
 
-A pointee that ends where the tail of its struct ends (`size = ..`) is within the struct, as a
-pointee at the cursor is, and is not counted in this order. One that starts before the struct
-fails the check.
-
 An aim declared `shared` may lead to a pointee that other aims reach, anywhere in the bytes, within
-the struct too. It and what it reaches are not counted, and are checked in place. So is the pointee
-of an aim within what it reaches, shared or not, since other aims may reach that one as well.
-[`aim_mut`] does not compile for a shared aim, and its caller answers for an aim within what a
-shared aim reaches. So a cycle through shared aims, or many paths to one pointee, end with
-[`Error::Limit`], at the bound that it states, and not with [`Error::Validity`]. Shared pointees do
-not use the loops, so their depth is bounded by [`AIM_PARTS`].
+the struct too. It and what it reaches are not counted. They are checked in a check of their own,
+whose loops take them at any depth. So is the pointee of an aim within what a shared aim reaches,
+shared or not. A shared pointee is checked once for each path to it, so a claim within it would be
+made once for each path, and telling a second path from a second aim would take a memory of the
+bytes checked, which a check does not keep. [`aim_mut`] does not compile for a shared aim, and its
+caller answers for an aim within what a shared aim reaches. For the same reason, a cycle through
+shared aims, or many paths to one pointee, end with [`Error::Limit`], at the bound that it states,
+and not with [`Error::Validity`]: the check stops there, before the parts after it, valid or not.
 
 ## Declaring aims
 

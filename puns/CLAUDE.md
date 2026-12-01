@@ -81,9 +81,9 @@ The other invariants that cross modules are in the chapters that the first secti
   a generic type one only where each type parameter is bounded by `Pun` (`identity` in
   `puns-derive`).
 - An aim (`layout::Aim`) is where its pointee is (`Start`: stored, or the cursor of the tail), how
-  large it is (`Extent`: what the pointee stores, a length, a size in bytes, or the rest of the tail
-  of the struct), and, at the cursor, when it is checked (`Check`, in `Start::Next`): a pointee at a
-  stored place is checked with the struct. Every combination that these allow is checked and read.
+  large it is (`Extent`: what the pointee stores, a length, and, at the cursor only, a size in bytes
+  or the rest of the tail of the struct), and, at the cursor, when it is checked (`Check`, in
+  `Start::Next`): a pointee at a stored place is checked with the struct.
   The size of a pointee is the size of its value with its metadata, as `size_of_val` gives. An eager
   aim is checked with the struct that holds it, its pointee within the bytes that the check reads
   (`validate::Input`), and code reads the pointee without a check, through a safe method. So no
@@ -159,25 +159,25 @@ types under a chain, of up to 6 values with the `full` feature.
 
 `Input::spends` takes the bytes of a pointee from the budget that `Error::Limit` states. A claimed
 pointee takes nothing. Neither does one at the cursor, which is within its struct and shares no
-byte with the other pointees at that cursor. Neither does one that ends with the tail of a struct
-that holds no other eager aim (`Layout::most_eager_aims`), since their nesting is a path. The
-budget bounds the checks that would multiply at each level: those of shared pointees, and of the
-pointees that end with the tail of a struct that holds another eager aim. It also bounds the
-pointees of no byte that hold an eager aim, 1 each, since they may nest each other at any width.
+byte with the other pointees at that cursor. The budget bounds shared pointees, which other aims
+may reach. It also bounds the pointees of no byte that hold an eager aim, 1 each, since they may
+nest each other at any width.
 
-A pointee at the cursor, or one that ends with the tail of its struct (`Extent::Rest`), is within
-the struct and claims nothing. Its pointee is never handed to a loop, so that no pointee waits
-without a claim. A pointee that takes the rest of the tail starts in its struct too (`stored_at`),
-or other aims could reach bytes that nothing claims.
+A pointee at the cursor is within the struct and claims nothing. Its pointee is never handed to a
+loop, so that no pointee waits without a claim. A pointee at a stored place has the extent of a Rust
+pointer, what it stores or a length (`Aim::new`): a size in bytes, and the rest of the tail, cut
+the tail into regions.
 
 In a struct, the fields are checked before the rules, so the pointees of the aims that its fields
 hold are claimed before those of its own aims; and what a pointee stores before its value is checked
 before the pointee is claimed. The read of a lazy region is a check of its own, whose claims start
 at the end of the region (`region_as`): it does not know the claims of another check.
 
-A shared aim (`Aim::shared`), and what it reaches, are checked in place with `validate::Shared`,
-which claims nothing, as [The order of the pointees](../docs/aims.md#the-order-of-the-pointees)
-says. `aim_mut` refuses a shared aim at compile time, and its `# Safety` states what its caller
+A shared aim (`Aim::shared`), and what it reaches, are checked with `validate::Shared` in a check
+of their own over the same bytes (`validate::check_shared`), which claims nothing, as [The order of
+the pointees](../docs/aims.md#the-order-of-the-pointees) says. Its windows are all the bytes, and
+its loops hold nothing of the loops of the check that found the aim, so they take its pointees at
+any depth. `aim_mut` refuses a shared aim at compile time, and its `# Safety` states what its caller
 answers for at a pointee that a shared aim reaches.
 
 ### The check in place and its loops

@@ -310,11 +310,10 @@ pub use layout::{crc32, sum16};
 ///
 /// The pointee is as large as what it stores says: the size of a sized type, or that of an unsized
 /// one with the length that a `Thin` stores or that its own `size` or `len` rule gives from its
-/// sized fields. After the type, `len = EXPR` gives the length of an unsized pointee, and
-/// `size = EXPR` its size in bytes. `size = ..` makes the pointee end where the tail of the struct
-/// ends. Such a pointee is within the struct, and starts in it too. The name may be left out
-/// (`pointer(Type = EXPR)`) for an aim that no method reads. The derive requires the type of the
-/// field to be `Pun`, as it requires the type of any field, and the pointee to be a `Pointee`.
+/// sized fields. After the type, `len = EXPR` gives the length of an unsized pointee, as a wide
+/// pointer holds it. The name may be left out (`pointer(Type = EXPR)`) for an aim that no method
+/// reads. The derive requires the type of the field to be `Pun`, as it requires the type of any
+/// field, and the pointee to be a `Pointee`.
 ///
 /// ### `regions`
 ///
@@ -475,8 +474,7 @@ pub use layout::{crc32, sum16};
 /// - an expression that is not a rule, or that exceeds a [limit of the
 ///   evaluator](crate::reference::rules#limits-of-the-evaluator);
 /// - a value of `valid` that is negative, or a literal that is not an unsigned integer;
-/// - a `pointer` with a size other than `len = EXPR`, `size = EXPR` or `size = ..`, or with `len`
-///   or `regions` on its field;
+/// - a `pointer` with a size other than `len = EXPR`, or with `len` or `regions` on its field;
 /// - an identifier that starts with `__Pun`;
 /// - a union that is not `repr(C)`, and a struct that ends with a slice or a `str` but is neither
 ///   `repr(C)` nor `repr(transparent)`;
@@ -1862,11 +1860,10 @@ pub enum Error {
   /// The check of the pointees of eager aims ([`Check::Eager`](layout::Check::Eager)) stopped at
   /// one of its bounds before it found the bytes valid or not:
   ///
-  /// - The pointees that other aims may reach, those of shared aims and those that end with the
-  ///   tail of a struct that holds another eager aim, take more bytes in all than twice the bytes
-  ///   that the function checks, plus [`AIM_PARTS`]. A pointee of no byte that holds an eager aim
-  ///   counts as 1. This bound ends the check of a cycle through shared aims ([The order of the
-  ///   pointees](crate::reference::aims#the-order-of-the-pointees)).
+  /// - The pointees of shared aims, which other aims may reach, take more bytes in all than twice
+  ///   the bytes that the function checks, plus [`AIM_PARTS`]. A pointee of no byte that holds an
+  ///   eager aim counts as 1. This bound ends the check of a cycle through shared aims ([The order
+  ///   of the pointees](crate::reference::aims#the-order-of-the-pointees)).
   /// - The pointees nest deeper than the loops of the check can take ([`AIM_PARTS`]).
   Limit,
 }
@@ -2304,6 +2301,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
 impl<S: ?Sized + Pun, D: ?Sized + Pun> Checks for Plan<S, D> {
   const MARKS: Marks = Self::ANALYSIS.relation.marks;
   type Whole = All;
+  type Loop<Q: ?Sized + Pointee> = validate::Looped<Q>;
 }
 
 /// The most bytes of a compile-time error message. The rest of a longer one is cut.
@@ -4120,24 +4118,8 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
           Some(len) if len <= usize::MAX as u128 => Some(len as usize),
           _ => None,
         },
-        // SAFETY: As above.
-        layout::Extent::Bytes(_) => match unsafe { validate::given::<S, L>(base, size) } {
-          Some(n) if n <= usize::MAX as u128 => {
-            validate::sized_as::<<L::Pointee as Pointee>::Value>(n as usize)
-          }
-          _ => None,
-        },
-        // To the end of the tail of the holder, which is after the value, by contract on the
-        // caller.
-        layout::Extent::Rest => {
-          let end = if const { S::LAYOUT.is_unsized() } { size } else { head + tail };
-          #[expect(
-            clippy::cast_sign_loss,
-            reason = "the value is before the end, as the check found"
-          )]
-          let rest = end.cast_signed().wrapping_sub(off) as usize;
-          validate::sized_as::<<L::Pointee as Pointee>::Value>(rest)
-        }
+        // `Aim::new` makes no such aim at a stored place, and `stored_at` refuses one.
+        layout::Extent::Bytes(_) | layout::Extent::Rest => None,
       };
       (value, len)
     }
@@ -4213,17 +4195,16 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// writes, since safe code reads its pointees. Rules of the pointee that do not give its length,
 /// such as an `assert`, are not needed: the read relies on none. A check of `puns` claims, in the
 /// [order of a copy](crate::reference::aims#the-order-of-the-pointees), the pointee of each eager
-/// aim at a stored place that is not shared, that no shared aim leads to, and that does not take
-/// the rest of the tail of its struct. So no other such aim that the same check reaches leads to
-/// its bytes, nor does a value that holds one: in bytes that unsafe code owns and that one check
-/// accepted, as `nearest` loads a region, the pointee of such an aim is reached through it only,
-/// unless what a shared aim reaches overlaps it. This function compiles for other aims, whose
-/// pointees nothing tells to be reached once:
+/// aim at a stored place that is not shared and that no shared aim leads to. So no other such aim
+/// that the same check reaches leads to its bytes, nor does a value that holds one: in bytes that
+/// unsafe code owns and that one check accepted, as `nearest` loads a region, the pointee of such
+/// an aim is reached through it only, unless what a shared aim reaches overlaps it. This function
+/// compiles for other aims, whose pointees nothing tells to be reached once:
 ///
 /// - An aim within what a shared aim reaches, even one that is not shared: nothing is claimed
-///   there.
-/// - An aim whose pointee is within its struct, at the cursor or of `size = ..`: its bytes are
-///   bytes of the value, which whatever leads to the value reaches.
+///   there, since a shared pointee is checked once for each path to it.
+/// - An aim at the cursor, whose pointee is within its struct: its bytes are bytes of the value,
+///   which whatever leads to the value reaches.
 /// - An aim of a lazy region: each read of a region is a check of its own, so the pointers of two
 ///   regions may lead to one pointee, or into a later region.
 ///

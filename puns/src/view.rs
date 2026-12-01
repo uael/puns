@@ -74,7 +74,7 @@ use crate::{
   analysis::{Exact, Marks, analyze},
   layout::{Kind, Layout, Spec, Valid},
   ptr, rejects,
-  validate::{All, Checks},
+  validate::{All, Checks, Looped},
 };
 
 mod sealed {
@@ -253,6 +253,7 @@ where
     whole.union(&head)
   };
   type Whole = All;
+  type Loop<Q: ?Sized + crate::Pointee> = Looped<Q>;
 }
 
 /// Returns the index of the first base of the variant at `index` of a list, among the variants

@@ -7,5 +7,11 @@ error: a `pointer` takes no `eager` or `lazy`: it is always eager, its pointee c
 error: a `pointer` takes no `eager` or `lazy`: it is always eager, its pointee checked with the struct, since nothing but the bytes that hold the struct bounds where it is. A region says either
   --> tests/compile-fail/pointer_check.rs:16:17
    |
-16 |   #[pun(pointer(eager [u8] = at as u128, size = 1))]
+16 |   #[pun(pointer(eager [u8] = at as u128, len = 1))]
    |                 ^^^^^
+
+error: a `pointer` takes `len = EXPR` after it, the length of an unsized pointee, as a wide pointer holds it
+  --> tests/compile-fail/pointer_check.rs:23:36
+   |
+23 |   #[pun(pointer([u8] = at as u128, size = ..))]
+   |                                    ^^^^

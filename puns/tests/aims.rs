@@ -555,76 +555,6 @@ fn the_pointee_of_an_aim_of_a_prefix_comes_before_the_pointee_that_stores_it() {
   assert_eq!(check([12, 0, 12, 1, 77, 5]), Err(Error::Validity { at: 0 }));
 }
 
-/// The rest of the tail of the struct, from a signed distance.
-#[derive(Pun)]
-#[repr(C)]
-struct Tail {
-  #[pun(pointer(rest: [u8] = from as u128, size = ..))]
-  from: InPlace<i8>,
-  x: u8,
-}
-
-/// A pointer to a `Tail`, after its offset, a byte.
-#[derive(Pun)]
-#[repr(C)]
-struct ToTail {
-  #[pun(pointer(tail: Tail = off as u128))]
-  off: InPlace<u8>,
-  a: u8,
-}
-
-#[test]
-fn a_pointee_of_the_rest_of_the_tail_starts_within_its_struct() {
-  let check = |from: i8| puns::from_head::<ToTail>(&[2, 9, from.cast_unsigned(), 7]).map(|_| ());
-  // The `Tail` is the bytes 2 and 3. Its rest is within it: both bytes, the last one, or none.
-  assert_eq!((check(0), check(1), check(2)), (Ok(()), Ok(()), Ok(())));
-  // Past its end, there is no rest: the `Tail`, whose aim leads to none, is not valid.
-  let refused = Err(Error::Validity { at: 2 });
-  assert_eq!(check(3), refused);
-  // Before it, the rest would hold bytes of the root, and the `Tail`, which the root claims: a
-  // pointee within its struct is not claimed, so it may not start before the struct.
-  assert_eq!((check(-1), check(-2)), (refused, refused));
-}
-
-/// A struct whose pointer leads to the rest of its tail, a `Rest<T>`, from a signed distance.
-#[derive(Pun)]
-#[pun(bound(T: Pun))]
-#[repr(C)]
-struct Rest<T: ?Sized> {
-  #[pun(pointer(rest: T = from as u128, size = ..))]
-  from: InPlace<i8>,
-  _t: PhantomData<T>,
-  tail: [u8],
-}
-
-/// The same with two such pointers, which may lead to the same bytes.
-#[derive(Pun)]
-#[pun(bound(T: Pun))]
-#[repr(C)]
-struct Rests<T: ?Sized> {
-  #[pun(pointer(first: T = first as u128, size = ..))]
-  first: InPlace<i8>,
-  #[pun(pointer(second: T = second as u128, size = ..))]
-  second: InPlace<i8>,
-  _t: PhantomData<T>,
-  tail: [u8],
-}
-
-#[test]
-fn rests_nested_in_one_another_are_within_their_struct() {
-  // The pointee of the only aim of a struct that ends with its tail is within it, and no other
-  // pointee of the struct shares its bytes, so each is checked once for each check of its struct,
-  // and rests nested in one another take nothing from the budget of bytes.
-  for n in [3, 8, 64, 200] {
-    let bytes = vec![1u8; n];
-    assert!(puns::from_bytes::<Rest<Rest<Rest<[u8]>>>>(&bytes).is_ok(), "{n} bytes");
-  }
-  // Two such pointees of a struct may share their bytes, so that the checks of the same bytes
-  // would double at each level: they take their size from the budget, which stops them.
-  let rests = |n: usize| puns::from_bytes::<Rests<Rests<Rests<[u8]>>>>(&vec![2u8; n]).map(|_| ());
-  assert_eq!((rests(8), rests(200)), (Ok(()), Err(Error::Limit)));
-}
-
 #[test]
 fn the_pointees_of_a_value_read_from_the_tail_end_before_it() {
   // A word, then a pointer that no other shares, read from the tail of the bytes.
@@ -1307,6 +1237,106 @@ fn a_deep_list_is_checked_when_compiling() {
   assert_eq!(chain_rest(core::hint::black_box(&links)), LIST);
 }
 
+/// A list of bytes of the layout of a `Chain`, each of whose links other pointers may share.
+#[derive(Pun)]
+#[repr(u8)]
+enum SharedChain {
+  End,
+  Link(u8, SharedNext),
+}
+
+/// The next value of a `SharedChain`, as for a `Chain`, which other pointers may share.
+#[derive(Pun)]
+#[repr(transparent)]
+struct SharedNext {
+  #[pun(pointer(shared next: SharedChain))]
+  off: InPlace<i32le>,
+}
+
+/// Returns what `from_head` finds of a `SharedChain` at the start of `bytes`: how many bytes
+/// follow it.
+const fn shared_rest(bytes: &[u8]) -> Result<usize, Error> {
+  match puns::from_head::<SharedChain>(bytes) {
+    Ok((_, rest)) => Ok(rest.len()),
+    Err(error) => Err(error),
+  }
+}
+
+/// The links of `LINKS` as a `SharedChain`, checked when compiling: what a shared aim reaches is
+/// checked in a check of its own, whose loops take its pointees as other loops do.
+const SHARED_LIST: Result<usize, Error> = shared_rest(&LINKS);
+
+/// A pointer to a pair that other pointers may share, from its own address.
+#[derive(Pun)]
+#[repr(transparent)]
+struct Lent {
+  #[pun(pointer(shared lent: Pair = lent as u128))]
+  lent: InPlace<i32>,
+}
+
+#[test]
+fn deep_data_through_shared_aims_is_checked_at_any_depth() {
+  assert_eq!(SHARED_LIST, Ok(6_006 - size_of::<SharedChain>()));
+  // The same check when running. Under Miri, 40 links reach the loop.
+  let n = if cfg!(miri) { 40 } else { 1_000 };
+  let mut links = LINKS;
+  if n < 1_000 {
+    links[6 * n] = 0;
+  }
+  assert_eq!(shared_rest(core::hint::black_box(&links)), SHARED_LIST);
+  // A cycle through shared aims takes from the budget of bytes at each link, and ends there.
+  let back = i32::try_from(6 * (n - 1) + 2).unwrap();
+  links[6 * (n - 1) + 2..6 * n].copy_from_slice(&(-back).to_le_bytes());
+  assert_eq!(shared_rest(&links[..6 * n]), Err(Error::Limit));
+  // A chain of pairs, whose pointers are not shared, behind a shared pointer, past what a check in
+  // place takes, on a small stack.
+  let result = on_a_small_stack(|| {
+    let mut image = chain(LONG);
+    let root = image.reserve(size_of::<Lent>(), 4);
+    image.aim(root, 0);
+    puns::from_tail::<Lent>(image.aligned().bytes()).map(|_| ())
+  });
+  assert_eq!(result, Ok(()));
+}
+
+/// A chain that may lend another chain of its type, through a pointer that other pointers may
+/// share.
+#[derive(Pun)]
+#[repr(u8)]
+enum Lender {
+  End,
+  Link(Near<Lender>),
+  Lend(Loan),
+}
+
+/// The pointer of a `Lender` that other pointers may share, from its own address.
+#[derive(Pun)]
+#[repr(transparent)]
+struct Loan {
+  #[pun(pointer(shared lent: Lender = lent as u128))]
+  lent: InPlace<i32>,
+}
+
+/// A chain of `n` links whose last lends a chain of `n` links, in the order of a copy.
+fn lenders(n: usize) -> Image {
+  let mut image = Image::new();
+  let at = (0..2 * n).map(|_| image.reserve(size_of::<Lender>(), 4)).collect::<Vec<_>>();
+  for i in 0..2 * n - 1 {
+    let tag = if i == n - 1 { 2 } else { 1 };
+    image.bytes[at[i]] = tag;
+    image.aim(at[i] + 4, at[i + 1]);
+  }
+  image
+}
+
+#[test]
+fn a_shared_aim_deep_in_a_loop_starts_a_check_of_its_own() {
+  // The loop of the chain finds the shared pointer, whose check takes the parts left in place, then
+  // loops of its own, of the same type: the stack of two checks, on a small stack.
+  let results = on_a_small_stack(|| [head::<Lender>(&lenders(3)), head::<Lender>(&lenders(LONG))]);
+  assert_eq!(results, [Ok(()); 2]);
+}
+
 /// A list of values of its type, `off` bytes after it, of alignment 1, for a check when compiling.
 #[derive(Pun)]
 #[repr(C)]
@@ -1649,31 +1679,16 @@ fn rows(root: &Pair) -> Vec<(String, Vec<u32>)> {
   out
 }
 
-/// Rows at a stored place, of a given size in bytes, and a text of a given length from another.
+/// Rows at a stored place, and a text from another, each of a given length.
 #[derive(Pun)]
 #[repr(C)]
 struct Table {
-  #[pun(pointer(rows: [u16] = at as u128, size = len as u128))]
+  #[pun(pointer(rows: [u16] = at as u128, len = len as u128))]
   at: InPlace<u8>,
   len: u8,
   #[pun(pointer(text: str = from as u128, len = count as u128))]
   from: InPlace<u8>,
   count: u8,
-}
-
-/// Words at a stored place, of a given size in bytes, and the rest of the tail of the struct from
-/// another place in it, both checked with the struct.
-#[derive(Pun)]
-#[repr(C)]
-struct Spans {
-  #[pun(pointer(words: [u16] = off as u128, size = len as u128))]
-  off: InPlace<i8>,
-  len: u8,
-  #[pun(pointer(rest: [u8] = from as u128, size = ..))]
-  from: InPlace<u8>,
-  count: u8,
-  #[pun(len = count)]
-  tail: [u8],
 }
 
 /// A header, then regions: a text of its own size, checked when read, then a version and words
@@ -2012,32 +2027,6 @@ mod reads {
   }
 
   #[test]
-  fn eager_pointers_of_a_given_size_and_of_the_rest() {
-    // The words after the struct, and the rest from its offset 5, in its tail of 3 bytes.
-    let mut words = [0u16; 5];
-    let bytes =
-      puns::from_bytes_mut::<[u8]>(puns::pun_mut::<[u16; 5], [u8; 10]>(&mut words)).unwrap();
-    bytes[..7].copy_from_slice(&[8, 2, 5, 3, 1, 2, 3]);
-    bytes[8..].copy_from_slice(puns::as_bytes(&[5u16]));
-    let bytes: &[u8] = bytes;
-    let spans = puns::from_head::<Spans>(bytes).unwrap().0;
-    assert_eq!(spans.tail, [1, 2, 3]);
-    // The rest is in the struct, which a reference to it covers.
-    assert_eq!(spans.rest(), &[2, 3][..]);
-    assert_eq!(spans.words(), &[5][..]);
-    // A size of 3 bytes is no size of a `[u16]`, and an eager pointee is checked with the struct.
-    let mut odd = words;
-    puns::pun_mut::<[u16; 5], [u8; 10]>(&mut odd)[1] = 3;
-    assert!(matches!(puns::from_head::<Spans>(puns::as_bytes(&odd)), Err(Error::Validity { .. })));
-    // The rest of the tail starts in it, or at its end: past it, the struct is not valid.
-    let mut past = words;
-    puns::pun_mut::<[u16; 5], [u8; 10]>(&mut past)[2] = 7;
-    assert_eq!(puns::from_head::<Spans>(puns::as_bytes(&past)).map(|(s, _)| s.rest().len()), Ok(0));
-    puns::pun_mut::<[u16; 5], [u8; 10]>(&mut past)[2] = 8;
-    assert!(matches!(puns::from_head::<Spans>(puns::as_bytes(&past)), Err(Error::Validity { .. })));
-  }
-
-  #[test]
   fn regions_and_eager_aims_compose() {
     // The message at 0, its offset to the header at 4, the header, and a body of two pointers that
     // point at each other.
@@ -2339,19 +2328,19 @@ mod reads {
   }
 
   #[test]
-  fn pointers_of_a_given_size_and_of_a_given_length() {
+  fn pointers_of_a_given_length() {
     // The table, then two rows, then a text of two bytes.
     let mut words = [0u16; 5];
     let bytes =
       puns::from_bytes_mut::<[u8]>(puns::pun_mut::<[u16; 5], [u8; 10]>(&mut words)).unwrap();
-    bytes[..4].copy_from_slice(&[4, 4, 8, 2]);
+    bytes[..4].copy_from_slice(&[4, 2, 8, 2]);
     bytes[4..8].copy_from_slice(puns::as_bytes(&[7u16, 9]));
     bytes[8..].copy_from_slice(b"ok");
     let bytes: &[u8] = bytes;
     let table = puns::from_head::<Table>(bytes).unwrap().0;
     assert_eq!((table.rows(), table.text()), (&[7, 9][..], "ok"));
-    // An odd size of rows, and rows past the bytes: the table is not valid.
-    for len in [3, 8] {
+    // Rows over the text, and rows past the bytes: the table is not valid.
+    for len in [3, 4] {
       let mut odd = words;
       puns::pun_mut::<[u16; 5], [u8; 10]>(&mut odd)[1] = len;
       assert!(matches!(

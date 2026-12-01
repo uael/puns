@@ -6293,12 +6293,13 @@ pub enum Rule {
 /// A value at a place of the checked bytes, which a struct points at: its *pointee*, such as the
 /// value that a self-relative pointer points at, or a region of the tail of the struct.
 ///
-/// An aim says three things, and every combination of them is an aim that `puns` checks and reads:
+/// An aim says three things:
 ///
 /// - Where its pointee is ([`Start`]): where an expression over the struct says, from the start of
 ///   the struct, or at the cursor of the tail of the struct, after the pointee of the aim before.
 /// - How large it is ([`Extent`]): what the pointee stores, the length that an expression over the
-///   struct gives, the size in bytes that one gives, or the rest of the tail of the struct.
+///   struct gives, or, at the cursor only, the size in bytes that one gives, or the rest of the
+///   tail of the struct.
 /// - When it is checked ([`Check`]): with the struct, or when it is read. A pointee at a stored
 ///   place is checked with the struct, so [`Start::Stored`] has no `Check`: only a pointee at the
 ///   cursor, [`Start::Next`], says when it is checked.
@@ -6313,8 +6314,9 @@ pub enum Rule {
 ///
 /// A pointee must be of a type that its extent applies to, which [`Aim::new`] asserts: what a
 /// pointee stores is its length only if it is sized, a `Thin`, or a struct whose `size` or `len`
-/// rule reads its sized fields; a length is given only to an unsized pointee; and a `Thin` stores
-/// its own length, which no expression gives.
+/// rule reads its sized fields; a length is given only to an unsized pointee; a `Thin` stores its
+/// own length, which no expression gives; and a pointee at a stored place is as large as what it
+/// stores or as a length makes it, as the metadata of a Rust pointer makes its referent.
 ///
 /// The expressions of an aim read the struct that holds it, as those of the other rules do: one for
 /// where the pointee is if it is stored, and one for its length or its size if it is given.
@@ -6391,8 +6393,9 @@ pub enum Start {
 ///
 /// The metadata is at the pointee (`Pointee`), or the aim gives it, as a length (`Length`), or as
 /// the size in bytes that the length makes (`Bytes`, and `Rest` for what remains of the tail).
-/// Regions give their sizes in bytes. A pointer may give one too: every extent applies at either
-/// start, so that an aim is any start with any extent.
+/// Regions give their sizes in bytes, which cut the tail. A pointer gives what a Rust pointer
+/// gives, the metadata of its pointee, so a pointee at a stored place has no size in bytes
+/// ([`Aim::new`]).
 ///
 /// # Examples
 ///
@@ -6467,9 +6470,10 @@ impl Aim {
   /// # Panics
   ///
   /// Panics if the extent does not apply to `T`: [`Extent::Length`] for a sized `T`, and an extent
-  /// other than [`Extent::Pointee`] for a [`Thin`](crate::Thin), which stores its own. A call in a
-  /// constant does not compile then. That an unsized `T` whose extent is what it stores stores its
-  /// length is asserted where the aim is checked or read, since the layout of `T` may hold this
+  /// other than [`Extent::Pointee`] for a [`Thin`](crate::Thin), which stores its own. Panics too
+  /// for [`Extent::Bytes`] and [`Extent::Rest`] at a stored place, which a region gives. A call in
+  /// a constant does not compile then. That an unsized `T` whose extent is what it stores stores
+  /// its length is asserted where the aim is checked or read, since the layout of `T` may hold this
   /// aim.
   ///
   /// # Examples
@@ -6494,6 +6498,11 @@ impl Aim {
       T::LENGTH.is_none() || matches!(extent, Extent::Pointee),
       "a `Thin` stores the length of its value, which no expression gives"
     );
+    assert!(
+      matches!(start, Start::Next(_)) || matches!(extent, Extent::Pointee | Extent::Length(_)),
+      "a pointee at a stored place is as large as what it stores or a length says, not a size in \
+       bytes"
+    );
     Self {
       start,
       extent,
@@ -6508,9 +6517,8 @@ impl Aim {
   /// and the check claims nothing for it, nor for what it reaches. [`aim_mut`](crate::aim_mut)
   /// does not write it, and a read of it is the read of any pointee. The pointee of an aim that is
   /// not shared is claimed in the order of a copy, so that no other aim that is not shared
-  /// reaches it. The pointee is checked in place, not in a loop, so its depth is bounded by
-  /// [`AIM_PARTS`](crate::AIM_PARTS), and a cycle through shared aims ends with
-  /// [`Error::Limit`](crate::Error::Limit).
+  /// reaches it. The pointee is checked once for each path to it, at any depth, and a cycle through
+  /// shared aims ends with [`Error::Limit`](crate::Error::Limit).
   ///
   /// # Panics
   ///

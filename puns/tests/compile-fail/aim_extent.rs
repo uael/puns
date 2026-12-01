@@ -13,7 +13,7 @@ struct Word {
 #[derive(Pun)]
 #[repr(C)]
 struct Given {
-  #[pun(pointer(Thin<[u8], u8> = off as u128, size = 4))]
+  #[pun(pointer(Thin<[u8], u8> = off as u128, len = 4))]
   off: InPlace<u8>,
 }
 

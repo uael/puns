@@ -17,8 +17,6 @@
 #![cfg(not(miri))]
 // Not for Miri: verdicts and every value, whose unsafe paths `puns/tests/aims.rs` reaches.
 
-use core::num::NonZero;
-
 use puns::{InPlace, Pun, Thin, hook};
 
 /// A pointer to a `bool` in the struct, at the offset that its first byte holds.
@@ -75,16 +73,6 @@ struct Wide {
   #[pun(pointer(shared [bool] = off as u128, len = n as u128))]
   off: InPlace<u8>,
   n: u8,
-  a: u8,
-  b: u8,
-}
-
-/// The pointee, a `NonZero<u8>`, at the end of the struct: a size of the rest of the tail.
-#[derive(Pun)]
-#[repr(C)]
-struct Rest {
-  #[pun(pointer([NonZero<u8>] = off as u128, size = ..))]
-  off: InPlace<u8>,
   a: u8,
   b: u8,
 }
@@ -151,11 +139,6 @@ fn two(b: &[u8]) -> bool {
   a >= 2 && second > a && boolean(b, a) && boolean(b, second)
 }
 
-fn rest(b: &[u8]) -> bool {
-  let at = usize::from(b[0]);
-  at <= b.len() && b[at..].iter().all(|byte| *byte != 0)
-}
-
 /// Checks every value of `T` with `from_bytes` against `oracle`, and that `T` is never made by
 /// value or reached through a `&mut` if it holds an eager aim.
 fn model<T: Pun>(name: &str, oracle: fn(&[u8]) -> bool, eager: bool) {
@@ -196,7 +179,6 @@ fn every_value_of_each_type() {
   model::<FlagLazy>("FlagLazy", flag_lazy, false);
   model::<Bools>("Bools", bools, true);
   model::<Wide>("Wide", wide, true);
-  model::<Rest>("Rest", rest, true);
 }
 
 /// Checks the pair `S` to `D`: where the pun is proven, every value that is a valid `S` by

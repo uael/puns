@@ -421,32 +421,18 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       if const { T::LAYOUT.most_eager_aims() > 1 } {
-  |                  ^^^^^^^^^
+  |     let shared = matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(aim)) if aim.shared);
+  |                           ^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     match T::LAYOUT.rule(L::RULE) {
-  |           ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let (shared, within) = const {
+  |     let (before, shared) = const {
   |  __________________________^
-  | |     match T::LAYOUT.rule(L::RULE) {
-  | |       Some(Rule::Aim(aim)) => (aim.shared || C::SHARED, matches!(aim.extent, Extent::Rest)),
-  | |       _ => (C::SHARED, false),
-  | |     }
+  | |     let shared = matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(aim)) if aim.shared);
+  | |     (size_of::<<L::Pointee as Pointee>::Prefix>(), shared && !C::SHARED)
   | |   };
   | |___^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |       if const { T::LAYOUT.most_eager_aims() > 1 } {
-  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -470,12 +456,6 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |         + if const { T::LAYOUT.is_unsized() } {
-  |                      ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
   |     match T::LAYOUT.rule(L::RULE) {
   |           ^^^^^^^^^
 
@@ -490,27 +470,6 @@ note: erroneous constant encountered
 ... |
   | |   };
   | |___^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |         + if const { T::LAYOUT.is_unsized() } {
-  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |             let tail = T::LAYOUT.tail_shape();
-  |                        ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  | /           const {
-  | |             let tail = T::LAYOUT.tail_shape();
-  | |             tail.start + tail.bytes
-  | |           }
-  | |___________^
 
 note: erroneous constant encountered
  --> src/validate.rs
