@@ -702,6 +702,43 @@ jobs:
             echo "fan $1 levels $2 nodes $nodes runs $runs instructions/check $(( total / runs ))"
           done
 
+  # Temporary: the instructions of each function of `examples/codegen.rs`, on `main` and on this
+  # branch.
+  codegen:
+    name: Codegen (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, branch]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - name: Count
+        run: |
+          if [ "${{ matrix.side }}" = main ]; then git checkout -q origin/main; fi
+          cargo rustc -q -p puns --release --features unstable --example codegen -- --emit asm \
+            -C llvm-args=-x86-asm-syntax=intel
+          python3 - <<'PY'
+          import glob, re
+          for path in glob.glob('target/release/examples/codegen*.s'):
+              name, counts = None, {}
+              for line in open(path):
+                  if re.match(r'[A-Za-z_][\w$]*:', line):
+                      name = line.split(':')[0]
+                      counts[name] = 0
+                  elif line.startswith('.Lfunc_end'):
+                      name = None
+                  elif name and line.startswith('\t') and not line.lstrip().startswith('.'):
+                      counts[name] += 1
+              for name in sorted(counts):
+                  print('codegen', name, counts[name])
+          PY
+
   deny:
     name: Cargo Deny
     runs-on: ubuntu-latest
