@@ -12,10 +12,6 @@ holds for the whole workspace. The `CLAUDE.md` of each crate holds what is speci
 - `xtask/`: dev automation: formatting, lints, build times, the chart of check times, and the links
   of `README.md` and of `docs/`.
 
-A self-relative pointer, such as one of `nearest`, derives `Pun` with `#[pun(pointer(..))]` on a
-field of type `InPlace<T>`, an eager [aim](docs/aims.md) (`layout::Aim`) whose pointee `puns`
-checks. So `nearest` depends on `puns`, not the reverse.
-
 The design is in the rustdoc: the crate page (the README), the chapters of the reference
 (`puns::reference`), and the module docs of each part, private modules included (`cargo doc
 --document-private-items`). `puns/CLAUDE.md` says where each part is written, the invariants that
@@ -75,10 +71,10 @@ two files each, `sample_by_size_*` and `parts_by_size_*`).
 
 Under Miri, a test that loops runs a fraction of its iterations (`cfg!(miri)`), since Miri is there
 for each unsafe path, not each value. A test file that is not for Miri starts with
-`#![cfg(not(miri))]` and says why. The reads of pointees outside their values through a reference
-follow tree borrows, which gives that access and stacked borrows does not. Their tests are the
-module `reads` of `puns/tests/aims.rs`, which the Miri jobs of 32 bits and big-endian skip
-(`--skip reads::`) and run with tree borrows apart. CI gives Miri the other files by name, since
+`#![cfg(not(miri))]` and says why. The tests of the reads of pointees, the module `reads` of
+`puns/tests/aims.rs`, run with tree borrows only ([Miri](docs/testing.md#miri) says why), so the
+Miri jobs of 32 bits and big-endian skip them (`--skip reads::`) and run them with tree borrows
+apart. CI gives Miri the other files by name, since
 Miri takes a second to start each test binary, even one that runs nothing. Balance the parts of a
 Miri run by the time that passes for each test binary in the log of the job, since the time that
 Miri reports for a test is not that one. The Miri jobs cache the standard library that Miri builds
@@ -95,27 +91,13 @@ code do not hold ([`puns/CLAUDE.md`](puns/CLAUDE.md#tests)).
 The chapters of the reference are the files `docs/<chapter>.md`, which
 `puns/src/reference/<chapter>.rs` includes, so they are read on GitHub and on docs.rs.
 [`xtask/src/links.rs`](xtask/src/links.rs) states how their links and those of the README are
-written. In CI, `cargo xtask links --check` checks that each of these links names the version where
-it must, and that its target exists if it is a file or a heading of the repository, or a page or a
-section of the documentation of `puns`. It also checks that no label has two definitions, case
-aside, and that the `.rs` file and the Markdown file give a label the same item. It checks no link
-to another site, and no link of a `CLAUDE.md` file or of a comment. `cargo doc` with `-D warnings`
-checks the intra-doc links. The links are written so:
+written, and what `cargo xtask links --check` checks in CI. It checks no link to another site, and
+no link of a `CLAUDE.md` file or of a comment. `cargo doc` with `-D warnings` checks the intra-doc
+links. Each block of code has no hidden lines (`# `), since GitHub shows them.
 
-- Every link to `puns` on docs.rs or crates.io, or to a file of the repository, names the version of
-  `puns` or its tag, so that it leads to the same version on GitHub, crates.io and docs.rs. A link
-  to the `wip` branch, which keeps the prototypes for history, is the one exception. The release
-  workflow pins the links on the branch of each release PR.
-- A link of a chapter to another chapter is relative, so that GitHub stays in the revision being
-  read, and the `.rs` file that includes the chapter defines its label as an intra-doc link. The
-  README links to a chapter by its URL at the tag, since crates.io resolves a relative link in
-  `puns/`, where `docs` is a symbolic link that GitHub does not follow. `puns/src/lib.rs` defines
-  the label of each such link as an intra-doc link.
-- Each block of code names its language, and has no hidden lines (`# `), since GitHub shows them.
-
-The times published in `docs/performance.md`, the chapter "Measured performance", name the machine,
-the revision and the load. The output of the runs of the check times is in `docs/checks-<date>.txt`,
-so new check times come with a new record.
+The check times of `docs/performance.md`, the chapter "Measured performance", name the machine, the
+revision and the load, and the output of their runs is in `docs/checks-<date>.txt`, so new check
+times come with a new record. The other numbers of that chapter say what they do not record.
 
 ## Releasing
 

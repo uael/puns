@@ -109,10 +109,10 @@ The analysis compares what may be written with the source scalar by scalar. A `#
 range is part of the layout of its scalar, so it is compared like any value, and a write must stay
 in it. A rule is an expression on the whole struct, which this comparison does not read. So
 [`pun_mut`] and [`try_pun_mut`] let a write break a rule of the source, as a write to a field may,
-since a rule is a [requirement][how_puns_decides#requirements]. To check the value again, pass its
-bytes, from [`as_bytes`], to [`from_bytes`]. [`head_mut`] and [`tail_mut`] are stricter about rules
-([Writes leave a valid source](#writes-leave-a-valid-source)). A more precise analysis is [not done
-yet][limits#not-yet].
+since a rule is a [requirement][how_puns_decides#requirements]. [Reading again after a
+write][in_practice#reading-again-after-a-write] shows how to check the value again. [`head_mut`]
+and [`tail_mut`] are stricter about rules ([Writes leave a valid
+source](#writes-leave-a-valid-source)). A more precise analysis is [not done yet][limits#not-yet].
 
 Where [`pun_mut`] is refused because a `D` written through it could leave an invalid source, take
 a `&mut` to only the bytes that you write, with [`head_mut`] or [`tail_mut`]. A `&mut [u8; 4]` to
@@ -158,9 +158,9 @@ assert_eq!((note.urgent, &note.text), (true, b"ABC"));
 ## In a constant
 
 Every function of `puns` is a `const fn`, and so is every function that the derive generates. You
-can therefore check bytes in a constant while the program compiles. The implementations of
-standard traits, such as `From` and `Display`, are not `const` either ([Limits of
-Rust][limits#limits-of-rust]). `unwrap` is not `const`: match on the result instead.
+can therefore check bytes in a constant while the program compiles. Since const traits are
+unstable, the implementations of standard traits, such as `From` and `Display`, are not `const`
+([Limits of Rust][limits#limits-of-rust]). `unwrap` is not `const`: match on the result instead.
 
 A check of an address does not compile in a constant, because `core` calls reading an address as an
 integer undefined behavior in const evaluation, and says that using the integer stops the evaluation
@@ -298,11 +298,10 @@ meets the `valid(..)` ranges of the source, though not always its rules ([Writin
 
 ### No eager aim
 
-`D` holds no eager [aim][aims], since no function makes a value that holds one: its pointee was
-checked where the value was. For a `&mut`, `S` holds none either: no function gives a `&mut` to
-or from a value that holds one, since a write could move it away from its pointee. A reference to
-a value that holds one is made by the functions that return a `&D`, which check its pointee, or
-prove it by the same aim at the same place of the source.
+`D` holds no eager [aim][aims]. For a `&mut`, `S` holds none either. So a reference to a value
+that holds one is made only by the functions that return a `&D`, which check its pointee, or prove
+it by the same aim at the same place of the source. [Checking an aim][aims#checking-an-aim] says
+why.
 
 ### Bytes for a pointee
 
@@ -329,6 +328,7 @@ check looks for its pointee in the bytes of the source.
 [`try_pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_ref.html
 [`try_pun`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun.html
 [aims]: aims.md
+[aims#checking-an-aim]: aims.md#checking-an-aim
 [how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
@@ -341,3 +341,4 @@ check looks for its pointee in the bytes of the source.
 [limits#bounds-of-the-checks]: limits.md#bounds-of-the-checks
 [limits#limits-of-rust]: limits.md#limits-of-rust
 [limits#not-yet]: limits.md#not-yet
+[in_practice#reading-again-after-a-write]: in_practice.md#reading-again-after-a-write

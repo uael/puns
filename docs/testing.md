@@ -24,11 +24,11 @@ file that reaches no `unsafe` code that the other files do not reach does not ru
 the examples other than `ethernet`, and neither does the compile-fail test, since Miri cannot run
 the compiler. [Commands](#commands) gives the command of each run.
 
-The safe reads of the pointees of [aims], through a reference to a value that holds the aim, give
-access to bytes outside the value. Tree borrows allows this, and stacked borrows does not, and
-`puns` follows tree borrows for these reads. So their tests, the module `reads` of
-[`aims.rs`][aims-tests], run with tree borrows only: on x86-64, and apart on the 32-bit and
-big-endian targets, whose runs with stacked borrows skip them.
+The tests of the safe reads of the pointees of [aims], the module `reads` of
+[`aims.rs`][aims-tests], run with tree borrows only ([The provenance of a reference to a value with
+an eager aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim] says
+why): on x86-64, and apart on the 32-bit and big-endian targets, whose runs with stacked borrows
+skip them.
 
 The model check runs under Miri too, with tree borrows on x86-64 only, on a selection of pairs
 that reaches each of its `unsafe` paths. [`miri_sample.rs`][sample] names the paths of `try_pun`
@@ -117,6 +117,7 @@ MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-
 [layouts]: layouts.md
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
 [what_puns_relies_on#errors-of-const-evaluation]: what_puns_relies_on.md#errors-of-const-evaluation
+[what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 [what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation]: what_puns_relies_on.md#the-tag-of-an-enum-of-the-rust-representation
 [soundness]: soundness.md
 [trust]: trust.md

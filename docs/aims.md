@@ -1,15 +1,16 @@
 # Aims
 
 This chapter says how `puns` checks and reads an [aim][how_puns_decides#aims] and its pointee. An
-aim ([`layout::Aim`]) says three things, and every combination of them is an aim that `puns` checks
-and reads:
+aim ([`layout::Aim`]) says three things, and `puns` checks and reads every combination of them but
+a lazy pointee at a stored place:
 
-- Where the pointee is ([`layout::Start`]). It is at the address of the struct plus an offset, or at
-  the *cursor* of the tail of the struct. The offset is an `i128` in two's complement that an
-  expression over the struct gives, as for the self-relative pointers of [`nearest`]. The cursor is
-  where the pointee of the aim at the cursor before it ends, from the start of the tail, as for
-  regions. The value of a pointee at the cursor is aligned for it by its offset from the start of
-  the struct, so that where a pointee is depends on the bytes, not on their address.
+- Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
+  plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
+  complement that an expression over the struct gives, as for the self-relative pointers of
+  [`nearest`]. The cursor is where the pointee of the aim at the cursor before it ends, from the
+  start of the tail, as for regions. The value of a pointee at the cursor is aligned for it by its
+  offset from the start of the struct, so that where a pointee is depends on the bytes, not on their
+  address.
 - How large it is ([`layout::Extent`]). Its size is the size of its value with its *metadata*, the
   length of its tail if it is unsized, as `size_of_val` gives. The metadata is given in one of
   three ways. The pointee stores it, as a length before its value or in its sized fields, or as
@@ -18,8 +19,7 @@ and reads:
   struct.
 - When it is checked ([`layout::Check`]): with the struct (*eager*), or when it is read (*lazy*).
   A pointee at a stored place is eager, since nothing but the bytes that hold the struct bounds
-  where it is, and a reference to the struct does not give them. Only a pointee at the cursor may
-  be lazy.
+  where it is, and a reference to the struct does not give them.
 
 The pointee is a [`Pointee`]: the value of a [`Pun`][trait-pun] type, or a [`Thin<T, M>`][`Thin`].
 A `Thin<T, M>` stores the metadata of a pointer to `T` before it, as an `M`: the length of a list
@@ -30,40 +30,45 @@ checked by a recursive call. A read names the type that it returns through the s
 
 ## Checking an aim
 
-- A check of a struct with an eager aim finds the pointee, in the bytes that the check reads:
-  those of [`from_bytes`], [`from_head`] and [`from_tail`], or the source of a `try_` function.
-  The pointee must be within them, aligned for its type, of a size that its type has, and every
-  part of it is checked, what it stores before its value first, its own eager aims included, one
-  level deeper. These functions check the pointees of a type that points at itself in place. In
-  the same pass, they hand the deeper ones over to a loop for each type of pointee, so that their
-  stack does not grow with the data, in a `const` too, and is small enough for an embedded target
-  ([`AIM_PARTS`] says how much). A pointee that is claimed in the [order of a
-  copy](#the-order-of-the-pointees) shares no byte with another, so the time of a check grows with
-  the bytes. A pointee at the cursor is within its struct and shares no byte with the others
-  there, and so is one that ends with the tail of a struct that holds no other eager aim. So
-  regions, and such pointees, nest at any depth that the parts allow. These functions allocate
-  nothing, and stop at a bound ([Bounds of the checks][limits#bounds-of-the-checks]).
-- So a reference to a struct with an eager aim is a reference to a valid pointee, which code reads
-  without a check, through a safe method that the derive writes. No function makes a value that
-  holds an eager aim ([`pun`], [`try_pun`], [`zeroed`] and the other functions that return a
-  value do not compile). No function gives a `&mut` to or from one ([`pun_mut`], [`try_pun_mut`],
-  [`from_bytes_mut`] and the `_mut` parts). No function checks one from a source whose bytes may
-  be padding ([`try_pun_ref`] from such a source). Only the same aim, at the same place of the
-  source, of a pointee of the same identity, proves one, since its pointee was checked where the
-  source was made. An instance of a generic type has an identity only if its parameters are
-  bounded by `Pun` ([The same type][layouts#the-same-type]), so a `Pair<O: Pun>` that points at a
-  `Pair<O>` proves itself, and a `Pair<O>` with an unbounded `O` does not. A union does not hold an
-  eager aim: which of its fields its bytes are would depend on pointees that a check checks after
-  it.
-- A lazy aim, at the cursor, requires only that its pointee fits in the tail, since the next one
-  starts where it ends. The type of the pointee does not affect the value of the struct, nor a
-  proof, unless the pointee stores its length, which places the next one. What reads the pointee
-  checks it then. Where safe code wrote the fields of the struct so that a region does not fit, the
-  read truncates it to the tail, and a size whose expression fails takes what remains. That read
-  is a check of its own, of the bytes of the struct. It claims the pointees of the eager aims of
-  the region in the order of a copy, from the end of the region. It does not know what another
-  check claimed, so the pointers of two lazy regions may lead to one pointee, and a pointer of a
-  region may lead into a later region.
+A check of a struct with an eager aim finds the pointee in the bytes that the check reads: those
+of [`from_bytes`], [`from_head`] and [`from_tail`], or the source of a `try_` function. The pointee
+must be within them, aligned for its type, and of a size that its type has. Every part of it is
+checked, its own eager aims included, one level deeper, and what it stores before its value comes
+first.
+
+These functions check the pointees of a type that points at itself in place. In the same pass,
+they hand the deeper ones over to a loop for each type of pointee, so that their stack does not
+grow with the data, in a `const` too, and stays small enough for an embedded target ([`AIM_PARTS`]
+says how much). They allocate nothing, and stop at a bound ([Bounds of the
+checks][limits#bounds-of-the-checks]). A pointee that is claimed in the [order of a
+copy](#the-order-of-the-pointees) shares no byte with another, so the time of a check grows with
+the bytes. A pointee at the cursor is within its struct and shares no byte with the other
+pointees there, and so is one that ends with the tail of a struct that holds no other eager aim.
+So regions, and such pointees, nest at any depth that the parts allow.
+
+A value that holds an eager aim exists only where its pointee was checked, so code reads the
+pointee without a check, through a safe method that the derive writes. This is why no function
+makes such a value: the value would not be at the place where its pointee was checked. No function
+gives a `&mut` to or from one either, since a write could move it away from its pointee, and a
+`try_` function checks one only from a source whose bytes are all initialized, since the check
+reads the pointee in them. [No eager aim][api#no-eager-aim] and [Bytes for a
+pointee][api#bytes-for-a-pointee] state these conditions. Only the same aim, at the same place of
+the source, with a pointee of the same identity, proves one, since its pointee was checked where
+the source was made. An instance of a generic type has an identity only if its parameters are
+bounded by `Pun` ([The same type][layouts#the-same-type]), so a `Pair<O: Pun>` that points at a
+`Pair<O>` proves itself, and a `Pair<O>` with an unbounded `O` does not. A union does not hold an
+eager aim: which of its fields its bytes are would depend on pointees that a check checks after
+it.
+
+A lazy aim, at the cursor, requires only that its pointee fits in the tail, since the next one
+starts where it ends. The type of the pointee does not affect the value of the struct, nor a proof,
+unless the pointee stores its length, which places the next one. What reads the pointee checks it
+then. Where safe code wrote the fields of the struct so that a region does not fit, the read
+truncates it to the tail, and a size whose expression fails takes what remains. That read is a check
+of its own, of the bytes of the struct. It claims the pointees of the eager aims of the region in
+the order of a copy, from the end of the region. It does not know what another check claimed, so the
+pointers of two lazy regions may lead to one pointee, and a pointer of a region may lead into a
+later region.
 
 ## The order of the pointees
 
@@ -92,9 +97,8 @@ the struct too. It and what it reaches are not counted, and are checked in place
 of an aim within what it reaches, shared or not, since other aims may reach that one as well.
 [`aim_mut`] does not compile for a shared aim, and its caller answers for an aim within what a
 shared aim reaches. So a cycle through shared aims, or many paths to one pointee, end with
-[`Error::Limit`] when the pointees checked reach twice the bytes read, and not with
-[`Error::Validity`]. Shared pointees do not use the loops, so their depth is bounded by
-[`AIM_PARTS`].
+[`Error::Limit`], at the bound that it states, and not with [`Error::Validity`]. Shared pointees do
+not use the loops, so their depth is bounded by [`AIM_PARTS`].
 
 ## Declaring aims
 
@@ -117,15 +121,12 @@ this way, as `nearest` does.
 
 The pointee is read by the methods that the derive writes for an aim with a name, which find it as
 the check does. An eager one is safe and checks nothing: the value exists only with a valid pointee.
-It reads the pointee through the reference to the value, which has the provenance of the bytes of
-the pointee under the tree borrows model of Miri, the model that `puns` follows for the reads of
-pointees ([The provenance of a reference to a value with an eager
-aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]). Under
-stacked borrows, a reference gives access to the bytes of its referent only, so such a read of a
-pointee outside the value is not allowed there. Unsafe code that owns the bytes writes a pointee
-with [`aim_mut`], from a pointer to the bytes that hold both. It names the aim by its name, a field
-of the constant `AIMS` that the derive writes ([`AimOf`]). A lazy region checks its pointee when it
-reads it.
+It reads the pointee through the reference to the value, which relies on the provenance of that
+reference ([The provenance of a reference to a value with an eager
+aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]). Unsafe code
+that owns the bytes writes a pointee with [`aim_mut`], from a pointer to the bytes that hold both.
+It names the aim by its name, a field of the constant `AIMS` that the derive writes ([`AimOf`]). A
+lazy region checks its pointee when it reads it.
 
 ```rust
 use puns::{InPlace, Pun};
@@ -155,7 +156,6 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [`aim_mut`]: https://docs.rs/puns/0.2.4/puns/fn.aim_mut.html
 [`Error::Limit`]: https://docs.rs/puns/0.2.4/puns/enum.Error.html#variant.Limit
 [`Error::Validity`]: https://docs.rs/puns/0.2.4/puns/enum.Error.html#variant.Validity
-[`from_bytes_mut`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes_mut.html
 [`from_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html
 [`from_head`]: https://docs.rs/puns/0.2.4/puns/fn.from_head.html
 [`from_tail`]: https://docs.rs/puns/0.2.4/puns/fn.from_tail.html
@@ -165,14 +165,10 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [`layout::Extent`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Extent.html
 [`layout::Start`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Start.html
 [`Pointee`]: https://docs.rs/puns/0.2.4/puns/trait.Pointee.html
-[`pun_mut`]: https://docs.rs/puns/0.2.4/puns/fn.pun_mut.html
 [trait-pun]: https://docs.rs/puns/0.2.4/puns/trait.Pun.html
-[`pun`]: https://docs.rs/puns/0.2.4/puns/fn.pun.html
 [`Thin`]: https://docs.rs/puns/0.2.4/puns/struct.Thin.html
-[`try_pun_mut`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_mut.html
-[`try_pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_ref.html
-[`try_pun`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun.html
-[`zeroed`]: https://docs.rs/puns/0.2.4/puns/fn.zeroed.html
+[api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee
+[api#no-eager-aim]: api.md#no-eager-aim
 [how_puns_decides#aims]: how_puns_decides.md#aims
 [layouts#the-same-type]: layouts.md#the-same-type
 [limits#bounds-of-the-checks]: limits.md#bounds-of-the-checks

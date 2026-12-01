@@ -130,8 +130,8 @@ pub use layout::{crc32, sum16};
 /// assumes](crate::reference::layouts#what-puns-assumes)). Otherwise the enum proves only the same
 /// type, and only the same type proves it.
 ///
-/// A `repr(transparent)` enum is read as one of the `Rust` representation, as [Not
-/// decided](crate::reference::limits#not-decided) explains.
+/// A `repr(transparent)` enum is read as one of the `Rust` representation ([Not
+/// yet](crate::reference::limits#not-yet)).
 ///
 /// The derive finds where the fields of a variant are, and its tag, on the *sample* of the variant:
 /// its least value, which holds the least value of each field. The least value of an enum is that
@@ -144,9 +144,9 @@ pub use layout::{crc32, sum16};
 ///   in a scalar among the fields of one variant. Any other layout is refused as unsupported.
 /// - With a primitive or `C` representation, the derive cannot make the least value of a variant
 ///   that holds a union none of whose fields has values, and reads its tag from its discriminant
-///   alone. If a value of such a variant may exist, its discriminant must be
-///   written without a macro or an attribute, or be left out after a variant whose tag the derive
-///   reads. Rust gives a variant without a discriminant the tag before it plus one.
+///   alone. If a value of such a variant may exist, its discriminant must be written without a
+///   macro or an attribute, or be left out after a variant whose tag the derive reads. Rust gives
+///   a variant without a discriminant the tag before it plus one.
 ///
 /// The `dead_code` lint never reports a field of a variant of an enum with fields that derives
 /// `Pun` as never read, whatever its representation. The derive binds these fields in a pattern
@@ -291,7 +291,8 @@ pub use layout::{crc32, sum16};
 ///
 /// - The struct must have no padding, except after its slice if it ends with one, since the method
 ///   reads bytes of the value, which padding may leave uninitialized. Without the `unstable`
-///   feature, this must not depend on a layout that Rust leaves to the compiler ([layout
+///   feature, this must not depend on an [unspecified
+///   layout](crate::reference::how_puns_decides#unspecified-layouts) ([layout
 ///   independence](crate::reference::layouts#layout-independence)).
 /// - The type of the region must meet the compile-time conditions of [`from_bytes`] for that type.
 ///
@@ -1856,12 +1857,14 @@ pub enum Error {
     at: usize,
   },
   /// The check of the pointees of eager aims ([`Check::Eager`](layout::Check::Eager)) stopped at
-  /// its limit before it found the bytes valid or not: pointees that its loops cannot take
-  /// ([`AIM_PARTS`]), or pointees that other aims may reach, those of shared aims and those that
-  /// end with the tail of a struct that holds another eager aim, of more bytes than twice those
-  /// checked in all, plus [`AIM_PARTS`], which a cycle through shared aims reaches ([The order of
-  /// the pointees](crate::reference::aims#the-order-of-the-pointees)). A pointee of no byte that
-  /// holds an eager aim counts as 1.
+  /// one of its bounds before it found the bytes valid or not:
+  ///
+  /// - The pointees that other aims may reach, those of shared aims and those that end with the
+  ///   tail of a struct that holds another eager aim, take more bytes in all than twice the bytes
+  ///   that the function checks, plus [`AIM_PARTS`]. A pointee of no byte that holds an eager aim
+  ///   counts as 1. This bound ends the check of a cycle through shared aims ([The order of the
+  ///   pointees](crate::reference::aims#the-order-of-the-pointees)).
+  /// - The pointees nest deeper than the loops of the check can take ([`AIM_PARTS`]).
   Limit,
 }
 
@@ -3015,8 +3018,8 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 /// [`Error::Size`] if no `D` has the [extent] of `value` or if that `D` is larger than `value`, and
 /// [`Error::Validity`] if the bytes are not a [valid] `D`, or do not meet a [requirement] of `D`
 /// that `S` does not prove ([Why the pair decides]). The first check that fails gives the error.
-/// It returns [`Error::Limit`] if `D` holds eager [aims] whose pointees have more bytes than twice
-/// those checked, or that its loops cannot take ([`AIM_PARTS`]).
+/// It returns [`Error::Limit`] if `D` holds eager [aims] and the check of their pointees stops at
+/// one of its bounds.
 ///
 /// # Compile-time errors
 ///
@@ -3315,8 +3318,7 @@ pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
 /// 1 and `bytes` is not aligned for it, [`Error::Size`] if no `D` has the length of `bytes` as its
 /// [extent] or if that `D` is larger than `bytes`, [`Error::Validity`] if the bytes are not a
 /// [valid] `D` or do not meet its [requirements], and [`Error::Limit`] if `D` holds eager [aims]
-/// whose pointees have more bytes than twice those checked, or that its loops cannot take
-/// ([`AIM_PARTS`]).
+/// and the check of their pointees stops at one of its bounds.
 ///
 /// # Compile-time errors
 ///
@@ -3623,8 +3625,8 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
 ///    that `D` cannot have;
 /// 4. [`Error::Size`] if `bytes` is shorter than what the `D` takes;
 /// 5. [`Error::Validity`] if the bytes taken are not a [valid] `D` or do not meet its
-///    [requirements], and [`Error::Limit`] if `D` holds eager [aims] whose pointees have more bytes
-///    than twice those checked, or that its loops cannot take ([`AIM_PARTS`]).
+///    [requirements], and [`Error::Limit`] if `D` holds eager [aims] and the check of their
+///    pointees stops at one of its bounds.
 ///
 /// # Compile-time errors
 ///
@@ -3717,8 +3719,7 @@ pub const fn rejects<D: ?Sized + Pun>(bytes: &[u8]) -> bool {
 /// `size_of::<D>()`, [`Error::Alignment`] if `D` needs an alignment greater than 1 and the last
 /// `size_of::<D>()` bytes are not aligned for it, [`Error::Validity`] if the bytes are not a
 /// [valid] `D` or do not meet its [requirements], and [`Error::Limit`] if `D` holds eager [aims]
-/// whose pointees have more bytes than twice those checked, or that its loops cannot take
-/// ([`AIM_PARTS`]).
+/// and the check of their pointees stops at one of its bounds.
 ///
 /// # Compile-time errors
 ///
@@ -3919,9 +3920,10 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
   }
 }
 
-/// Returns the bytes of the region of the tail of `value` that the aim at the cursor that `K` names
-/// in the list of the rules of `S` ([`Item`]) cuts: a region of `#[pun(regions(..))]` without a
-/// type (see `#[derive(Pun)]`).
+/// Returns the bytes of a region of the tail of `value`.
+///
+/// The region is the one that the aim at the cursor that `K` names in the list of the rules of `S`
+/// ([`Item`]) cuts: a region of `#[pun(regions(..))]` without a type (see `#[derive(Pun)]`).
 ///
 /// The type system does not enforce regions. If the fields of `value` give regions that do not fit
 /// in its tail, they are truncated. A region whose expression fails takes the rest of the tail.
@@ -4177,18 +4179,20 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
   ptr::from_raw_parts::<<L::Pointee as Pointee>::Value>(value, len)
 }
 
-/// Returns the value of the pointee of the eager aim that `K` names in the list of the rules of
-/// `S`, for `value`: the read of the method `name(&self)` that the derive writes for an eager aim
-/// with a name ([`macro@Pun`]).
+/// Returns a reference to the pointee of an eager aim of `value`.
+///
+/// The aim is the one that `K` names in the list of the rules of `S`. This function is the read of
+/// the method `name(&self)` that the derive writes for an eager aim with a name ([`macro@Pun`]).
 ///
 /// It is safe because `S` is a [`Pun`](trait@Pun) type, whose `# Safety` requires every value of
 /// `S` that safe code reaches to hold the pointee of each of its eager aims, as [`aim_mut`]
-/// requires of its holder, with a reference to the value for its provenance: the tree borrows
-/// model of Miri gives a reference the provenance of the bytes of the pointee, and `puns` relies on
-/// it here ([Aims](crate::reference::aims)). The derive meets that `# Safety` with the [`InPlace`]
-/// of the aim, which no safe code makes, and which no path that `#[pun(crate = ..)]` names replaces
-/// ([What the derive trusts](crate::reference::trust)). The method calls this function with no
-/// `unsafe` block, so a path that names another function there calls safe code.
+/// requires of its holder, with a reference to the value for its provenance ([The provenance of a
+/// reference to a value with an eager
+/// aim](crate::reference::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
+/// The derive meets that `# Safety` with the [`InPlace`] of the aim, which no safe code makes, and
+/// which no path that `#[pun(crate = ..)]` names replaces ([What the derive
+/// trusts](crate::reference::trust)). The method calls this function with no `unsafe` block, so a
+/// path that names another function there calls safe code.
 ///
 /// # Compile-time errors
 ///
@@ -4205,15 +4209,14 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
   unsafe { &*pointee::<S, K::Of>(value) }
 }
 
-/// Returns the value of the pointee of the eager aim of `S` that the second argument names, for
-/// the value of `S` at `holder`, as a mutable reference, to write it.
+/// Returns a mutable reference to the pointee of an eager aim of the value at `holder`.
 ///
-/// The pointee is where the check of the struct found it: at the address of `holder`, plus the
-/// value of the expression of the aim, an `i128` in two's complement, or at the cursor of the tail
-/// of the struct, with the length that it stores, that the aim gives, or of the size that the aim
-/// gives, or of what remains of the tail of the struct. The aim is named by a field of the
-/// constant `AIMS` that the derive writes ([`AimOf`]). The method `name(&self)` that the derive
-/// writes for the aim reads the same pointee.
+/// The aim is the one of `S` that the second argument names, a field of the constant `AIMS` that
+/// the derive writes ([`AimOf`]). The pointee is where the check of the struct found it: at the
+/// address of `holder`, plus the value of the expression of the aim, an `i128` in two's complement,
+/// or at the cursor of the tail of the struct, with the length that it stores, that the aim gives,
+/// or of the size that the aim gives, or of what remains of the tail of the struct. The method
+/// `name(&self)` that the derive writes for the aim reads the same pointee.
 ///
 /// # Safety
 ///

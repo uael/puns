@@ -15,6 +15,8 @@
 //! [how_puns_decides#requirements]: super::how_puns_decides#requirements
 //! [api#writes-leave-a-valid-source]: super::api#writes-leave-a-valid-source
 //! [api#writing-through-mut]: super::api#writing-through-mut
+//! [api#no-eager-aim]: super::api#no-eager-aim
+//! [api#bytes-for-a-pointee]: super::api#bytes-for-a-pointee
 //! [layouts#the-same-type]: super::layouts#the-same-type
 //! [layouts#what-puns-assumes]: super::layouts#what-puns-assumes
 //! [macro@Pun#compile-time-errors]: macro@Pun#compile-time-errors

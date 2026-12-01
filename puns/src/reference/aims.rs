@@ -5,7 +5,6 @@
 //! [`aim_mut`]: aim_mut
 //! [`Error::Limit`]: Error::Limit
 //! [`Error::Validity`]: Error::Validity
-//! [`from_bytes_mut`]: from_bytes_mut
 //! [`from_bytes`]: from_bytes
 //! [`from_head`]: from_head
 //! [`from_tail`]: from_tail
@@ -15,14 +14,10 @@
 //! [`layout::Extent`]: layout::Extent
 //! [`layout::Start`]: layout::Start
 //! [`Pointee`]: Pointee
-//! [`pun_mut`]: pun_mut
-//! [`pun`]: pun
 //! [`Thin`]: Thin
 //! [trait-pun]: trait@Pun
-//! [`try_pun_mut`]: try_pun_mut
-//! [`try_pun_ref`]: try_pun_ref
-//! [`try_pun`]: try_pun
-//! [`zeroed`]: zeroed
+//! [api#bytes-for-a-pointee]: super::api#bytes-for-a-pointee
+//! [api#no-eager-aim]: super::api#no-eager-aim
 //! [how_puns_decides#aims]: super::how_puns_decides#aims
 //! [layouts#the-same-type]: super::layouts#the-same-type
 //! [limits#bounds-of-the-checks]: super::limits#bounds-of-the-checks

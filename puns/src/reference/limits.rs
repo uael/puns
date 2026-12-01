@@ -10,7 +10,6 @@
 //! [`head`]: head
 //! [`num`]: num
 //! [`Pun`]: trait@Pun#safety
-//! [`pun_mut`]: pun_mut
 //! [`pun_ref`]: pun_ref
 //! [`tail_mut`]: tail_mut
 //! [`tail`]: tail
@@ -19,7 +18,6 @@
 //! [errors]: super::errors
 //! [errors#values-and-padding]: super::errors#values-and-padding
 //! [in_practice#a-byte-order-that-the-value-gives]: super::in_practice#a-byte-order-that-the-value-gives
-//! [api#writing-through-mut]: super::api#writing-through-mut
 //! [api#writes-leave-a-valid-source]: super::api#writes-leave-a-valid-source
 //! [kinds]: super::how_puns_decides#proven-checked-and-refused
 //! [layouts#the-same-type]: super::layouts#the-same-type

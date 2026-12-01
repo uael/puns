@@ -38,10 +38,10 @@ macro writes may name another item, so a discriminant may have another value. A 
 discriminant, or reordered variants, fail the build.
 
 A variant without a sample holds a union none of whose fields has values. If a value of it may
-exist, its tag must be known from its declaration, as [Enums with fields][enums]
-says, or the build fails (E0080) with "the tag of a variant without a sample is not known". Such a
-tag has the same value in both enums, because the items that the derive declares there all have
-names that start with `__Pun`, which it refuses in the input.
+exist, its tag must be known from its declaration, as [the derive's conditions on enums with
+fields][enums] say, or the build fails (E0080) with "the tag of a variant without a sample is not
+known". Such a tag has the same value in both enums, because the items that the derive declares
+there all have names that start with `__Pun`, which it refuses in the input.
 
 With the `Rust` representation, the derive finds the layout that `rustc` chose by
 [experiments][what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation] on the samples.
@@ -140,8 +140,8 @@ only refuses, where the derive cannot read the arguments as `rustc` does:
   known type, a comment follows a first `#!`, `-Z crate-attr` adds attributes, or the arguments
   have another file, such as the path of `rustc` that `clippy-driver` is given.
 
-`Pun` is not implemented by hand, and an implementation of `Scalar` by hand leaves its identity at
-none.
+`Pun` must not be implemented by hand (the `# Safety` of [`Pun`]), and an implementation of
+`Scalar` by hand leaves its identity at none.
 
 The derive names no other item of `::core` than these:
 

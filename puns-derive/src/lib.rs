@@ -2243,8 +2243,9 @@ fn read_aim(
       let doc = format!(
         "Returns the bytes of the `{name}` region of the tail, truncated if the fields that size \
          the regions give more bytes than the tail holds. The region takes the rest of the tail \
-         if its expression fails.{check}\n\n# Examples\n\nSee [Bit fields and \
-         regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions)."
+         if its expression fails. [Bit fields and \
+         regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions) shows an \
+         example.{check}"
       );
       quote! {
         #[doc = #doc]
@@ -2259,11 +2260,11 @@ fn read_aim(
         "Returns the `{name}` region of the tail as the type it holds, checked as \
          `puns::from_bytes` checks bytes, with the pointees of its eager aims in the bytes of the \
          value. The region is truncated if the fields that size the regions give more bytes than \
-         the tail holds, and takes the rest of the tail if its expression fails.\n\n# Errors\n\n\
-         Returns the error of `puns::from_bytes` if the bytes of the region are not a value of \
-         that type.{check} It also compiles only under the compile-time conditions of \
-         `puns::from_bytes` for the type of the region.\n\n# Examples\n\nSee [A region with a \
-         type]({DOCS}reference/in_practice/index.html#a-region-with-a-type)."
+         the tail holds, and takes the rest of the tail if its expression fails. [A region with \
+         a type]({DOCS}reference/in_practice/index.html#a-region-with-a-type) shows an \
+         example.\n\n# Errors\n\nReturns the error of `puns::from_bytes` if the bytes of the \
+         region are not a value of that type.{check} It also compiles only under the \
+         compile-time conditions of `puns::from_bytes` for the type of the region."
       );
       quote! {
         #[doc = #doc]
@@ -2277,12 +2278,13 @@ fn read_aim(
       let doc = format!(
         "Returns the pointee of the aim `{name}`, where the value points, which `puns` checked \
          with the value, or which unsafe code that made the value put there: no safe code makes \
-         a value with an eager aim.\n\nThe pointee is read through the reference to the value, \
-         which has the provenance of its bytes under the tree borrows model of Miri, the model \
-         that `puns` follows for the reads of pointees.\n\n# Compile-time errors\n\nA call \
-         compiles only if the pointee is sized, a `Thin`, or stores the length of its tail in its \
-         sized fields, where its extent is what it stores.\n\n# Examples\n\nSee \
-         [Aims]({DOCS}reference/aims/index.html)."
+         a value with an eager aim.\n\nThe pointee is read through the reference to the value \
+         ([The provenance of a reference to a value with an eager \
+         aim]({DOCS}reference/what_puns_relies_on/index.html\
+         #the-provenance-of-a-reference-to-a-value-with-an-eager-aim)). \
+         [Aims]({DOCS}reference/aims/index.html#reading-a-pointee) shows an example.\n\n\
+         # Compile-time errors\n\nA call compiles only if the pointee is sized, a `Thin`, or \
+         stores the length of its tail in its sized fields, where its extent is what it stores."
       );
       // No `unsafe` block: the function that the path names is called as safe code, whatever it
       // is (`docs/trust.md`, "The generated code").
@@ -2661,12 +2663,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     let (name, ty, vis) = (&getter.name, &getter.ty, &input.vis);
     let expr = rust(&getter.expr, &fields, &root, repr.packed.is_some());
     let doc = format!(
-      "Returns `{}`, computed from the fields of the value, as a `{}`.\n\n# Panics\n\nPanics \
-       where the expression, evaluated as Rust code, panics, such as on a division by zero.\n\n\
-       # Compile-time errors\n\nA call compiles only if each field that the expression names is \
-       an unsigned integer, or a sized struct whose only field with a size is one and is as large \
-       as the struct.\n\n# Examples\n\nSee [Bit fields and \
-       regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions).",
+      "Returns `{}`, computed from the fields of the value, as a `{}`. [Bit fields and \
+       regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions) shows an \
+       example.\n\n# Panics\n\nPanics where the expression, evaluated as Rust code, panics, \
+       such as on a division by zero.\n\n# Compile-time errors\n\nA call compiles only if each \
+       field that the expression names is an unsigned integer, or a sized struct whose only \
+       field with a size is one and is as large as the struct.",
       getter.expr.to_token_stream(),
       ty.to_token_stream()
     );
@@ -3040,7 +3042,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       }
     });
     let examples = format!(
-      "\n# Examples\n\nSee the view `Message` of [the examples]({DOCS}derive.Pun.html#examples)."
+      "The view `Message` of [the examples]({DOCS}derive.Pun.html#examples) shows an example."
     );
     return Ok(quote! {
       impl #impl_generics #root::view::Views for #ident #ty_generics #where_clause {
@@ -3053,6 +3055,8 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         /// Returns the first variant, in order, such that `bytes` start with a valid value of its
         /// type, and the bytes after that value.
         ///
+        #[doc = #examples]
+        ///
         /// # Errors
         ///
         /// Returns `Err(Error::Validity { at: 0 })` if `bytes` start with a value of no variant's
@@ -3062,7 +3066,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         ///
         /// A call compiles only if the type of each variant meets the compile-time conditions of
         /// `puns::from_bytes`.
-        #[doc = #examples]
         #vis const fn from_head(bytes: #bytes) -> #result<(Self, #bytes), #root::Error> {
           let mut known = #root::view::Known::<Self, #count, true>::new(bytes);
           #(#from_heads)*
@@ -3072,6 +3075,8 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         /// Returns the first variant, in order, such that `bytes` as a whole are a valid value of
         /// its type.
         ///
+        #[doc = #examples]
+        ///
         /// # Errors
         ///
         /// Returns `Err(Error::Validity { at: 0 })` if `bytes` are a value of no variant's type.
@@ -3080,7 +3085,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         ///
         /// A call compiles only if the type of each variant meets the compile-time conditions of
         /// `puns::from_bytes`.
-        #[doc = #examples]
         #vis const fn from_bytes(bytes: #bytes) -> #result<Self, #root::Error> {
           let mut known = #root::view::Known::<Self, #count, false>::new(bytes);
           #(#wholes)*

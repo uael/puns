@@ -63,7 +63,7 @@ assert!(pair == (1, 2) || pair == (2, 1));
 | `pun` of a `repr(C)` struct that holds a `(bool, u8)` as itself, or `head` of it as that `(bool, u8)` | proven | the same type at the same place |
 | `pun` of an enum of the `Rust` representation that is not generic as itself | proven | a type has one layout in a program |
 | `pun` of a generic enum of the `Rust` representation, such as `enum E<T> { A(T), B(u16) }`, as itself | proven | the layout that `puns` assumes, or else the same type with the same parameters ([identity](#the-same-type)) |
-| `pun` of a generic enum of the `Rust` representation whose parameter is only in a `PhantomData`, such as `enum P<T> { A(u8, PhantomData<T>), B(u16) }`, as itself | refused | the derive cannot name the identity of `T` ([identity](#the-same-type)) |
+| `pun` of a generic enum of the `Rust` representation whose parameter is only in a `PhantomData`, such as `enum P<T> { A(u8, PhantomData<T>), B(u16) }`, as itself | refused | the layout is not assumed, since `PhantomData<T>` has size 0, and the derive cannot name the identity of `T` ([identity](#the-same-type)) |
 | `pun` of `[bool; 2]` as `(bool, u8)` | proven | either byte may be the `bool`, and both are one |
 | `pun` of `[NonZero<u16>; 2]` as `(NonZero<u16>, u16)` | proven | both places hold a `NonZero<u16>` |
 | `pun` of `(u8, u8)` as a `repr(C)` union of a struct of the `Rust` representation and a `[u8; 2]` | proven | the `[u8; 2]` takes any bytes |
@@ -195,19 +195,20 @@ where `-Zrandomize-layout` cannot change its result. `Option`, `Result` and the 
   values left, and the tag otherwise.
 
 The assumption applies to an enum each of whose variants has at most one field, or several fields
-that meet two conditions. They all have the same alignment and give the same bytes in every order:
-all bytes of any value without rules, or all of the same layout, fixed at any depth. And none of
-them has values that Rust restricts. The niche must be in a scalar whose values for Rust `puns`
-knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of an enum whose layout
-Rust specifies or `puns` assumes. It must be at the same place in every layout that Rust allows, and
-no other scalar of its type may have as many free values. On stable Rust, only `core` and `std` make
-niches (`bool`, `char`, `NonZero`, references and other pointers that are never null, the tags of
-enums, and a few types of `std`), and any other type has the niches of its fields. So the values
-that a scalar declared by hand ([`Scalar`]) accepts never give a niche. Its `Spec` may declare the
-type that its bytes are ([`Spec::stored_as`]), such as the `NonZero` that a `repr(transparent)`
-struct holds. The niche is then that type's, in its own bytes. Otherwise the enum that would hold it
-there is not assumed. A variant whose fields have no value but a size is not assumed either. Every
-other enum of the `Rust` representation keeps a layout that Rust leaves to the compiler.
+that all have the same alignment, none of which has size 0, and that give the same bytes in every
+order: all bytes of any value without rules, or all of the same layout, fixed at any depth. If the
+largest variant holds a scalar whose values Rust restricts, its niche must be in a scalar whose
+values for Rust `puns` knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of
+an enum whose layout Rust specifies or `puns` assumes. It must be at the same place in every layout
+that Rust allows, and no other such scalar of the variant may have as many free values. So the
+largest variant may not have several fields that hold such scalars. On stable Rust, only `core` and
+`std` make niches (`bool`, `char`, `NonZero`, references and other pointers that are never null, the
+tags of enums, and a few types of `std`), and any other type has the niches of its fields. So the
+values that a scalar declared by hand ([`Scalar`]) accepts never give a niche. Its `Spec` may
+declare the type that its bytes are ([`Spec::stored_as`]), such as the `NonZero` that a
+`repr(transparent)` struct holds. The niche is then that type's, in its own bytes. Otherwise the
+enum that would hold it there is not assumed. A variant without values that is not absent is not
+assumed either. Every other enum of the `Rust` representation has an unspecified layout.
 
 Where the assumption applies, `puns` computes the layout of the enum from the layouts of its fields
 and the alignments of the integers of the target. A `const` compares it with the layout that the
@@ -251,9 +252,10 @@ holds itself through a generic type has one. A layout that Rust specifies, or th
 is compared by its parts, never by an identity. The primitive types, the types of [`num`], arrays,
 slices, tuples, `Option`, `Result`, `MaybeUninit` and `ManuallyDrop` have identities. A part that is
 a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
-But a type made of a `ManuallyDrop<T>` is not made of a `T`: `-Zrandomize-layout` arranges
-`Wrapper<ManuallyDrop<u8>, u16, u32>` and `Wrapper<u8, u16, u32>` differently. A type that derives
-`Pun` is named by its crate, as `rustc` tells the crates of a program apart, by its name, and by the
+But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
+`struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
+`Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently. A type that derives `Pun`
+is named by its crate, as `rustc` tells the crates of a program apart, by its name, and by the
 number of its derive in that crate, which no path changes ([The identity of a type and the
 compiler][trust-identity]). An instance of a generic type that derives `Pun` is named, in addition,
 by the identity of each of its type parameters and the value of each of its const parameters, in

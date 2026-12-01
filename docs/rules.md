@@ -210,10 +210,8 @@ all: that of UDP and TCP covers the addresses of the IP header, so it is one of 
 A rule that reads bytes by offset (`le`, `be`, a variable-length integer, a checksum, a CRC,
 `matches`, or a `walk` whose expressions do) may read the padding of its struct too. Such a rule is
 checked when the source does not prove it. A proven one is checked too where its struct shares a
-check with a part that is not proven, in the places that [Not yet][limits#not-yet] lists. These are
-a variant of an enum that is checked as a whole, an element of an array whose other elements are
-checked, the parts past the first 1,024, and a target whose every part is checked. Wherever the rule
-is checked, the pun is refused if its struct has a byte that may be padding in the source.
+check with a part that is not proven, in the places that [Not yet][limits#not-yet] lists. Wherever
+the rule is checked, the pun is refused if its struct has a byte that may be padding in the source.
 
 ## Functions
 
@@ -237,8 +235,7 @@ is checked, the pun is refused if its struct has a byte that may be padding in t
 - `crc32(start, end, from, to)` and `crc::<..>(start, end, from, to)`: the same, with the bytes
   from `from` to `to` read as zeros, for a CRC over the header that holds it (GPT).
 - `sum16(start, end)`: the ones' complement sum of the 16-bit words from `start` to `end`, as
-  [`sum16`][fn@sum16] computes it. It is
-  `0xffff` over data that holds its own IP checksum.
+  [`sum16`][fn@sum16] computes it. It is `0xffff` over data that holds its own IP checksum.
 - `fletcher16(start, end)`: Fletcher-16. It is `0` over data that holds its own ISO 8473
   checksum, as in OSPF and IS-IS.
 - `adler32(start, end)`: Adler-32.

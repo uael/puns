@@ -29,7 +29,7 @@ check does not count it as imprecise.
 
 Each pair of types in a test of the model is an instance of the analysis, which every push builds,
 so keep these tests small. The jobs of CI that build the `miri_sample` tests or the `parts` tests
-are already among the longest ([`CLAUDE.md`](../CLAUDE.md#ci) gives their times).
+are already among the longest.
 
 One `rustc` builds each test file, and must fit in the memory of a runner (16 GB). So the largest
 checks are cut along their sources into several files (`tests/support/`), and the files are built in

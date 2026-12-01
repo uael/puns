@@ -1,7 +1,19 @@
-//! The chapters of the reference, the files of `docs/` in the repository, which the [contents]
-//! of the crate page list in reading order.
+//! The chapters of the reference, the files of `docs/` in the repository, in reading order:
 //!
-//! [contents]: crate
+//! 1. [How `puns` decides](how_puns_decides)
+//! 2. [The API](api)
+//! 3. [In practice](in_practice)
+//! 4. [Compile-time errors](errors)
+//! 5. [Unspecified layouts and the `unstable` feature](layouts)
+//! 6. [The language of rules](rules)
+//! 7. [Aims](aims)
+//! 8. [Limits, and what is not done yet](limits)
+//! 9. [Measured performance](performance)
+//! 10. [Soundness](soundness)
+//! 11. [Testing](testing)
+//! 12. [What the derive trusts](trust)
+//! 13. [What `puns` relies on](what_puns_relies_on)
+//! 14. [Rust version and targets](rust_version_and_targets)
 
 pub mod aims;
 pub mod api;

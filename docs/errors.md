@@ -39,8 +39,8 @@ note: the above error was encountered while instantiating `fn pun_ref::<Header, 
 
 Where `u32` has alignment 4, byte 1 of the target is the first of the three bytes of padding after
 `kind`. The last note gives the line of the call, because each function evaluates its constant in
-its own body, for the types of that call. Between the first lines and that note, `rustc` 1.100
-prints 33 lines that locate the failed constant inside `puns`, which can be skipped.
+its own body, for the types of that call. Between the first lines and that note, `rustc` prints
+lines that locate the failed constant inside `puns`, which can be skipped.
 
 An optimized build may inline the function into its caller before it evaluates the constant.
 The error then has no last note: it names the types, as in `Plan::<Header, [u8; 8]>`, but not
@@ -580,11 +580,10 @@ cannot pun: an enum of the source is only partly covered by the `&mut`: what its
 
 ### Eager aims
 
-A value that holds an eager [aim][aims] was checked with its pointee, which code then reads
-without a check. So the functions that would make such a value, or give a `&mut` through which a
-write could move it away from its pointee, refuse it. The functions of a value require `Copy`,
-which a struct with an eager aim is not, so the compiler refuses them first (E0277). A `&mut`
-gives this message:
+The functions that make a value, and those that give a `&mut`, refuse a type that holds an eager
+[aim][aims] ([No eager aim][api#no-eager-aim]). The functions of a value require `Copy`, which a
+struct with an eager aim is not, so the compiler refuses them first (E0277). A `&mut` gives this
+message:
 
 ```rust,compile_fail,E0080
 use puns::{InPlace, Pun};
@@ -608,11 +607,54 @@ Read the value with [`from_bytes`] or [`from_head`] instead, and write the point
 [`aim_mut`], from a pointer to the bytes that hold both.
 
 The check of an eager aim reads its pointee in the bytes of the source, so a `try_` function
-refuses a source that may have padding:
+refuses a source that may have padding ([Bytes for a pointee][api#bytes-for-a-pointee]):
+
+```rust,compile_fail,E0080
+use puns::{InPlace, Pun};
+
+/// A pointer to a `u32`, stored as the distance from its own address, in an `i32`.
+#[derive(Pun)]
+#[repr(transparent)]
+struct Ptr {
+  #[pun(pointer(pointee: u32))]
+  off: InPlace<i32>,
+}
+
+/// A byte, three bytes of padding, then a word.
+#[derive(Pun)]
+#[repr(C)]
+struct Padded {
+  byte: u8,
+  word: u32,
+}
+
+let padded = Padded { byte: 0, word: 4 };
+let _ = puns::try_pun_ref::<Padded, [Ptr; 2]>(&padded); // Refused.
+```
 
 ```text
 cannot pun: the target holds an eager aim, whose check reads its pointee in the bytes of the source, and some of them may be padding.
 Check the bytes of the source instead, with `from_bytes` or `from_head`.
+```
+
+To fix this pun, check bytes, which are all initialized:
+
+```rust
+use puns::{InPlace, Pun};
+
+/// A pointer to a `u32`, stored as the distance from its own address, in an `i32`.
+#[derive(Pun)]
+#[repr(transparent)]
+struct Ptr {
+  #[pun(pointer(pointee: u32))]
+  off: InPlace<i32>,
+}
+
+// Two pointers, each at a distance of 8 from its pointee, which comes after both of them.
+let words = [8i32, 8, 7, 9];
+let ptrs = puns::from_head::<[Ptr; 2]>(puns::as_bytes(&words)).unwrap().0;
+assert_eq!(ptrs[0].pointee(), &7);
+assert_eq!(ptrs[1].pointee(), &9);
 ```
 
 An eager aim is proven only by the same aim at a pointee of the same
@@ -753,6 +795,8 @@ assert!(level.negative());
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [api#writes-leave-a-valid-source]: api.md#writes-leave-a-valid-source
 [api#writing-through-mut]: api.md#writing-through-mut
+[api#no-eager-aim]: api.md#no-eager-aim
+[api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee
 [layouts#the-same-type]: layouts.md#the-same-type
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
 [macro@Pun#compile-time-errors]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#compile-time-errors

@@ -63,11 +63,10 @@ evaluator][rules#limits-of-the-evaluator] and [Functions][rules#functions].
   source, such as a `u16` over two `u8`s, is proven only if its values are found within 16,384
   combinations of the ranges of values of those fields.
 - **A string over the source.** A `str` of the target, or another type that guarantees what an
-  automaton accepts, is proven by running the automaton over the source. The analysis runs it
-  over at most 4,096 stretches of the source, each of padding, of bytes of any value, or of a
-  scalar with restricted values. Over a
-  stretch of bytes of any value, the analysis follows the automaton for at most 257 bytes: if the
-  states that it may be in still change after them, the string is checked.
+  automaton accepts, is proven by running the automaton over the source. The analysis runs it over
+  at most 4,096 stretches of the source, each of padding, of bytes of any value, or of a scalar with
+  restricted values. Over a stretch of bytes of any value, the analysis follows the automaton for at
+  most 257 bytes: if the states that it may be in still change after them, the string is checked.
 - **The values of a tag.** Where a variant of an enum of the target is related to the source, the
   analysis knows which values the source holds where the tag is, as at most 8 ranges. Past them,
   it knows nothing of these values, so what only they prove, such as a niche of the target over
@@ -80,13 +79,10 @@ evaluator][rules#limits-of-the-evaluator] and [Functions][rules#functions].
 
 ## Bounds of the checks
 
-- **Pointees that other aims may reach, and deep pointees.** The `try_` and `from_` functions
-  follow the pointees of eager [aims] at any depth. They return [`Error::Limit`] where the
-  pointees that other aims may reach, those of shared aims and those that end with the tail of a
-  struct that holds another eager aim, reach twice as many bytes as the function reads, so that a
-  check of a cycle through shared aims ends. They also return it where their loops cannot take the
-  pointees that wait: a chain of a type without an identity, or a chain each of whose values has
-  several deep pointees of its type ([`AIM_PARTS`]).
+The `try_` and `from_` functions follow the pointees of eager [aims] at any depth. They return
+[`Error::Limit`] at two bounds, which its page states: one on the bytes of the pointees that other
+aims may reach, so that a check of a cycle through shared aims ends, and one on how deep the
+pointees nest where their loops cannot take them ([`AIM_PARTS`]).
 
 ## Not yet
 
@@ -100,21 +96,19 @@ What is planned, each with what it would allow.
   rule even if the rule reads other fields, and an enum that they cover only partly even if all
   its variants accept what is written ([Writes leave a valid
   source][api#writes-leave-a-valid-source]). Planned: reading which fields and bytes a rule
-  reads, from its operations, to allow both. [`pun_mut`] lets a write break a rule ([Writing
-  through `&mut`][api#writing-through-mut]). Whether to make the two agree, by allowing more
-  to `head_mut` and `tail_mut` or by requiring more of `pun_mut`, is not decided.
+  reads, from its operations, to allow both.
 - **Ranges from conditions.** A comparison that held does not narrow the range of a value
   ([Walks][rules#walks]). So a counter that only a comparison bounds, such as `i` in the walk
   condition `|i| i < count`, is computed on 128 bits, unless the expression also reads the value
   at that offset (`be(i, 1)`). So is the state of a walk inside two other walks. The check is
   then longer. Planned: ranges from the conditions.
 - **Rules implied by other rules.** A rule of the target is proven only by the same rule ([Why the
-  pair decides][how_puns_decides#why-the-pair-decides]), and is otherwise checked. So
-  `v % 6 == 0` does not prove `v % 3 == 0`. Likewise, `a != b` in a struct of 2 bytes does not
-  prove it in a struct of 3, though it does not read the
-  [extent][how_puns_decides#layouts-and-rules]. Nor does the analysis
-  reason about the data that describes a walk, a variable-length integer, a CRC or a sum, since a
-  checksum only makes a check stricter. Planned: proving a rule from rules that imply it.
+  pair decides][how_puns_decides#why-the-pair-decides]), and is otherwise checked. So `v % 6 == 0`
+  does not prove `v % 3 == 0`. Likewise, `a != b` in a struct of 2 bytes does not prove it in a
+  struct of 3, though it does not read the [extent][how_puns_decides#layouts-and-rules]. Nor does
+  the analysis reason about the data that describes a walk, a variable-length integer, a CRC or a
+  sum, since a checksum only makes a check stricter. Planned: proving a rule from rules that imply
+  it.
 - **A checked pun from an enum to a type that is not an enum.** `puns` knows an enum as a source
   only by the bytes that every variant initializes, not variant by variant. So `try_pun` from the
   `Shape` of [Values and padding][errors#values-and-padding] to a struct that requires an
@@ -142,57 +136,62 @@ What is planned, each with what it would allow.
   reference, while the functions that return a `&` rely on a [`Pun`] type holding no
   `UnsafeCell`. Planned: supporting them by value and through `&mut`, where no shared reference
   can write them.
+- **More enums of the `Rust` representation assumed.** Among the enums whose layout `puns` does not
+  [assume][layouts#what-puns-assumes], these could be:
 
-## Not decided
+  - An enum with a variant whose fields have different alignments, since the width of the tag
+    follows the field that `rustc` puts first.
+  - An enum whose niche ties with another, since `rustc` chooses by where the niches are.
+  - An enum whose niche is in a part whose fields `rustc` may reorder.
 
-What could be done, where whether to do it is not decided.
-
-- **More enums of the `Rust` representation assumed.** `puns` does not
-  [assume][layouts#what-puns-assumes] the layout of an enum in three cases. One is an enum with a
-  variant whose fields have different alignments, since the width of the tag follows the field
-  that `rustc` puts first. Another is an enum with a niche that ties with another, since `rustc`
-  chooses by where they are. The third is an enum with a niche in a part whose fields `rustc` may
-  reorder. Each would need the choice of `rustc` measured
-  and stated as part of the assumption.
+  Planned: measuring the choice of `rustc` in these cases and stating it as part of the
+  assumption, so that a pun of such an enum does not need the `unstable` feature.
 - **`Wrapping` and `Saturating`.** They are `repr(transparent)` around their integer, and `puns`
-  does not implement `Pun` for them.
+  does not implement `Pun` for them. Planned: implementing it, so that a pun reads them as their
+  integer.
 - **`repr(transparent)` enums with fields.** Rust gives such an enum the layout of its only field
   of nonzero size ([`r-layout.repr.transparent.layout-abi`]), but the derive reads it as an enum
   of the `Rust` representation ([Enums with fields][macro@Pun#enums-with-fields]). So without the
   `unstable` feature, a pun that reads its field compiles only where `puns`
   [assumes][layouts#what-puns-assumes] the layout of the enum, as it does for a variant of one
-  field, and is refused for an unspecified layout otherwise.
+  field, and is refused for an unspecified layout otherwise. Planned: reading such an enum as its
+  field, so that it does not depend on the assumption.
 - **A rule that two variants of a [view][macro@Pun#views] share, where neither accepts every
   value of the other.** For bytes that fail the rule, each variant computes it, unless a later
   variant computes it once for both ([What the view functions
-  check][macro@Pun#what-the-view-functions-check]). Skipping the later variants whose same rule
-  failed, over the same extent at the same place, would need the check to report which rule
-  failed, while it now returns a `bool` that the optimizer folds. Whether that cost is worth it is
-  not decided.
+  check][macro@Pun#what-the-view-functions-check]). Planned: skipping the later variants whose
+  same rule failed, over the same extent at the same place. The check then reports which rule
+  failed, where it now returns a `bool` that the optimizer folds.
 - **Checked front and back of a typed value** (`try_head` and so on). [`head`], [`tail`] and
-  their forms prove or are refused. For bytes, [`from_head`] and [`from_tail`] check.
+  their forms prove or are refused. For bytes, [`from_head`] and [`from_tail`] check. Planned:
+  forms of `head` and `tail` that check what they cannot prove.
 - **A byte order that a value gives.** A type has a byte order of its own, so no type reads its
   fields in the byte order that a value gives. A view chooses between a type of each byte order
   instead ([A byte order that the value gives][in_practice#a-byte-order-that-the-value-gives]).
+  Planned: a type whose fields take the byte order that a value gives, so that one type reads both
+  byte orders.
 - **A value from what its type fixes.** No function builds a value of a struct whose fields of a
   constant type of [`num`], such as `u8c<7>`, hold their value, and whose fields that a `size` or
   `len` rule reads hold the length of the value. Each field is written by hand, as
-  `Default::default()` for a field of a constant type.
+  `Default::default()` for a field of a constant type. Planned: a function that builds such a
+  value from its other fields.
 - **Fields of fields, and floating-point fields, in rules.** A rule reads them with `le` or `be` at
   their offsets, and a signed field under a cast ([Fields in a rule][rules#fields-in-a-rule]).
-  Naming a field of a field (`header.length`) or an element of an array (`magic[0]`) would be sound
-  if its offset were checked against the layout of the field, as a scalar of that size there, as it
-  is for the fields of the struct.
+  Naming a field of a field (`header.length`) or an element of an array (`magic[0]`) is sound if
+  its offset is checked against the layout of the field, as a scalar of that size there, as it is
+  for the fields of the struct. Planned: naming them in rules, with that check.
 - **The functions of rules in getters.** A getter has none of the functions of rules, so a value
   that only the bytes hold, such as a variable-length integer, is decoded by a `const fn` of the
   user. A rule reads one ([`leb128`][rules#functions] and others), but only to check a value or to
-  give a size.
+  give a size. Planned: the functions of rules in getters.
 - **A size to the end of what holds the value.** A rule cannot name the end of the bytes that
-  hold the value, which an MP4 box of size 0 extends to.
+  hold the value, which an MP4 box of size 0 extends to. Planned: a rule that names it, so that
+  such a box is read.
 - **Choices and recursion in a sequence of types.** A struct, or a chain of types such as
   `Then<A, B>` of the example [`encodings.rs`], reads one fixed sequence of types. A choice among
   types at one place of it (`OPTIONAL` and `CHOICE` of ASN.1), and a type that holds itself (the
-  containers of CBOR and MessagePack), are not supported.
+  containers of CBOR and MessagePack), are not supported. Planned: both, so that a sequence of
+  types reads these formats.
 
 [`Atomic`]: https://doc.rust-lang.org/1.99.0/core/sync/atomic/struct.Atomic.html
 [`encodings.rs`]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/encodings.rs
@@ -212,7 +211,6 @@ What could be done, where whether to do it is not decided.
 [`head`]: https://docs.rs/puns/0.2.4/puns/fn.head.html
 [`num`]: https://docs.rs/puns/0.2.4/puns/num/index.html
 [`Pun`]: https://docs.rs/puns/0.2.4/puns/trait.Pun.html#safety
-[`pun_mut`]: https://docs.rs/puns/0.2.4/puns/fn.pun_mut.html
 [`pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.pun_ref.html
 [`tail_mut`]: https://docs.rs/puns/0.2.4/puns/fn.tail_mut.html
 [`tail`]: https://docs.rs/puns/0.2.4/puns/fn.tail.html
@@ -221,7 +219,6 @@ What could be done, where whether to do it is not decided.
 [errors]: errors.md
 [errors#values-and-padding]: errors.md#values-and-padding
 [in_practice#a-byte-order-that-the-value-gives]: in_practice.md#a-byte-order-that-the-value-gives
-[api#writing-through-mut]: api.md#writing-through-mut
 [api#writes-leave-a-valid-source]: api.md#writes-leave-a-valid-source
 [kinds]: how_puns_decides.md#proven-checked-and-refused
 [layouts#the-same-type]: layouts.md#the-same-type

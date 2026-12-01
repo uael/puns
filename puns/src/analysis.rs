@@ -93,10 +93,12 @@
 //! padding in the source, and refused if one does ([`relate_union_from`]). The marks of the
 //! analysis cannot tell the validation which fields to skip, so a union is not checked by some of
 //! its fields only.
+//!
 //! A union that is proven may still be checked, with a part that holds it. That check stops at the
 //! first field that the source proves whatever safe code writes, one that holds no requirement
 //! ([`Layout::holds_requirement`]). A field proven through a requirement, a `valid(..)` or a rule,
 //! fails its check where a value breaks the requirement, and the next field is tried.
+//!
 //! As a source, a union is padding, and from a union only the same union proves a union
 //! ([`Layout::equals`]). It may hold a value even if none of its fields has one, so a part of the
 //! source, a variant included, is taken to have no value only if none may exist

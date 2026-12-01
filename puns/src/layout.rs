@@ -1069,8 +1069,8 @@ impl Id {
   /// taken off.
   ///
   /// `ManuallyDrop<T>` has the layout of `T`, so the two prove each other. As a parameter, it is
-  /// not `T`: `-Zrandomize-layout` arranges `Wrapper<ManuallyDrop<u8>, u16, u32>` and
-  /// `Wrapper<u8, u16, u32>` differently.
+  /// not `T`: `-Zrandomize-layout` arranges `Three<ManuallyDrop<u8>, u16, u32>` and
+  /// `Three<u8, u16, u32>` differently, for `struct Three<A, B, C> { a: A, b: B, c: C }`.
   pub(crate) const fn equals(&self, other: &Id) -> bool {
     self.unwrapped().same(other.unwrapped())
   }
