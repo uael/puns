@@ -37,7 +37,7 @@ macro_rules! family {
       #[pun(bound(T: Pun))]
       #[repr(transparent)]
       pub struct Near<T: ?Sized> {
-        #[pun(pointer(pointee: Thin<T, i32>))]
+        #[pun(pointer(Thin<T, i32>))]
         off: InPlace<$offset>,
         _t: PhantomData<T>,
         _pin: PhantomPinned,
