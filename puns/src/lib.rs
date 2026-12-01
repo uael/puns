@@ -3702,12 +3702,11 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     let extent = layout.head() + ptr::metadata(source) * layout.stride();
     // Without bytes of input, those of `source`.
     let mut own;
-    let input = match input {
-      Some(input) => input,
-      None => {
-        own = Input::new(addr, extent, extent);
-        &mut own
-      }
+    let input = if let Some(input) = input {
+      input
+    } else {
+      own = Input::new(addr, extent, extent);
+      &mut own
     };
     if const { !Self::ANALYSIS.aligned } && !ptr::is_aligned(addr, target.align()) {
       return Err(Error::Alignment);
