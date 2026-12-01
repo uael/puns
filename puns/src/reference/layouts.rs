@@ -13,7 +13,6 @@
 //! [rule]: super::how_puns_decides#layouts-and-rules
 //! [what_puns_relies_on#how-rustc-places-fields]: super::what_puns_relies_on#how-rustc-places-fields
 //! [what_puns_relies_on#what-rust-documents]: super::what_puns_relies_on#what-rust-documents
-//! [tag]: super::what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation
 //! [trust-identity]: super::trust#the-identity-of-a-type-and-the-compiler
 //! [unspecified layout]: super::how_puns_decides#unspecified-layouts
 //! [macro@Pun#generic-types]: macro@Pun#generic-types

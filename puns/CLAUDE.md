@@ -127,15 +127,15 @@ where the pointees of a value may be. `Input::hi` is the end of the window of th
 compared with the cursor where the window ends, not at each claim (`validate::run`, and `from_tail`,
 whose pointees end before its value).
 
-The check of the loops is not in that order: a pointee that waits is claimed where it is found, and
-its pointees later, in a sequence of their own, in a window from the end of its claim to the start
-of the next claim of the sequence that claimed it, which that claim writes where it waits
-(`Input::open`, `Waiting::hi`), or else to the end of the window of that sequence. The sequence in
-which a loop starts is not over where the loop returns, since the value that found its first pointee
-is still checked: `validate::run` says how it goes on, in the last claim of the loop
-(`Waiting::OPEN`) and in a pointee that waits for a loop below (`Loops::waits_at`), so the entries
-of the loops are lists whose entries never move. A loop that takes the entry of the last claim goes
-on in the sequence, as it does for its next pointee.
+The check of the loops is not in that order. A pointee that waits is claimed where it is found. Its
+pointees are claimed later, in a sequence of their own. The window of that sequence goes from the
+end of its claim to the start of the next claim of the sequence that claimed it, which that claim
+writes where it waits (`Input::open`, `Waiting::hi`). Without a next claim, it goes to the end of
+the window of that sequence. The sequence in which a loop starts is not over where the loop
+returns, since the value that found its first pointee is still checked. `validate::run` says how it
+goes on, in the last claim of the loop (`Waiting::OPEN`) and in a pointee that waits for a loop
+below (`Loops::waits_at`). So the entries of the loops are lists whose entries never move. A loop
+that takes the entry of the last claim goes on in the sequence, as it does for its next pointee.
 
 `tests/aims.rs` compares the check with a walk that claims each pointee where it finds it, on values
 of two types that point at each other, and `puns-model/tests/order.rs` on every small tree of three
@@ -167,13 +167,17 @@ answers for at a pointee that a shared aim reaches.
 ### The check in place and its loops
 
 The functions that check in place (`from_head` and the others) check a pointee in place, nested in
-the check of the struct whose aim leads to it, as a check without loops does, and in one pass hand a
-pointee whose type holds an eager aim and has an identity over to a loop of its type
-(`validate::run`, `validate::check_value`): where its parts are not left (`AIM_PARTS`), where it is
-a link of a chain nested in a value of its type past `IN_PLACE` parts, and where a check in a
-`const` would not leave room for that loop within the 128 frames of evaluation that Rust allows by
-default (`validate::in_place`), so that a `const` check of data of one type stays within them
-whatever its depth. A link of a chain is checked in place with `validate::InPlace`, which tells that
+the check of the struct whose aim leads to it, as a check without loops does. In the same pass, they
+hand a pointee whose type holds an eager aim and has an identity over to a loop of its type
+(`validate::run`, `validate::check_value`) in three cases:
+
+- Its parts are not left (`AIM_PARTS`).
+- It is a link of a chain nested in a value of its type past `IN_PLACE` parts.
+- A check in a `const` would not leave room for that loop within the 128 frames of evaluation that
+  Rust allows by default (`validate::in_place`).
+
+The third case keeps a `const` check of data of one type within the 128 frames, whatever its depth.
+A link of a chain is checked in place with `validate::InPlace`, which tells that
 a link of its type is nested in it; any other pointee with `All`. So data that the check in place
 takes, within what a `const` holds, is checked as a check without loops checks it, at its speed.
 
@@ -192,19 +196,23 @@ So a check stays within the 128 frames whatever the depth of the data, if the po
 eager aims are of one type, if two such values fit, and if the value at the top is no deeper. What
 the loops do not take nests in place: the pointees past the 64 entries of the loops, those of a
 type without an identity, and those that never wait, at the cursor of their struct. These nest up
-to `AIM_PARTS` parts in place, and again in each loop, at most 3 frames for each part. Each loop
-of another type adds the frames of one of its values, and a shared aim the frames of a check of its
+to `AIM_PARTS` parts in place, and again in each loop. Each part takes at most 3 frames. Each loop
+of another type adds the frames of one of its values. A shared aim adds the frames of a check of its
 own. [Bounds of the checks](../docs/limits.md#bounds-of-the-checks) states what this gives a user.
 
-In the value of a loop, every such pointee waits for a loop: the first in a register, the others in
-64 entries in the frame of the first loop, one above another, and one whose type has a loop lower on
-the path is put below the entries of that loop (`Loops::wait_below`). So the frames are one for each
-type on the path, whatever the data. What a loop does not take (its values, the pointees without an
-eager aim or an identity, those past the entries) is checked in place, a recursion that the parts of
-the layouts bound (`AIM_PARTS` again in each loop, `Layout::parts`), and `Error::Limit` is where
-that nests too deep. A pointee without an eager aim, or an empty slice, nests no pointee, so it
-takes no parts. Leaves are checked with `All` (`validate::check_value`), so that they have one
-instance.
+In the value of a loop, every such pointee waits for a loop. The first waits in a register, the
+others in 64 entries in the frame of the first loop, one above another. One whose type has a loop
+lower on the path is put below the entries of that loop (`Loops::wait_below`). So the frames are one
+for each type on the path, whatever the data. What a loop does not take is checked in place: its
+values, the pointees without an eager aim or an identity, and those past the entries. The parts of
+the layouts bound that recursion (`AIM_PARTS` again in each loop, `Layout::parts`), and
+`Error::Limit` is where it nests too deep. A pointee without an eager aim, or an empty slice, nests
+no pointee, so it takes no parts. The pointee of a shared aim, in place or in a loop, is checked in
+a check of its own, which nests in place with the parts that are left, then takes loops of its own,
+of any type. What a shared aim reaches stays in that check, so a check nests at most one other. The
+entries of the loops, 1.6 KiB on a target of 64 bits, are in the frame of the first loop
+(`validate::start`), which is never inlined. Leaves are checked with `All`
+(`validate::check_value`), so that they have one instance.
 
 Whether a loop runs is a constant of the checks (`Checks::LOOP`), so that a check in place holds no
 code of the loops, and the first loop is cold and never inlined (`validate::start`), and takes the

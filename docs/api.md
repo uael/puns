@@ -159,10 +159,10 @@ can therefore check bytes in a constant while the program compiles. `Result::unw
 `const`: match on the result instead. The implementations of standard traits are not `const` either
 ([Limits of Rust][limits#limits-of-rust]).
 
-A check of an address does not compile in a constant, because `core` calls reading an address as an
-integer undefined behavior in const evaluation, and says that using the integer stops the evaluation
-([`transmute`][core::mem::transmute#transmutation-between-pointers-and-integers]). A checked
-function therefore compiles in a constant only where it checks no address:
+A check of an address does not compile in a constant ([The address read as an
+integer][what_puns_relies_on#the-address-read-as-an-integer] says why). A checked function
+therefore compiles in a constant only where it checks no address: no pointee of an eager aim that
+`D` holds, at any depth, has an alignment greater than 1, and:
 
 - [`try_pun_ref`] and [`try_pun_mut`] where `D` is no more aligned than `S`;
 - [`from_bytes`] and [`from_bytes_mut`] where `D` has an alignment of 1;
@@ -328,7 +328,6 @@ check looks for its pointee in the bytes of the source.
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [how_puns_decides#what-is-a-valid-value]: how_puns_decides.md#what-is-a-valid-value
 [how_puns_decides#why-the-pair-decides]: how_puns_decides.md#why-the-pair-decides
-[core::mem::transmute#transmutation-between-pointers-and-integers]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html#transmutation-between-pointers-and-integers
 [crate#going-further]: ../README.md#going-further
 [crate#reading-one-of-several-types]: ../README.md#reading-one-of-several-types
 [errors]: errors.md
@@ -337,3 +336,4 @@ check looks for its pointee in the bytes of the source.
 [limits#not-yet]: limits.md#not-yet
 [in_practice#reading-again-after-a-write]: in_practice.md#reading-again-after-a-write
 [soundness#eager-aims]: soundness.md#eager-aims
+[what_puns_relies_on#the-address-read-as-an-integer]: what_puns_relies_on.md#the-address-read-as-an-integer

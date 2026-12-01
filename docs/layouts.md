@@ -29,13 +29,13 @@ proven](#how-a-part-with-an-unspecified-layout-is-proven)).
 
 ## Layout independence
 
-Without the `unstable` feature, `puns` has *layout independence*: whether a pun is [proven,
-checked or refused][kinds], what it checks, and which values a check accepts are the same in
-every layout that Rust allows. A pun that would depend on an unspecified layout is refused. The
-exception is the layout of most enums of the `Rust` representation, `Option` and `Result`
-included, which `puns` assumes and checks when compiling: a compiler that lays one out otherwise
-makes it fail to compile, rather than change what a pun does ([What `puns`
-assumes](#what-puns-assumes)).
+Without the `unstable` feature, `puns` has *layout independence*: whether a pun is [proven, checked
+or refused][kinds], what it checks, and which values a check accepts are the same in every layout
+that Rust allows. A pun that would depend on an unspecified layout is refused. The exception is the
+layout of the enums of the `Rust` representation that meet the conditions of [What `puns`
+assumes](#what-puns-assumes), `Option` and `Result` included, which `puns` assumes and checks when
+compiling: a compiler that lays one out otherwise makes it fail to compile, rather than change what
+a pun does.
 
 Layout independence assumes that the compiler places the fields of a struct as `rustc` does ([How
 `rustc` places fields][what_puns_relies_on#how-rustc-places-fields]). Under another placement, a pun
@@ -162,28 +162,34 @@ one algorithm, from the layouts of the fields of the variants. Without the `unst
 `puns` assumes this algorithm, as follows, where `-Zrandomize-layout` cannot change its result.
 `Option`, `Result` and the enums that derive `Pun` follow it alike.
 
+An enum with fields tells the variant of a value by one scalar at a fixed place, its *tag*. A
+*direct tag* is all the bytes before the first field of any variant, with one value for each
+variant. A *niche* is a scalar in the fields of the largest variant that no field of another
+variant covers: the values that are valid for its field are that variant, and each other value is
+one other variant, or no value.
+
 - *An enum without fields* is its discriminant, in the least integer of 1, 2, 4, 8 or 16 bytes
   that holds every discriminant, signed if one is negative, in the byte order of the target. It
   has no byte if it has one variant or none.
 - A variant is *absent* if its fields have no values and each has size 0 and alignment 1. It
   takes no byte and no value of the tag. If one variant is not absent, the enum is its fields.
-- A direct [tag][tag] is at offset 0. It is an unsigned integer as wide as the least alignment of
-  the first field of each variant, among the fields that do not have both size 0 and alignment 1, if
-  an integer of that width has that alignment on the target. It is at least wide enough for the
-  index of every variant. Each variant is its index there, and its fields start at the first offset
-  after the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for
+- A direct tag is at offset 0. It is an unsigned integer as wide as the least alignment of the first
+  field of each variant, among the fields that do not have both size 0 and alignment 1, if an
+  integer of that width has that alignment on the target. It is at least wide enough for the index
+  of every variant. Each variant is its index there, and its fields start at the first offset after
+  the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for
   `Some`, then the value, and `Result<u32, u8>` a `u8` tag with `Ok` at 4 and `Err` at 1.
-- A [niche][tag] is a scalar of the largest variant, the last one if several are as large, whose
-  values Rust restricts. The other variants from the first to the last take consecutive values
-  outside its *valid range*, the shortest range of values, wrapping past the greatest one to 0, that
-  holds every value that Rust allows. One variant takes the value next to the range that is nearest
-  to zero as a signed integer, the one before it on a tie, except after the range 0 to 1 of a
-  `bool`, where it takes 2. Several variants take the values after the range, unless the range does
-  not wrap and they fit before it, nearer to zero, or the values after it would wrap into it. So
-  `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in `Option<char>`.
-  Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
-  alignment allows, and all must fit in the size of the largest variant. The niche of a type is the
-  scalar with the most free values; the niche of an array is that of its first element.
+- A niche is a scalar of the largest variant, the last one if several are as large, whose values
+  Rust restricts. The other variants from the first to the last take consecutive values outside its
+  *valid range*, the shortest range of values, wrapping past the greatest one to 0, that holds every
+  value that Rust allows. One variant takes the value next to the range that is nearest to zero as a
+  signed integer, the one before it on a tie, except after the range 0 to 1 of a `bool`, where it
+  takes 2. Several variants take the values after the range, unless the range does not wrap and they
+  fit before it, nearer to zero, or the values after it would wrap into it. So `None` is 2 in
+  `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in `Option<char>`. Each other
+  variant starts at 0 if it ends before the niche, and otherwise after it, where its alignment
+  allows, and all must fit in the size of the largest variant. The niche of a type is the scalar
+  with the most free values; the niche of an array is that of its first element.
 - *Which one*: the niche if it makes the enum smaller than the tag, or as large with more free
   values left, and the tag otherwise.
 
@@ -299,6 +305,5 @@ them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: fo
 [what_puns_relies_on#how-rustc-places-fields]: what_puns_relies_on.md#how-rustc-places-fields
 [what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents
 [trust-identity]: trust.md#the-identity-of-a-type-and-the-compiler
-[tag]: what_puns_relies_on.md#the-tag-of-an-enum-of-the-rust-representation
 [unspecified layout]: how_puns_decides.md#unspecified-layouts
 [macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#generic-types

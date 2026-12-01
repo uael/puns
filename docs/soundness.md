@@ -76,9 +76,10 @@ The language has not decided which bytes a union may hold. The Rust Reference st
 > Obviously, all values that can be created entirely in safe code are valid. If the union has a
 > zero-sized field, then every possible value is valid.
 
-Some of the proposals under discussion let a union hold any bytes, others require its bytes to be
-one of its fields, and safe code may write one field over another. `puns` accepts only what is sound
-under every one of these proposals:
+Some of the proposals under discussion ([Validity of unions][ucg-73], [Adopt Minimum Union Validity
+Rules][ucg-494]) let a union hold any bytes, others require its bytes to be one of its fields, and
+safe code may write one field over another. `puns` accepts only what is sound under every one of
+these proposals:
 
 - As a target, bytes are a union only if the bytes of one of its fields are a valid value of that
   field. The bytes past that field are not checked: the narrowest proposal asks only that the
@@ -195,6 +196,8 @@ assert_eq!(odd.get(), 3);
 ```
 
 [union validity]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.union
+[ucg-73]: https://github.com/rust-lang/unsafe-code-guidelines/issues/73
+[ucg-494]: https://github.com/rust-lang/unsafe-code-guidelines/issues/494
 [c union]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.c.union.size-align
 [packed fields]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.alignment.packed-fields
 

@@ -142,8 +142,8 @@ pub use layout::{crc32, sum16};
 ///
 /// - With the `Rust` representation, `rustc` must give the variant of a value by a tag of 1, 2, 4,
 ///   8 or 16 bytes before the fields of every variant, or by a
-///   [niche](crate::reference::what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation)
-///   in a scalar among the fields of one variant. Any other layout is refused as unsupported.
+///   [niche](crate::reference::layouts#what-puns-assumes) in a scalar among the fields of one
+///   variant. Any other layout is refused as unsupported.
 /// - With a primitive or `C` representation, the derive cannot make the least value of a variant
 ///   that holds a union none of whose fields has values, and reads its tag from its discriminant
 ///   alone. If a value of such a variant may exist, its discriminant must be written without a
@@ -710,11 +710,12 @@ pub unsafe trait Scalar {
 /// - If `Self` is unsized, `PROBE` is `slice_from_raw_parts(null(), PROBE_LEN)` cast to
 ///   `*const Self` with `as` casts only. Nothing reads the `PROBE` of a sized `Self`.
 /// - If the layout has an eager [aim](crate::reference::aims), a reference to a value of `Self`
-///   that safe code can reach meets the first three requirements of [`aim_mut`] for each eager
-///   aim, the reference itself being the holder: where the aim says, there is a valid pointee,
-///   which the reference has the provenance of. The pointee is not written while the reference
-///   lives. The derive meets this with the [`InPlace`] of the aim, which no safe code makes
-///   ("Values made by unsafe code" in its documentation).
+///   that safe code can reach meets the requirements of [`aim_mut`] on the value and its pointee
+///   for each eager aim, the reference itself being the holder: the expressions of the aim succeed,
+///   and where the aim says, there is a valid pointee of the size that the aim gives, which the
+///   reference has the provenance of. The pointee is not written while the reference lives. The
+///   derive meets this with the [`InPlace`] of the aim, which no safe code makes ("Values made by
+///   unsafe code" in its documentation).
 ///
 /// Unsafe code may assume these of any `T: Pun`, as the functions of `puns` do for their soundness.
 /// It may rely on nothing else, such as how the derive meets them, which may change.
@@ -848,12 +849,12 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// follow it. With it, no safe code makes a value of a struct that holds one, so the safe read of
 /// a pointee needs no check ([Eager aims](crate::reference::soundness#eager-aims)).
 ///
-/// It is `repr(transparent)` over `T`, which a struct reads with [`InPlace::get`], and whose
-/// layout and values are those of the field in the layout of the struct. Its field is private, it
-/// is not a [`Pun`] type, so no pun makes one, and it is neither `Clone`, `Copy` nor `Default`.
-/// `puns` makes one only in the [samples](crate::reference::trust#enums-with-fields) of an enum of
-/// the `Rust` representation that holds one, in constants that its analysis reads at compile time,
-/// and that give safe code no value and no reference.
+/// It is `repr(transparent)` over `T`, which a struct reads with [`InPlace::get`], and whose layout
+/// and values are those of the field in the layout of the struct. Its field is private, it is not a
+/// [`Pun`] type, so no pun makes one, and it is neither `Clone`, `Copy` nor `Default`. `puns` makes
+/// one only in the [samples](macro@Pun#enums-with-fields) of an enum of the `Rust` representation
+/// that holds one, in constants that its analysis reads at compile time, and that give safe code no
+/// value and no reference.
 ///
 /// # Values made by unsafe code
 ///
@@ -1052,10 +1053,10 @@ impl<const R: usize, E: Steps, N: Rules, P: ?Sized + Pointee, X: Steps> Rules
 
 /// An item of the list of rules `L`, by where it is in the list ([`First`], [`After`]).
 ///
-/// The reads of a pointee and [`aim_mut`] name the item of its aim by
-/// where it is in the list of the rules of its struct, never by the item itself, so that the
-/// pointee that they read is the one of that struct, which its check found, and not a type that
-/// the caller names. The derive counts the rules for each aim ([`AimOf`]). Sealed.
+/// The reads of a pointee and [`aim_mut`] name the item of its aim by where it is in the list of
+/// the rules of its struct, never by the item itself, so that the pointee that they read is the one
+/// of that struct, which its check found, and not a type that the caller names. The derive counts
+/// the rules for each aim ([`AimOf`]). Sealed.
 #[doc(hidden)]
 pub trait Item<L: Rules>: sealed::Sealed {
   /// The item.
@@ -4066,8 +4067,9 @@ const unsafe fn lazy<P: ?Sized + Pointee>(
 ///
 /// # Safety
 ///
-/// The caller must ensure the first three requirements of [`aim_mut`], with `L` the item that `K`
-/// names there, and that `L` is an item of the list of the rules of `S` (`S::Rules`).
+/// The caller must ensure the requirements of [`aim_mut`] on the value and its pointee, with `L`
+/// the item that `K` names there, and that `L` is an item of the list of the rules of `S`
+/// (`S::Rules`).
 ///
 /// # Compile-time errors
 ///
@@ -4105,8 +4107,8 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
         // the caller.
         unsafe { core::hint::unreachable_unchecked() }
       };
-      // The value is after what the aim points at, the length of a `Thin`, within the bytes that
-      // hold the holder, by contract on the caller, so the offset fits an `isize`.
+      // The value is after what the aim points at, the length of a `Thin`, in the bytes that the
+      // provenance of the holder covers, by contract on the caller, so the offset fits an `isize`.
       let off = at.wrapping_add(<L::Pointee as Pointee>::VALUE_AT as i128) as isize;
       let value = base.wrapping_offset(off);
       let len = match extent {
@@ -4156,10 +4158,10 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
 #[must_use]
 pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S, K> {
   // SAFETY: `value` is a reference to a value of `S`, a `Pun` type, so by the `# Safety` of `Pun`,
-  // it meets the first three requirements of `aim_mut` for the eager aims of `S`, as `pointee`
-  // requires, with `K::Of` an item of the list of `S` (`Item`), whose rule `pointee` asserts is an
-  // eager aim. The pointee at the address that it returns, with its length, is valid and aligned,
-  // and is not written while `value` lives, which the result borrows.
+  // it meets the requirements of `aim_mut` on the value and its pointee for the eager aims of `S`,
+  // as `pointee` requires, with `K::Of` an item of the list of `S` (`Item`), whose rule `pointee`
+  // asserts is an eager aim. The pointee at the address that it returns, with its length, is valid
+  // and aligned, and is not written while `value` lives, which the result borrows.
   unsafe { &*pointee::<S, K::Of>(value) }
 }
 
@@ -4174,7 +4176,7 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///
 /// # Safety
 ///
-/// The caller must ensure that:
+/// The caller must ensure these requirements on the value and its pointee:
 ///
 /// - `holder` points to a value of `S`, valid for reads.
 /// - The bytes of that value that its rules read are initialized.
@@ -4186,14 +4188,17 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///   stores and the pointee is unsized, its length is the one before it (a `Thin`), or the one
 ///   that its `size` or `len` rule gives from its sized fields.
 /// - `holder` has the provenance of the bytes of that pointee.
+///
+/// And these requirements on the access:
+///
 /// - For `'a`, the bytes of the pointee are accessed only through the result.
 /// - For `'a`, the bytes of the value at `holder` are not written.
 /// - What is written through the result leaves a valid value at every pointee that a shared aim
 ///   reaches and that overlaps the bytes written: its own, and those of the aims within it at any
 ///   depth. A read of these aims, safe too, trusts the value that its check found there.
 ///
-/// A value that a function of `puns` checked with its eager aims meets the conditions on the value
-/// and on its pointee, such as one that a reference that `puns` returned points to, or a value
+/// A value that a function of `puns` checked with its eager aims meets the requirements on the
+/// value and its pointee, such as one that a reference that `puns` returned points to, or a value
 /// within one. Unsafe code that writes a value with an eager aim, as `nearest` writes its regions,
 /// keeps them for each value that it writes, since safe code reads its pointees. Rules of the
 /// pointee that do not give its length, such as an `assert`, are not needed: the read relies on
@@ -4255,10 +4260,10 @@ pub const unsafe fn aim_mut<'a, S: ?Sized + Pun, K: Item<S::Rules>>(
       "the pointee of a shared aim is not written: other aims may reach it"
     );
   };
-  // SAFETY: The first three requirements of this call are those of `pointee`, and `K::Of` is an
-  // item of the list of `S` (`Item`). The pointee at the address that it returns, with its length,
-  // is valid and aligned, and accessed only through the result for `'a`, by contract on the
-  // caller, so it can be borrowed mutably for `'a`. The pointer is made from `holder`, a `*mut S`,
-  // so it may write.
+  // SAFETY: The requirements of this call on the value and its pointee are those of `pointee`, and
+  // `K::Of` is an item of the list of `S` (`Item`). The pointee at the address that it returns,
+  // with its length, is valid and aligned, and accessed only through the result for `'a`, by
+  // contract on the caller, so it can be borrowed mutably for `'a`. The pointer is made from
+  // `holder`, a `*mut S`, so it may write.
   unsafe { &mut *pointee::<S, K::Of>(holder.cast_const()).cast_mut() }
 }

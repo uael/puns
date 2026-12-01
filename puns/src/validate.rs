@@ -116,12 +116,12 @@
 //! loop of each walk, never a `match` on operations at run time.
 //!
 //! The derive writes the rules of a struct that have an expression or are aims as a list at the
-//! type level (`Pun::Rules`, `RuleAt<RULE, STEPS, NEXT, POINTEE>`, where `POINTEE` is the type of
-//! the pointee of an aim). It writes the operations of each rule as a balanced tree
-//! (`steps::One<I>`, `steps::Two<A, B>`), and a walk as `steps::Walk<I, COND, NEXT>`, whose two
-//! expressions are trees of their own at any depth. The recursions down a tree are as deep as the
-//! logarithm of the number of operations. Because the list is a type, a struct without rules costs
-//! nothing more to compile.
+//! type level (`Pun::Rules`, `RuleAt<RULE, EXPR, NEXT, POINTEE, EXTENT>`, where `POINTEE` is the
+//! type of the pointee of an aim, and `EXTENT` the length or the size of that pointee where the aim
+//! gives one). It writes the operations of each rule as a balanced tree (`steps::One<I>`,
+//! `steps::Two<A, B>`), and a walk as `steps::Walk<I, COND, NEXT>`, whose two expressions are trees
+//! of their own at any depth. The recursions down a tree are as deep as the logarithm of the number
+//! of operations. Because the list is a type, a struct without rules costs nothing more to compile.
 //!
 //! Nothing that a list says is trusted. Where a list is used, it is checked against the layout
 //! ([`listed`], [`covers`]). Every rule with an expression must be listed once and in order, with
@@ -2535,29 +2535,18 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// at most: in place, and again in each of its loops.
 ///
 /// It is the bound of the stack of [`from_head`](crate::from_head) and the other functions that
-/// check bytes in place.
+/// check bytes in place. A pointee of a type that holds an eager aim and has an identity, where it
+/// would nest past this many parts, waits for a loop of its type instead, so the stack grows with
+/// the types on the path, not with the data ([Checking an
+/// aim](crate::reference::aims#checking-an-aim)).
 ///
-/// The check of a pointee in place nests the check of its parts in the one of the struct whose aim
-/// leads to it, and the check of each part nests a few calls of the validation, whose frames depend
-/// on the code of `puns` and on how it is compiled, not on the type. So the check counts the parts
-/// of the layouts of the values that it nests, one within another (`Layout::parts`). A pointee that
-/// holds no eager aim, or an empty slice, nests no other pointee, so it takes no parts: its check
-/// is as deep as its own parts, a constant of its type, as the check of a value at the top of the
-/// bytes is. Where a pointee of a type that holds an eager aim and has an identity would nest past
-/// this many, it waits for a loop of its type instead, which nests a frame for each type on the
-/// path, not for each value, and each loop counts its parts again from this many: the loops that
-/// run at once are of different types, so the types bound them. The pointee of a shared aim, in
-/// place or in a loop, is checked in a check of its own, which nests in place with the parts that
-/// are left, then takes loops of its own, of any type. What a shared aim reaches stays in that
-/// check, so a check nests at most one other. What nests in a loop is the value that it checks,
-/// the pointees of a type without an identity, which a loop cannot tell from another type, and
-/// those for which none of the 64 entries of the loops is left. The check returns
-/// [`Error::Limit`](crate::Error::Limit) where these nest past this many parts, whatever the bytes:
-/// a chain of a type without an identity, or values of a type that have, in all, more than 64
-/// pointees of their type that wait at once, each deeper than this many parts. The second is a
-/// bound of a check without memory but its stack: a value is checked whole before its pointees, so
-/// all of them wait at once, in any order of the visit, and the entries of a fixed stack are
-/// finite.
+/// The check returns [`Error::Limit`](crate::Error::Limit) where parts nest past this many,
+/// whatever the bytes:
+///
+/// - In a chain of a type without an identity, which a loop cannot tell from another type.
+/// - In values of a type that have, in all, more than 64 pointees of their type that wait at once,
+///   each deeper than this many parts. A value is checked whole before its pointees, so all of them
+///   wait at once, and the 64 entries of the loops are a fixed stack.
 ///
 /// A check that reaches no shared aim takes at most 36.7 KiB of stack on x86-64 and 38.1 KiB on
 /// aarch64 in a build without optimizations, and 2.9 KiB and 3.0 KiB with them, whatever the depth
@@ -2571,15 +2560,13 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// expressions, combs, a list behind a shared pointer, and a list whose value in a loop lends
 /// another through a shared pointer. A cycle of three types whose last value lends another such
 /// cycle takes the most: 49.2 KiB on x86-64 and 51.3 KiB on aarch64 without optimizations, and
-/// 5.2 KiB and 5.4 KiB with them. They were measured with Rust 1.99.1 on the Linux runners of
-/// GitHub, and their revision and date are not recorded.
+/// 5.2 KiB and 5.4 KiB with them. They were measured on 2026-12-01, at commit `07c3ce0`, with Rust
+/// 1.99.1 on the Linux runners of GitHub.
 ///
-/// A check that takes no loop takes what a check without loops takes, at most 30 KiB and
-/// 1.2 KiB: the entries of the loops, 1.6 KiB on a target of 64 bits, are in the frame of the first
-/// loop (`start`), which is never inlined. The frames of the validation are about half as large on
-/// `thumbv7em-none-eabihf`, in its assembly without optimizations, so about 19 KiB there, which is
-/// not measured. `tests/aims.rs` checks data of each of its shapes, past this many parts, on a
-/// thread of 64 KiB.
+/// A check that takes no loop takes what a check without loops takes, at most 30 KiB and 1.2 KiB.
+/// The frames of the validation are about half as large on `thumbv7em-none-eabihf`, in its
+/// assembly without optimizations, so about 19 KiB there, which is not measured. `tests/aims.rs`
+/// checks data of each of its shapes, past this many parts, on a thread of 64 KiB.
 pub const AIM_PARTS: usize = 64;
 
 /// How many parts of the layouts of a chain the check nests in place before a link of the chain

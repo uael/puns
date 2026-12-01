@@ -80,9 +80,8 @@ pointees share a byte, and none overlaps a value that holds the aim of another. 
 reaches a pointee again, fails the check with [`Error::Validity`]. The pointees form a tree, which a
 write of a pointee with [`aim_mut`] relies on: in bytes that one check accepted, as `nearest` loads
 a region, the pointee of an aim that the check claimed is reached through that aim only, unless what
-a shared aim reaches overlaps it. The check keeps one cursor, the end of the last
-pointee, and, for a pointee that waits for a loop, where the pointees after it start, which bound
-its own.
+a shared aim reaches overlaps it. The check keeps one cursor, the end of the last pointee, and, for
+a pointee that waits for a loop, where the pointees after it start, which bound its own.
 
 An aim declared `shared` may lead to a pointee that other aims reach, anywhere in the bytes, within
 the struct too. It and what it reaches are not counted. They are checked in a check of their own,

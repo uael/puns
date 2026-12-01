@@ -25,7 +25,6 @@
 //! [how_puns_decides#requirements]: super::how_puns_decides#requirements
 //! [how_puns_decides#what-is-a-valid-value]: super::how_puns_decides#what-is-a-valid-value
 //! [how_puns_decides#why-the-pair-decides]: super::how_puns_decides#why-the-pair-decides
-//! [core::mem::transmute#transmutation-between-pointers-and-integers]: core::mem::transmute#transmutation-between-pointers-and-integers
 //! [crate#going-further]: crate#going-further
 //! [crate#reading-one-of-several-types]: crate#reading-one-of-several-types
 //! [errors]: super::errors
@@ -34,6 +33,7 @@
 //! [limits#not-yet]: super::limits#not-yet
 //! [in_practice#reading-again-after-a-write]: super::in_practice#reading-again-after-a-write
 //! [soundness#eager-aims]: super::soundness#eager-aims
+//! [what_puns_relies_on#the-address-read-as-an-integer]: super::what_puns_relies_on#the-address-read-as-an-integer
 #![doc = include_str!("../../docs/api.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

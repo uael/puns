@@ -104,12 +104,10 @@ the build fails.
 
 ### The tag of an enum of the `Rust` representation
 
-`rustc` tells the variant of such an enum by one scalar at a fixed place, its *tag*, as [Enums with
-fields][derive#enums-with-fields] requires. A *direct tag* is all the bytes before the first field
-of any variant, with one value for each variant. A *niche* is a scalar in the fields of the largest
-variant that no field of another variant covers: the values that are valid for its field are that
-variant, and each other value is one other variant, or no value. `rustc` has used a niche for
-several variants with fields since Rust 1.65 ([#94075][niche-pr]).
+`rustc` tells the variant of such an enum by its tag, a direct tag or a niche ([What `puns`
+assumes][layouts#what-puns-assumes] defines them), as [Enums with fields][derive#enums-with-fields]
+requires. `rustc` has used a niche for several variants with fields since Rust 1.65
+([#94075][niche-pr]).
 
 The derive finds the tag by *experiments* in const evaluation on the sample of each variant, so the
 tag is where `rustc` put it. The experiments verify what they assume, among which that no byte
@@ -120,10 +118,10 @@ and does not guess.
 
 ### The layout that `puns` assumes
 
-Without the `unstable` feature, `puns` assumes how `rustc` lays out most enums of the `Rust`
-representation, `Option` and `Result` included, which no documentation states. [What `puns`
-assumes][layouts#what-puns-assumes] says what it assumes, and why a wrong assumption fails to
-compile.
+Without the `unstable` feature, `puns` assumes how `rustc` lays out the enums of the `Rust`
+representation that meet the conditions of [What `puns` assumes][layouts#what-puns-assumes],
+`Option` and `Result` included, which no documentation states. That section also says why a wrong
+assumption fails to compile.
 
 ### The discriminant of an enum of the `Rust` representation
 
