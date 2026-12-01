@@ -595,9 +595,7 @@ impl Parse for TagOption {
 
 /// The aim of `#[pun(pointer(..))]`: `name: Type = EXPR` or `Type = EXPR`, after `shared` for a
 /// pointee that other aims may reach, the name of the methods that read the pointee, if any, its
-/// type and where it is, then
-/// `, len = EXPR` for an unsized pointee of a given length, `, size = EXPR` for a pointee of a
-/// given size in bytes, or `, size = ..` for one that takes the rest of the tail of the struct.
+/// type and where it is, then `, len = EXPR` for an unsized pointee of a given length.
 /// Without `= EXPR`, the pointee is as far from the start of the struct as the integer of the field
 /// says, as its layout says (`start`). A pointer is always eager, since a pointee at a stored place
 /// is checked with the struct (`layout::Start::Stored`), so `eager` and `lazy` are refused.
@@ -683,21 +681,15 @@ impl Parse for AimOption {
     let size = if input.peek(Token![,]) {
       input.parse::<Token![,]>()?;
       let key: Ident = input.parse()?;
-      input.parse::<Token![=]>()?;
-      match key.to_string().as_str() {
-        "len" => AimSize::Length(input.parse()?),
-        "size" if input.peek(Token![..]) => {
-          input.parse::<Token![..]>()?;
-          AimSize::Rest
-        }
-        "size" => AimSize::Bytes(input.parse()?),
-        _ => {
-          return Err(Error::new(
-            key.span(),
-            "a `pointer` takes `len = EXPR`, `size = EXPR` or `size = ..` after it",
-          ));
-        }
+      if key != "len" {
+        return Err(Error::new(
+          key.span(),
+          "a `pointer` takes `len = EXPR` after it, the length of an unsized pointee, as a wide \
+           pointer holds it",
+        ));
       }
+      input.parse::<Token![=]>()?;
+      AimSize::Length(input.parse()?)
     } else {
       AimSize::Pointee
     };

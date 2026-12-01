@@ -604,8 +604,7 @@
 //! # Aims
 //!
 //! An *aim* is a value at a place of the checked bytes that a struct points at, its *pointee*
-//! ([`Aim`](layout::Aim), a rule of the struct). An aim says three things, and every combination
-//! of them is an aim that `puns` checks and reads:
+//! ([`Aim`](layout::Aim), a rule of the struct). An aim says three things:
 //!
 //! - Where the pointee is ([`Start`](layout::Start)): at the address of the struct plus an offset
 //!   that an expression over the struct gives, an `i128` in two's complement, as for the
@@ -617,8 +616,9 @@
 //! - How large it is ([`Extent`](layout::Extent)): its size is the size of its value with its
 //!   *metadata*, the length of its tail if it is unsized, as `size_of_val` gives. The metadata is
 //!   what the pointee stores, a length before its value or in its sized fields, nothing if it is
-//!   sized; or a length that an expression over the struct gives; or the length of the size in
-//!   bytes that an expression gives, or of what remains of the tail of the struct.
+//!   sized; or a length that an expression over the struct gives, as a wide pointer holds it. A
+//!   pointee at the cursor may instead have the length of the size in bytes that an expression
+//!   gives, or of what remains of the tail of the struct, which cut the tail into regions.
 //! - When it is checked ([`Check`](layout::Check)): with the struct (*eager*), or when it is read
 //!   (*lazy*). A pointee at a stored place is eager, since nothing but the bytes that hold the
 //!   struct bounds where it is, and a reference to the struct does not give them: only a pointee at
@@ -640,12 +640,10 @@
 //!   their stack does not grow with the data, in a `const` too, and is small enough for an embedded
 //!   target ([`AIM_PARTS`] says how much). A pointee that is claimed, as the next item says, shares
 //!   no byte with another, so the time of a check grows with the bytes. They stop with
-//!   [`Error::Limit`] where the pointees that other aims may reach, those of shared aims and those
-//!   that end with the tail of a struct that holds another eager aim, reach twice as many bytes as
-//!   they read, so that a check of a cycle through shared aims ends, and where the loops cannot
-//!   take the pointees that wait ([`AIM_PARTS`] says when). A pointee at the cursor is within its
-//!   struct and shares no byte with the others there, and so is one that ends with the tail of a
-//!   struct that holds no other eager aim, so regions, and such pointees, nest at any depth that
+//!   [`Error::Limit`] where the pointees of shared aims, which other aims may reach, reach twice as
+//!   many bytes as they read, so that a check of a cycle through shared aims ends, and where the
+//!   loops cannot take the pointees that wait ([`AIM_PARTS`] says when). A pointee at the cursor is
+//!   within its struct and shares no byte with the others there, so regions nest at any depth that
 //!   the parts allow. They allocate nothing.
 //! - The pointees of the aims at a stored place are in the order of a copy: depth first, each value
 //!   before its pointees, the elements of a list in order. In a struct, the pointees of the aims
@@ -660,9 +658,7 @@
 //!   a pointee again, is refused with [`Error::Validity`]: the pointees form a tree, which a write
 //!   of a pointee relies on ([`aim_mut`]). The check keeps one cursor, the end of the last pointee,
 //!   and, for a pointee that waits for a loop, where the pointees after it start, which bound its
-//!   own. A pointee that ends where the tail of its struct ends (`size = ..`) is within the struct,
-//!   as a pointee at the cursor is, and is not counted: one that starts before the struct is
-//!   refused. An aim declared `shared` may lead to a pointee that other aims reach, anywhere in the
+//!   own. An aim declared `shared` may lead to a pointee that other aims reach, anywhere in the
 //!   bytes, within the struct too: it and what it reaches are not counted and are checked in place.
 //!   So is the pointee of an aim within what it reaches, shared or not: other aims may reach that
 //!   one as well. [`aim_mut`] does not compile for a shared aim, and its caller answers for an aim
@@ -1133,10 +1129,9 @@
 //!   is refused past them.
 //! - A packed struct whose unsized field has trailing padding of its own is refused.
 //! - The check of eager [aims](#aims) of a reference follows pointees at any depth, but returns
-//!   [`Error::Limit`] past pointees that other aims may reach of twice the bytes that it reads (those
-//!   of shared aims, and those that end with the tail of a struct that holds another eager aim),
-//!   and where its loops cannot take the pointees that wait: a chain of a type without an identity,
-//!   or a chain each of whose values has several deep pointees of its type ([`AIM_PARTS`]).
+//!   [`Error::Limit`] past pointees of shared aims of twice the bytes that it reads, and where its
+//!   loops cannot take the pointees that wait: a chain of a type without an identity, or a chain
+//!   each of whose values has several deep pointees of its type ([`AIM_PARTS`]).
 //! - In a `const`, a check nests values in place only while the 128 frames of evaluation that Rust
 //!   allows by default leave room for the loop of their type and for the deepest calls of the check
 //!   of one of its values, the evaluation of its rules included, which the check counts from the
@@ -1148,9 +1143,9 @@
 //!   data, if two such values fit, and the value at the top is no deeper. What the loops do not
 //!   take nests in place, up to [`AIM_PARTS`] parts in place and again in each loop, at most 3
 //!   frames for each part: the pointees past the 64 entries of the loops, those of a type without
-//!   an identity, and those that never wait (at the cursor of their struct, ending with its tail,
-//!   or of a shared aim). Each loop of another type adds the frames of one of its values. Such a
-//!   check may need a higher `#![recursion_limit]`.
+//!   an identity, and those that never wait (at the cursor of their struct, or of a shared aim).
+//!   Each loop of another type adds the frames of one of its values. Such a check may need a
+//!   higher `#![recursion_limit]`.
 //! - A union does not hold an eager aim.
 //! - The build time of a view enum whose variants overlap grows with the square of the number of
 //!   variants, or faster.
@@ -1519,11 +1514,10 @@ pub use layout::{crc32, sum16};
 ///   then the `InPlace` that makes the struct one that safe code does not make. The pointee is as
 ///   large as what it stores says: the size of a sized type, or of an unsized one with the length
 ///   that a `Thin` stores, or that its own `size` or `len` rule gives from its sized fields. After
-///   it, `len = EXPR` gives the length of an unsized pointee, `size = EXPR` its size in bytes, and
-///   `size = ..` makes it end where the tail of the struct ends, for a pointee within the struct,
-///   which starts in it too. The name may be left out
-///   (`pointer(Type = EXPR)`), for an aim that no method reads. The derive requires the type of the
-///   field to be `Pun`, as it requires the type of a field, and the pointee to be a `Pointee`.
+///   it, `len = EXPR` gives the length of an unsized pointee, as a wide pointer holds it. The name
+///   may be left out (`pointer(Type = EXPR)`), for an aim that no method reads. The derive
+///   requires the type of the field to be `Pun`, as it requires the type of a field, and the
+///   pointee to be a `Pointee`.
 /// - `#[pun(regions(first: Type = EXPR, second: Type, last))]`, on the last field: the bytes of the
 ///   field are consecutive regions, from the cursor, the value of each aligned for its type by its
 ///   offset in the struct, after what it stores before it. A region with `= EXPR` is that many
@@ -3316,10 +3310,9 @@ pub enum Error {
   },
   /// The check of the pointees of eager aims ([`Check::Eager`](layout::Check::Eager)) stopped at
   /// its limit before it found the bytes valid or not: pointees that its loops cannot take
-  /// ([`AIM_PARTS`]), or pointees that other aims may reach, those of shared aims and those that end
-  /// with the tail of a struct that holds another eager aim, of more bytes than twice those checked
-  /// in all, plus [`AIM_PARTS`], which a cycle through shared aims reaches ("Aims" in the crate
-  /// documentation).
+  /// ([`AIM_PARTS`]), or pointees of shared aims, which other aims may reach, of more bytes than
+  /// twice those checked in all, plus [`AIM_PARTS`], which a cycle through shared aims reaches
+  /// ("Aims" in the crate documentation).
   /// A pointee of no byte that holds an eager aim counts as 1.
   Limit,
 }
@@ -5510,24 +5503,8 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
           Some(len) if len <= usize::MAX as u128 => Some(len as usize),
           _ => None,
         },
-        // SAFETY: As above.
-        layout::Extent::Bytes(_) => match unsafe { validate::given::<S, L>(base, size) } {
-          Some(n) if n <= usize::MAX as u128 => {
-            validate::sized_as::<<L::Pointee as Pointee>::Value>(n as usize)
-          }
-          _ => None,
-        },
-        // To the end of the tail of the holder, which is after the value, by contract on the
-        // caller.
-        layout::Extent::Rest => {
-          let end = if const { S::LAYOUT.is_unsized() } { size } else { head + tail };
-          #[expect(
-            clippy::cast_sign_loss,
-            reason = "the value is before the end, as the check found"
-          )]
-          let rest = end.cast_signed().wrapping_sub(off) as usize;
-          validate::sized_as::<<L::Pointee as Pointee>::Value>(rest)
-        }
+        // `Aim::new` makes no such aim at a stored place, and `stored_at` refuses one.
+        layout::Extent::Bytes(_) | layout::Extent::Rest => None,
       };
       (value, len)
     }
@@ -5602,17 +5579,16 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// writes, since safe code reads its pointees. Rules of the pointee that do not give its length,
 /// such as an `assert`, are not needed: the read relies on none. A check of `puns` claims, in the
 /// order of a copy ("Aims" in the crate documentation), the pointee of each eager aim at a stored
-/// place that is not shared, that no shared aim leads to, and that does not take the rest of the
-/// tail of its struct. So no other such aim that the same check reaches leads to its bytes, nor
-/// does a value that holds one: in bytes that unsafe code owns and that one check accepted, as
-/// `nearest` loads a region, the pointee of such an aim is reached through it only, unless what a
-/// shared aim reaches overlaps it. This function compiles for other aims, whose pointees nothing
-/// tells to be reached once:
+/// place that is not shared and that no shared aim leads to. So no other such aim that the same
+/// check reaches leads to its bytes, nor does a value that holds one: in bytes that unsafe code
+/// owns and that one check accepted, as `nearest` loads a region, the pointee of such an aim is
+/// reached through it only, unless what a shared aim reaches overlaps it. This function compiles
+/// for other aims, whose pointees nothing tells to be reached once:
 ///
 /// - An aim within what a shared aim reaches, even one that is not shared: nothing is claimed
 ///   there.
-/// - An aim whose pointee is within its struct, at the cursor or of `size = ..`: its bytes are
-///   bytes of the value, which whatever leads to the value reaches.
+/// - An aim at the cursor, whose pointee is within its struct: its bytes are bytes of the value,
+///   which whatever leads to the value reaches.
 /// - An aim of a lazy region: each read of a region is a check of its own, so the pointers of two
 ///   regions may lead to one pointee, or into a later region.
 ///
