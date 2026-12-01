@@ -1237,6 +1237,68 @@ fn a_deep_list_is_checked_when_compiling() {
   assert_eq!(chain_rest(core::hint::black_box(&links)), LIST);
 }
 
+/// A list of bytes of the layout of a `Chain`, each of whose links other pointers may share.
+#[derive(Pun)]
+#[repr(u8)]
+enum SharedChain {
+  End,
+  Link(u8, SharedNext),
+}
+
+/// The next value of a `SharedChain`, as for a `Chain`, which other pointers may share.
+#[derive(Pun)]
+#[repr(transparent)]
+struct SharedNext {
+  #[pun(pointer(shared next: SharedChain))]
+  off: InPlace<i32le>,
+}
+
+/// Returns what `from_head` finds of a `SharedChain` at the start of `bytes`: how many bytes
+/// follow it.
+const fn shared_rest(bytes: &[u8]) -> Result<usize, Error> {
+  match puns::from_head::<SharedChain>(bytes) {
+    Ok((_, rest)) => Ok(rest.len()),
+    Err(error) => Err(error),
+  }
+}
+
+/// The links of `LINKS` as a `SharedChain`, checked when compiling: what a shared aim reaches is
+/// checked in a check of its own, whose loops take its pointees as other loops do.
+const SHARED_LIST: Result<usize, Error> = shared_rest(&LINKS);
+
+/// A pointer to a pair that other pointers may share, from its own address.
+#[derive(Pun)]
+#[repr(transparent)]
+struct Lent {
+  #[pun(pointer(shared lent: Pair = lent as u128))]
+  lent: InPlace<i32>,
+}
+
+#[test]
+fn deep_data_through_shared_aims_is_checked_at_any_depth() {
+  assert_eq!(SHARED_LIST, Ok(6_006 - size_of::<SharedChain>()));
+  // The same check when running. Under Miri, 40 links reach the loop.
+  let n = if cfg!(miri) { 40 } else { 1_000 };
+  let mut links = LINKS;
+  if n < 1_000 {
+    links[6 * n] = 0;
+  }
+  assert_eq!(shared_rest(core::hint::black_box(&links)), SHARED_LIST);
+  // A cycle through shared aims takes from the budget of bytes at each link, and ends there.
+  let back = i32::try_from(6 * (n - 1) + 2).unwrap();
+  links[6 * (n - 1) + 2..6 * n].copy_from_slice(&(-back).to_le_bytes());
+  assert_eq!(shared_rest(&links[..6 * n]), Err(Error::Limit));
+  // A chain of pairs, whose pointers are not shared, behind a shared pointer, past what a check in
+  // place takes, on a small stack.
+  let result = on_a_small_stack(|| {
+    let mut image = chain(LONG);
+    let root = image.reserve(size_of::<Lent>(), 4);
+    image.aim(root, 0);
+    puns::from_tail::<Lent>(image.aligned().bytes()).map(|_| ())
+  });
+  assert_eq!(result, Ok(()));
+}
+
 /// A list of values of its type, `off` bytes after it, of alignment 1, for a check when compiling.
 #[derive(Pun)]
 #[repr(C)]
