@@ -48,13 +48,12 @@
 //! the next claim of the sequence that claimed it, which that claim writes where it waits, or else
 //! to the end of the window of that sequence ([`run`], which says when a sequence is over). The
 //! cursor at the end of a sequence is compared with the end of its window once, there, and not at
-//! each claim. A pointee at the cursor, or one that ends with the tail of its struct, is within the
-//! struct and claims nothing, so it never waits, which would give it a window without a claim. The
-//! pointee of a shared aim is checked with [`Shared`], under which nothing is claimed and nothing
-//! waits. What is claimed shares no byte, so the claims bound the time of a check; a pointee at
-//! the cursor is within its struct, which no other pointee at that cursor shares, and so is one
-//! that ends with the tail of a struct that holds no other eager aim; what other aims may reach
-//! takes its size from a budget ([`Input`]).
+//! each claim. A pointee at the cursor is within the struct and claims nothing, so it never waits,
+//! which would give it a window without a claim. The pointee of a shared aim is checked with
+//! [`Shared`], under which nothing is claimed and nothing waits. What is claimed shares no byte, so
+//! the claims bound the time of a check; a pointee at the cursor is within its struct, which no
+//! other pointee at that cursor shares; what other aims may reach takes its size from a budget
+//! ([`Input`]).
 //!
 //! # Where a check fails
 //!
@@ -978,10 +977,10 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   let (addr, start) = unsafe { (input.start.add(to), input.start.add(to - before)) };
   // The pointee of a shared aim, and what it reaches, what it stores before its value included,
   // claim nothing and wait for no loop.
-  let (shared, within) = const {
+  let shared = const {
     match T::LAYOUT.rule(L::RULE) {
-      Some(Rule::Aim(aim)) => (aim.shared || C::SHARED, matches!(aim.extent, Extent::Rest)),
-      _ => (C::SHARED, false),
+      Some(Rule::Aim(aim)) => aim.shared || C::SHARED,
+      _ => C::SHARED,
     }
   };
   if before > 0 {
@@ -1009,22 +1008,6 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   if shared {
     // SAFETY: As below.
     return unsafe { check_value::<Shared, L::Pointee, false, true>(addr, (len, size), input) };
-  }
-  // A pointee that ends where the tail of the struct ends is within the struct, claimed with it,
-  // as a pointee at the cursor is, and is checked in place: no pointee waits without a claim. It
-  // takes its size from the budget where the struct holds another eager aim, whose pointee may
-  // share its bytes, so that checks of the same bytes do not multiply at each level of nesting.
-  // The only one of its struct is checked once for each check of the struct, as a pointee at the
-  // cursor is, as deep as the parts allow.
-  if within {
-    // SAFETY: As below.
-    return unsafe {
-      if const { T::LAYOUT.most_eager_aims() > 1 } {
-        check_value::<C, L::Pointee, false, true>(addr, (len, size), input)
-      } else {
-        check_value::<C, L::Pointee, false, false>(addr, (len, size), input)
-      }
-    };
   }
   if !input.claim(to - before, to + size, const { C::LOOP.some() }) {
     return base;
@@ -1112,12 +1095,11 @@ const unsafe fn check_placed<C: Checks, P: ?Sized + Pointee>(
 /// A pointee is checked in place, nested in the check of the value that holds its aim: it takes
 /// its parts from the budget of [`AIM_PARTS`] while it runs ([`Input::nest`]), and, if other aims
 /// may reach its bytes (`SPENDS`), its size from the budget of bytes ([`Input::spends`]): one of a
-/// shared aim, or one that ends with the tail of a struct that holds another eager aim. A pointee
-/// that is claimed (`WAITS`), or at the cursor of its struct, takes 1 if it has no byte and holds
-/// an eager aim. A link of a chain ([`links`]) whose type has an identity is checked with
-/// [`InPlace`], so that a link of its type within it is known to be nested in it. A pointee of a
-/// type that holds an eager aim and has an identity waits for a loop of its type instead
-/// ([`waits`]), so that the frames stop growing with the data:
+/// shared aim. A pointee that is claimed (`WAITS`), or at the cursor of its struct, takes 1 if it
+/// has no byte and holds an eager aim. A link of a chain ([`links`]) whose type has an identity is
+/// checked with [`InPlace`], so that a link of its type within it is known to be nested in it. A
+/// pointee of a type that holds an eager aim and has an identity waits for a loop of its type
+/// instead ([`waits`]), so that the frames stop growing with the data:
 ///
 /// - in a value of a loop ([`Looped`]), always;
 /// - where its parts are not left, where a check without loops stops ([`Error::Limit`]);
@@ -2402,10 +2384,8 @@ pub const fn sized_as<P: ?Sized + Pun>(size: usize) -> Option<usize> {
 /// `base` is, in bytes from the start of `input`, and how large the aim says it is: at the address
 /// of the struct plus the value of the expression of the aim, an `i128` in two's complement, plus
 /// what is before the value where the aim points (`Pointee::VALUE_AT`). The value must be within
-/// the bytes of `input`, after what is stored before it (`Pointee::Prefix`). A pointee that takes
-/// the rest of the tail of the struct is within the struct, which is why it is not claimed
-/// ([`check_stored`]): it starts, with what it stores before its value, at or after the start of
-/// the struct, and its value at or before the end of that tail.
+/// the bytes of `input`, after what is stored before it (`Pointee::Prefix`). It is as large as
+/// what it stores or as the length that the aim gives says ([`Aim::new`]).
 ///
 /// # Safety
 ///
@@ -2422,7 +2402,7 @@ const unsafe fn stored_at<T: ?Sized + Pun, L: Rules>(
     let (before, at) = (size_of::<<L::Pointee as Pointee>::Prefix>(), L::Pointee::VALUE_AT);
     match T::LAYOUT.rule(L::RULE) {
       Some(Rule::Aim(Aim { start: Start::Stored(_), extent, .. })) => (extent, before, at),
-      _ => (Extent::Rest, before, at),
+      _ => (Extent::Pointee, before, at),
     }
   };
   // SAFETY: `base` is within the bytes of `input`, at or after their start, in one allocation, by
@@ -2435,36 +2415,14 @@ const unsafe fn stored_at<T: ?Sized + Pun, L: Rules>(
   }
   let wanted = match extent {
     Extent::Pointee => Size::Pointee,
-    // SAFETY: `InRule<T, L, 1>` is the length or the size of the pointee, the second expression,
-    // and the requirements of `eval` are those of this call, as above.
+    // SAFETY: `InRule<T, L, 1>` is the length of the pointee, the second expression, and the
+    // requirements of `eval` are those of this call, as above.
     Extent::Length(_) => match unsafe { eval::<InRule<T, L, 1>, L::Extent>(base, size) } {
       Some(n) => Size::Length(n),
       None => return None,
     },
-    // SAFETY: As above.
-    Extent::Bytes(_) => match unsafe { eval::<InRule<T, L, 1>, L::Extent>(base, size) } {
-      Some(n) => Size::Bytes(n),
-      None => return None,
-    },
-    // To the end of the tail of the struct, which is within its `size` bytes.
-    Extent::Rest => {
-      // An unsized struct ends with its tail, and the tail of a sized one is its last field.
-      let end = from
-        + if const { T::LAYOUT.is_unsized() } {
-          size
-        } else {
-          const {
-            let tail = T::LAYOUT.tail_shape();
-            tail.start + tail.bytes
-          }
-        };
-      // `before <= to`, checked above. A pointee that starts before its struct is not within it:
-      // other aims may reach its bytes, which nothing claims.
-      if to - before < from || to > end {
-        return None;
-      }
-      Size::Bytes((end - to) as u128)
-    }
+    // `Aim::new` makes no such aim at a stored place.
+    Extent::Bytes(_) | Extent::Rest => return None,
   };
   Some((to, wanted))
 }
@@ -2563,14 +2521,12 @@ const RESERVED: usize = CALLER + 8;
 /// that is claimed ([`Input::claim`]) shares no byte with another, so the claims of a check add up
 /// to at most the bytes, and its time grows with them. A pointee at the cursor of its struct is
 /// within it and shares no byte with the other pointees at that cursor, so it is checked once for
-/// each check of its struct, as deep as the parts allow, and so is one that ends with the tail of a
-/// struct that holds no other eager aim. A pointee that is not claimed may be reached again: that
-/// of a shared aim, and one that ends with the tail of a struct that holds another eager aim, whose
-/// pointee may share its bytes. Each of these takes its size from a budget of twice the
-/// length of the bytes, plus [`AIM_PARTS`] ([`Input::spends`]), so that a check of a cycle through
-/// them ends. So does each pointee of no byte that holds an eager aim, wherever it is, whose claim
-/// moves nothing: it takes 1, so that pointees of no byte that each nest several others end, and a
-/// chain of them as deep as the parts allow fits.
+/// each check of its struct, as deep as the parts allow. The pointee of a shared aim may be reached
+/// again, so it takes its size from a budget of twice the length of the bytes, plus
+/// [`AIM_PARTS`] ([`Input::spends`]), so that a check of a cycle through shared aims ends. So does
+/// each pointee of no byte that holds an eager aim, wherever it is, whose claim moves nothing: it
+/// takes 1, so that pointees of no byte that each nest several others end, and a chain of them as
+/// deep as the parts allow fits.
 ///
 /// It is `repr(C)`, so that `budget` and `parts` are not next to each other: a check writes them
 /// apart, and a load of both at once, which the compiler makes of two fields next to each other,

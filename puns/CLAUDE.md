@@ -104,9 +104,9 @@ modules, but the module `view` is `#[doc(hidden)]`, so read its documentation in
   [`tests/support/aims.rs`](tests/support/aims.rs)) derives `Pun` with an eager aim, as another
   crate would declare it.
 - An aim (`layout::Aim`) is where its pointee is (`Start`: stored, or the cursor of the tail),
-  how large it is (`Extent`: what the pointee stores, a length, a size in bytes, or the rest of the
-  tail of the struct), and, at the cursor, when it is checked (`Check`, in `Start::Next`): a
-  pointee at a stored place is checked with the struct. Every combination is checked and read.
+  how large it is (`Extent`: what the pointee stores, a length, and, at the cursor only, a size in
+  bytes or the rest of the tail of the struct), and, at the cursor, when it is checked (`Check`, in
+  `Start::Next`): a pointee at a stored place is checked with the struct.
   The size of a pointee is the size of its value with its metadata, as `size_of_val` gives. An
   eager aim is checked with the struct that holds it, its pointee within the bytes that the check
   reads (`validate::Input`), and code reads the pointee without a check, through a safe method.
@@ -179,15 +179,12 @@ modules, but the module `view` is `#[doc(hidden)]`, so read its documentation in
   with the `full` feature: the two defects that these tests found took 3 and 5 values of types that
   point at each other. A claimed pointee takes nothing from the budget of bytes (`Input::spends`),
   nor does one at the cursor, which is within its struct and shares no byte with the other pointees
-  at that cursor, nor one that ends with the tail of a struct that holds no other eager aim
-  (`Layout::most_eager_aims`), whose nesting is a path: the budget bounds what other aims may
-  reach, shared pointees and those that end with the tail of a struct that holds another eager
-  aim, whose checks of the same bytes would multiply at each level, and pointees of no byte that
-  hold an eager aim, 1 each, which may nest each other at any width. A pointee at the cursor, or
-  one that ends with the tail of its struct (`Extent::Rest`), is within the struct and claims
-  nothing, and its pointee is never handed to a loop, so that no pointee waits without a claim.
-  One that takes the rest of the tail starts in its struct too (`stored_at`), or other aims could
-  reach bytes that nothing claims. In a struct, the fields are checked before the rules, so the
+  at that cursor: the budget bounds shared pointees, which other aims may reach, and pointees of no
+  byte that hold an eager aim, 1 each, which may nest each other at any width. A pointee at the
+  cursor is within the struct and claims nothing, and its pointee is never handed to a loop, so
+  that no pointee waits without a claim. A pointee at a stored place has the extent of a Rust
+  pointer, what it stores or a length (`Aim::new`): a size in bytes, and the rest of the tail, cut
+  the tail into regions. In a struct, the fields are checked before the rules, so the
   pointees of the aims that its fields hold are claimed before those of its own aims; and what a
   pointee stores before its value is checked before the pointee is claimed. The read of a lazy
   region is a check of its own, whose claims start at the end of the region (`region_as`): it does
