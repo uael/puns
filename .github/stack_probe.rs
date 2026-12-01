@@ -85,7 +85,7 @@ fn stack_probe() {
 #[derive(Pun)]
 #[pun(bound(T: Pun))]
 #[repr(transparent)]
-struct Lends<T: ?Sized> {
+struct Shares<T: ?Sized> {
   #[pun(pointer(shared lent: Thin<T, i32>))]
   off: InPlace<core::num::NonZero<i32>>,
   _t: core::marker::PhantomData<T>,
@@ -96,21 +96,21 @@ struct Lends<T: ?Sized> {
 #[derive(Pun)]
 #[repr(C)]
 struct Sa {
-  lend: Option<Lends<Sa>>,
+  lend: Option<Shares<Sa>>,
   next: Option<Near<Sb>>,
 }
 
 #[derive(Pun)]
 #[repr(C)]
 struct Sb {
-  lend: Option<Lends<Sa>>,
+  lend: Option<Shares<Sa>>,
   next: Option<Near<Sc>>,
 }
 
 #[derive(Pun)]
 #[repr(C)]
 struct Sc {
-  lend: Option<Lends<Sa>>,
+  lend: Option<Shares<Sa>>,
   next: Option<Near<Sa>>,
 }
 
