@@ -68,7 +68,7 @@ next. So aim at 45 seconds, and read the times of the jobs after a change of the
 first run after a change of a cache key has nothing cached. Split a job again rather than let it
 pass 45 seconds.
 
-So `cargo test --all` is twenty jobs there: the tests of `puns` in eight, five without the
+So `cargo test --all` is twenty-one jobs there: the tests of `puns` in nine, six without the
 `unstable` feature and three with it (the cases of `compile-fail` in two halves each way), and the
 sample of the model check in twelve, six each way (the native samples of pairs and of parts are in
 two files each, `sample_by_size_*` and `parts_by_size_*`).

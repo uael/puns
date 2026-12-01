@@ -40,15 +40,19 @@ jobs:
           - name: compile-fail, 2 of 2
             id: compile-fail-2
             run: cargo test -p puns --test compile_fail -- --exact the_others
-          # The other test files, every other one each. Each example is run through its test
+          # The other test files, every third one each. Each example is run through its test
           # (`tests/ethernet.rs`...), which asserts its results.
-          - name: integration, 1 of 2
+          - name: integration, 1 of 3
             id: integration-1
             part: 1
             run: cargo test -p puns $TESTS
-          - name: integration, 2 of 2
+          - name: integration, 2 of 3
             id: integration-2
             part: 2
+            run: cargo test -p puns $TESTS
+          - name: integration, 3 of 3
+            id: integration-3
+            part: 3
             run: cargo test -p puns $TESTS
           # With the feature: the targets that require it, the tests under it, the cases of
           # `compile-fail-unstable`. `codegen` has no test, and is built.
@@ -82,7 +86,7 @@ jobs:
             unstable) tests=$(sh .github/tests.sh unstable) ;;
             *)
               tests=$(sh .github/tests.sh default)
-              tests=$(echo "$tests" | awk -v part="${{ matrix.part }}" 'NR % 2 == part % 2')
+              tests=$(echo "$tests" | awk -v part="${{ matrix.part }}" 'NR % 3 == part % 3')
               ;;
           esac
           echo "TESTS=$(echo $tests)" >> "$GITHUB_ENV"
