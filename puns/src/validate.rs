@@ -1400,7 +1400,7 @@ const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
     Some(Rule::Size(_) | Rule::Len(_) | Rule::Assert(_)) => (0, at + evaluated::<L::Expr>()),
     Some(Rule::Aim(aim)) => {
       let pointee = if matches!(aim.check(), Check::Eager) && holds_aims::<L::Pointee>() {
-        at + shared(&aim) + if matches!(aim.start, Start::Next(_)) { 3 } else { 2 }
+        at + shared_frames(&aim) + if matches!(aim.start, Start::Next(_)) { 3 } else { 2 }
       } else {
         0
       };
@@ -1432,7 +1432,7 @@ const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   match aim.start {
     Start::Stored(_) => {
       let found = most(4 + evaluated::<L::Expr>(), 2 + extent);
-      1 + shared(aim) + most(found, most(measured, most(prefix, checked)))
+      1 + shared_frames(aim) + most(found, most(measured, most(prefix, checked)))
     }
     Start::Next(Check::Eager) => 1 + most(1 + most(extent, measured), 1 + most(prefix, checked)),
     Start::Next(Check::Lazy) => 2 + most(extent, measured),
@@ -1490,7 +1490,7 @@ const fn pointee_deepest<P: ?Sized + Pointee>() -> usize {
 }
 
 /// Returns the frames of [`check_shared`] and of [`check_stored`] again, for a shared `aim`.
-const fn shared(aim: &Aim) -> usize {
+const fn shared_frames(aim: &Aim) -> usize {
   if aim.shared { 2 } else { 0 }
 }
 
