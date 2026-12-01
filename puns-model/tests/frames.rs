@@ -9,7 +9,7 @@
 //! This file is not built under Miri: it runs `cargo`.
 #![cfg(not(miri))]
 
-use std::{collections::BTreeMap, path::PathBuf, process::Command};
+use std::{collections::BTreeMap, fmt::Write as _, path::PathBuf, process::Command};
 
 use frames::{Array, Chain, Fields, Nest, Prefixed, Region, Ruled, Variants, Worst};
 use puns::{Thin, hook::Frames};
@@ -97,9 +97,30 @@ fn model(shape: &str) -> Frames {
 #[test]
 fn the_frames_of_a_check_are_those_that_the_validation_counts() {
   let cases = cases();
-  // The most pads that do not fail, between `low` and `high`, by bisection.
-  let at_zero = failing(&cases, &vec![0; cases.len()]);
-  let (mut low, mut high) = (vec![0; cases.len()], vec![LIMIT - OWN; cases.len()]);
+  // Below the value at the top, each value in place takes `level` frames more than the one that
+  // points at it, the value of the loop `looped`, and those after it none, since the loop checks
+  // them one after another.
+  let start = |frames: &Frames, depth: usize| match depth {
+    _ if depth <= frames.nested => depth * frames.level,
+    _ => frames.nested * frames.level + frames.looped,
+  };
+  // The frames that the validation counts of each check, from `from_head`, with the deepest calls
+  // of the last value. It leaves out at most `RESERVED` less the frames of the caller.
+  let counted = cases.iter().map(|case| {
+    let frames = model(&case.shape);
+    start(&frames, case.depth) + frames.deepest
+  });
+  let Frames { reserved, caller, .. } = model("nest");
+  let extra = reserved - caller;
+  // The most pads that do not fail, by bisection, from one below those of `extra` frames more
+  // than counted, to one above those of none: either end is a check that takes other frames.
+  let (mut low, mut high): (Vec<_>, Vec<_>) = counted
+    .map(|counted| {
+      let most = (LIMIT - OWN).checked_sub(counted + extra + 1).expect("the counts leave room");
+      (most, most + extra + 2)
+    })
+    .unzip();
+  let ends = low.iter().copied().zip(high.clone()).collect::<Vec<_>>();
   while low.iter().zip(&high).any(|(low, high)| low < high) {
     let pads =
       low.iter().zip(&high).map(|(low, high)| (low + high).div_ceil(2)).collect::<Vec<_>>();
@@ -109,49 +130,36 @@ fn the_frames_of_a_check_are_those_that_the_validation_counts() {
       }
     }
   }
-  // The frames that each check takes, from `from_head`, by shape and depth.
+  // The frames that each check takes, by shape and depth.
   let mut taken = BTreeMap::<&str, BTreeMap<usize, usize>>::new();
   let (mut table, mut wrong, mut most) = (String::new(), vec![], 0);
   for (i, case) in cases.iter().enumerate() {
     let frames = LIMIT - OWN - low[i];
-    let shown = if at_zero[i] { "fails".into() } else { frames.to_string() };
-    table += &format!("{} {shown}\n", case.name);
-    if at_zero[i] {
-      wrong.push(format!("{} passes the frames of a `const`", case.name));
+    writeln!(table, "{} {frames}", case.name).unwrap();
+    if low[i] == ends[i].0 || low[i] == ends[i].1 {
+      wrong.push(format!("{}: not within the frames counted and {extra} more", case.name));
     }
     taken.entry(&case.shape).or_default().insert(case.depth, frames);
   }
   for (shape, taken) in &taken {
-    let Frames { level, looped, deepest, nested, reserved, caller, .. } = model(shape);
-    table += &format!("{shape}: {:?}\n", model(shape));
-    // Below the value at the top, each value in place takes `level` frames more than the one that
-    // points at it, the value of the loop `looped`, and those after it none, since the loop checks
-    // them one after another.
-    let start = |depth: usize| match depth {
-      _ if depth <= nested => depth * level,
-      _ => nested * level + looped,
-    };
+    let counts = model(shape);
+    writeln!(table, "{shape}: {counts:?}").unwrap();
     for (&depth, &frames) in taken.range(2..) {
-      let expected = taken[&1] + start(depth) - start(1);
+      let expected = taken[&1] + start(&counts, depth) - start(&counts, 1);
       if frames != expected {
         wrong.push(format!("{shape} at {depth}: {frames} frames, {expected} counted"));
       }
     }
-    // What the check takes past what `in_place` counts at most, within `RESERVED` with the frames
-    // of its caller, at the deepest depth, where the loop checks the values.
+    // What the check takes past what it counts, at the deepest depth, where the loop checks the
+    // values.
     let (&depth, &frames) = taken.last_key_value().expect("a depth");
-    if depth <= nested {
-      wrong.push(format!("{shape}: no depth past the {nested} values in place"));
+    if depth <= counts.nested {
+      wrong.push(format!("{shape}: no depth past the {} values in place", counts.nested));
     }
-    let past = frames.saturating_sub(nested * level + looped + deepest);
-    if past + caller > reserved {
-      wrong.push(format!("{shape}: {past} frames past those counted, {reserved} reserved"));
-    }
-    most = most.max(past);
+    most = most.max(frames.saturating_sub(start(&counts, depth) + counts.deepest));
   }
-  let reserved = model("nest").reserved - model("nest").caller;
-  if most != reserved {
-    wrong.push(format!("at most {most} frames past those counted, {reserved} reserved"));
+  if most != extra {
+    wrong.push(format!("at most {most} frames past those counted, {extra} reserved"));
   }
   assert!(wrong.is_empty(), "{}\n{table}", wrong.join("\n"));
 }
