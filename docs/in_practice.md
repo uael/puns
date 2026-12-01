@@ -251,22 +251,22 @@ assert!(puns::from_bytes::<Record>(puns::as_bytes(&*record)).is_err());
 
 Check bytes again when they come from code that may have written them.
 
-[`as_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.as_bytes.html
-[`from_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html
-[`from_head`]: https://docs.rs/puns/0.2.4/puns/fn.from_head.html
-[`num`]: https://docs.rs/puns/0.2.4/puns/num/index.html
-[`Tag`]: https://docs.rs/puns/0.2.4/puns/trait.Tag.html
+[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.as_bytes.html
+[`from_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_bytes.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.1/puns/num/index.html
+[`Tag`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Tag.html
 [how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [crate#reading-a-packet]: ../README.md#reading-a-packet
-[macro@Pun]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html
-[macro@Pun#assert]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#assert
-[macro@Pun#get]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#get
-[macro@Pun#what-the-view-functions-check]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#what-the-view-functions-check
-[macro@Pun#len]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#len
-[macro@Pun#regions]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#regions
-[macro@Pun#size]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#size
-[macro@Pun#tag]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#tag
-[macro@Pun#valid]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#valid
-[macro@Pun#views]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#views
+[macro@Pun]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html
+[macro@Pun#assert]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#assert
+[macro@Pun#get]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#get
+[macro@Pun#what-the-view-functions-check]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#what-the-view-functions-check
+[macro@Pun#len]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#len
+[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions
+[macro@Pun#size]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#size
+[macro@Pun#tag]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#tag
+[macro@Pun#valid]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#valid
+[macro@Pun#views]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#views
 [rules]: rules.md

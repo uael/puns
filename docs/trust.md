@@ -192,26 +192,26 @@ What such an attribute can still change without failing the build:
   this compilation, and are taken to hold in every compilation, which Rust does not promise.
 
 [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
-[enums]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#enums-with-fields
-[sample]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#enums-with-fields
-[struct-aim]: https://docs.rs/puns/0.2.4/puns/layout/struct.Aim.html
-[`AimOf`]: https://docs.rs/puns/0.2.4/puns/struct.AimOf.html
-[`aim_mut`]: https://docs.rs/puns/0.2.4/puns/fn.aim_mut.html
-[`Check`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Check.html
-[`Checksum`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Checksum.html
-[`Crc`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Crc.html
-[`Enum`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Enum.html
-[`Extent`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Extent.html
-[`Field`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Field.html
-[`InPlace`]: https://docs.rs/puns/0.2.4/puns/struct.InPlace.html
-[`Layout`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Layout.html
-[`Op`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Op.html
-[`Pun`]: https://docs.rs/puns/0.2.4/puns/trait.Pun.html
-[`Rule`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Rule.html
-[`Spec`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Spec.html
-[`Start`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Start.html
-[`Varint`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Varint.html
-[`Variant`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Variant.html
+[enums]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#enums-with-fields
+[sample]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#enums-with-fields
+[struct-aim]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Aim.html
+[`AimOf`]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.AimOf.html
+[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.aim_mut.html
+[`Check`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Check.html
+[`Checksum`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Checksum.html
+[`Crc`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Crc.html
+[`Enum`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Enum.html
+[`Extent`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Extent.html
+[`Field`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Field.html
+[`InPlace`]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.InPlace.html
+[`Layout`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Layout.html
+[`Op`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Op.html
+[`Pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pun.html
+[`Rule`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Rule.html
+[`Spec`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Spec.html
+[`Start`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Start.html
+[`Varint`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Varint.html
+[`Variant`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Variant.html
 [independence]: layouts.md#layout-independence
 [what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation]: what_puns_relies_on.md#the-tag-of-an-enum-of-the-rust-representation
 [what_puns_relies_on#the-variant-read-from-the-tag]: what_puns_relies_on.md#the-variant-read-from-the-tag

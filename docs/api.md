@@ -308,25 +308,25 @@ why.
 If `D` holds an eager [aim][aims], every byte of every value of `S` is initialized, since the
 check looks for its pointee in the bytes of the source.
 
-[`as_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.as_bytes.html
-[`from_bytes_mut`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes_mut.html
-[`from_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html
-[`from_head_mut`]: https://docs.rs/puns/0.2.4/puns/fn.from_head_mut.html
-[`from_head`]: https://docs.rs/puns/0.2.4/puns/fn.from_head.html
-[`from_tail_mut`]: https://docs.rs/puns/0.2.4/puns/fn.from_tail_mut.html
-[`from_tail`]: https://docs.rs/puns/0.2.4/puns/fn.from_tail.html
-[`head_mut`]: https://docs.rs/puns/0.2.4/puns/fn.head_mut.html
-[`head_ref`]: https://docs.rs/puns/0.2.4/puns/fn.head_ref.html
-[`head`]: https://docs.rs/puns/0.2.4/puns/fn.head.html
-[`pun_mut`]: https://docs.rs/puns/0.2.4/puns/fn.pun_mut.html
-[`pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.pun_ref.html
-[`pun`]: https://docs.rs/puns/0.2.4/puns/fn.pun.html
-[`tail_mut`]: https://docs.rs/puns/0.2.4/puns/fn.tail_mut.html
-[`tail_ref`]: https://docs.rs/puns/0.2.4/puns/fn.tail_ref.html
-[`tail`]: https://docs.rs/puns/0.2.4/puns/fn.tail.html
-[`try_pun_mut`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_mut.html
-[`try_pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_ref.html
-[`try_pun`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun.html
+[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.as_bytes.html
+[`from_bytes_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_bytes_mut.html
+[`from_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_bytes.html
+[`from_head_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head_mut.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head.html
+[`from_tail_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_tail_mut.html
+[`from_tail`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_tail.html
+[`head_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head_mut.html
+[`head_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head_ref.html
+[`head`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head.html
+[`pun_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun_mut.html
+[`pun_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun_ref.html
+[`pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun.html
+[`tail_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.tail_mut.html
+[`tail_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.tail_ref.html
+[`tail`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.tail.html
+[`try_pun_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_mut.html
+[`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_ref.html
+[`try_pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun.html
 [aims]: aims.md
 [aims#checking-an-aim]: aims.md#checking-an-aim
 [how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules

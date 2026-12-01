@@ -1,8 +1,8 @@
 # puns
 
 [![CI](https://github.com/uael/puns/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/uael/puns/actions/workflows/ci.yml?query=branch%3Amain)
-[![docs.rs](https://img.shields.io/docsrs/puns/0.2.4)](https://docs.rs/puns/0.2.4)
-[![crates.io](https://img.shields.io/crates/v/puns)](https://crates.io/crates/puns/0.2.4)
+[![docs.rs](https://img.shields.io/docsrs/puns/0.3.0-beta.1)](https://docs.rs/puns/0.3.0-beta.1)
+[![crates.io](https://img.shields.io/crates/v/puns)](https://crates.io/crates/puns/0.3.0-beta.1)
 [![license](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
 
 > **Note:** `puns` is written using AI ([How `puns` is written](#how-puns-is-written)). Its first
@@ -320,7 +320,7 @@ The chart shows the time of each check by `puns` relative to the same check writ
 main cost is the time to build. [Performance][performance-time] has the numbers and how they were
 measured, and the chapter has the machine code and the build times.
 
-[![Time of each check by puns, relative to the same check written by hand](https://raw.githubusercontent.com/uael/puns/v0.2.4/docs/charts/checks.svg)][performance]
+[![Time of each check by puns, relative to the same check written by hand](https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.1/docs/charts/checks.svg)][performance]
 
 ### Safety and testing
 
@@ -380,68 +380,68 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 `puns` by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
 additional terms or conditions.
 
-[valid]: https://github.com/uael/puns/blob/v0.2.4/docs/how_puns_decides.md#what-is-a-valid-value
-[kinds]: https://github.com/uael/puns/blob/v0.2.4/docs/how_puns_decides.md#proven-checked-and-refused
-[pairs]: https://github.com/uael/puns/blob/v0.2.4/docs/how_puns_decides.md#why-the-pair-decides
-[requirements]: https://github.com/uael/puns/blob/v0.2.4/docs/how_puns_decides.md#requirements
-[layouts]: https://github.com/uael/puns/blob/v0.2.4/docs/how_puns_decides.md#layouts-and-rules
-[msrv]: https://github.com/uael/puns/blob/v0.2.4/docs/rust_version_and_targets.md#minimum-rust-version
-[rules]: https://github.com/uael/puns/blob/v0.2.4/docs/rules.md
-[aims]: https://github.com/uael/puns/blob/v0.2.4/docs/aims.md
-[performance]: https://github.com/uael/puns/blob/v0.2.4/docs/performance.md
-[performance-time]: https://github.com/uael/puns/blob/v0.2.4/docs/performance.md#time
-[comparison]: https://github.com/uael/puns/blob/v0.2.4/docs/performance.md#compared-with-zerocopy-and-bytemuck
-[rust]: https://github.com/uael/puns/blob/v0.2.4/docs/what_puns_relies_on.md
-[reference]: https://github.com/uael/puns/tree/v0.2.4/docs
-[concepts]: https://github.com/uael/puns/blob/v0.2.4/docs/how_puns_decides.md
-[functions]: https://github.com/uael/puns/blob/v0.2.4/docs/api.md
-[formats]: https://github.com/uael/puns/blob/v0.2.4/docs/in_practice.md
-[limits]: https://github.com/uael/puns/blob/v0.2.4/docs/limits.md
-[trust]: https://github.com/uael/puns/blob/v0.2.4/docs/trust.md
-[target]: https://github.com/uael/puns/blob/v0.2.4/docs/rust_version_and_targets.md
-[not-yet]: https://github.com/uael/puns/blob/v0.2.4/docs/limits.md#not-yet
-[Compile-time errors]: https://github.com/uael/puns/blob/v0.2.4/docs/errors.md
-[Soundness]: https://github.com/uael/puns/blob/v0.2.4/docs/soundness.md
-[testing]: https://github.com/uael/puns/blob/v0.2.4/docs/testing.md
-[deriving]: https://github.com/uael/puns/blob/v0.2.4/docs/soundness.md#what-deriving-pun-means
-[view]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#views
-[unstable]: https://github.com/uael/puns/blob/v0.2.4/docs/layouts.md
-[num]: https://docs.rs/puns/0.2.4/puns/num/index.html
-[layout]: https://docs.rs/puns/0.2.4/puns/layout/index.html
-[derive]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html
-[trait-pun]: https://docs.rs/puns/0.2.4/puns/trait.Pun.html
-[Scalar]: https://docs.rs/puns/0.2.4/puns/trait.Scalar.html
-[Tag]: https://docs.rs/puns/0.2.4/puns/trait.Tag.html
-[error-type]: https://docs.rs/puns/0.2.4/puns/enum.Error.html
-[pun]: https://docs.rs/puns/0.2.4/puns/fn.pun.html
-[pun_ref]: https://docs.rs/puns/0.2.4/puns/fn.pun_ref.html
-[pun_mut]: https://docs.rs/puns/0.2.4/puns/fn.pun_mut.html
-[as_bytes]: https://docs.rs/puns/0.2.4/puns/fn.as_bytes.html
-[try_pun]: https://docs.rs/puns/0.2.4/puns/fn.try_pun.html
-[try_pun_ref]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_ref.html
-[try_pun_mut]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_mut.html
-[head]: https://docs.rs/puns/0.2.4/puns/fn.head.html
-[head_ref]: https://docs.rs/puns/0.2.4/puns/fn.head_ref.html
-[head_mut]: https://docs.rs/puns/0.2.4/puns/fn.head_mut.html
-[tail]: https://docs.rs/puns/0.2.4/puns/fn.tail.html
-[tail_ref]: https://docs.rs/puns/0.2.4/puns/fn.tail_ref.html
-[tail_mut]: https://docs.rs/puns/0.2.4/puns/fn.tail_mut.html
-[from_bytes]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html
-[from_bytes_mut]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes_mut.html
-[from_head]: https://docs.rs/puns/0.2.4/puns/fn.from_head.html
-[from_head_mut]: https://docs.rs/puns/0.2.4/puns/fn.from_head_mut.html
-[from_tail]: https://docs.rs/puns/0.2.4/puns/fn.from_tail.html
-[from_tail_mut]: https://docs.rs/puns/0.2.4/puns/fn.from_tail_mut.html
-[zeroed]: https://docs.rs/puns/0.2.4/puns/fn.zeroed.html
-[aim_mut]: https://docs.rs/puns/0.2.4/puns/fn.aim_mut.html
-[changelog]: https://github.com/uael/puns/blob/v0.2.4/CHANGELOG.md
-[examples]: https://github.com/uael/puns/tree/v0.2.4/puns/examples
-[media]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/media.rs
-[link]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/link.rs
+[valid]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/how_puns_decides.md#what-is-a-valid-value
+[kinds]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/how_puns_decides.md#proven-checked-and-refused
+[pairs]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/how_puns_decides.md#why-the-pair-decides
+[requirements]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/how_puns_decides.md#requirements
+[layouts]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/how_puns_decides.md#layouts-and-rules
+[msrv]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/rust_version_and_targets.md#minimum-rust-version
+[rules]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/rules.md
+[aims]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/aims.md
+[performance]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md
+[performance-time]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md#time
+[comparison]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md#compared-with-zerocopy-and-bytemuck
+[rust]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/what_puns_relies_on.md
+[reference]: https://github.com/uael/puns/tree/v0.3.0-beta.1/docs
+[concepts]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/how_puns_decides.md
+[functions]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/api.md
+[formats]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/in_practice.md
+[limits]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/limits.md
+[trust]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/trust.md
+[target]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/rust_version_and_targets.md
+[not-yet]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/limits.md#not-yet
+[Compile-time errors]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/errors.md
+[Soundness]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/soundness.md
+[testing]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/testing.md
+[deriving]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/soundness.md#what-deriving-pun-means
+[view]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#views
+[unstable]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/layouts.md
+[num]: https://docs.rs/puns/0.3.0-beta.1/puns/num/index.html
+[layout]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/index.html
+[derive]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html
+[trait-pun]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pun.html
+[Scalar]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Scalar.html
+[Tag]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Tag.html
+[error-type]: https://docs.rs/puns/0.3.0-beta.1/puns/enum.Error.html
+[pun]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun.html
+[pun_ref]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun_ref.html
+[pun_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun_mut.html
+[as_bytes]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.as_bytes.html
+[try_pun]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun.html
+[try_pun_ref]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_ref.html
+[try_pun_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_mut.html
+[head]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head.html
+[head_ref]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head_ref.html
+[head_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head_mut.html
+[tail]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.tail.html
+[tail_ref]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.tail_ref.html
+[tail_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.tail_mut.html
+[from_bytes]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_bytes.html
+[from_bytes_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_bytes_mut.html
+[from_head]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head.html
+[from_head_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head_mut.html
+[from_tail]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_tail.html
+[from_tail_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_tail_mut.html
+[zeroed]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.zeroed.html
+[aim_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.aim_mut.html
+[changelog]: https://github.com/uael/puns/blob/v0.3.0-beta.1/CHANGELOG.md
+[examples]: https://github.com/uael/puns/tree/v0.3.0-beta.1/puns/examples
+[media]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/media.rs
+[link]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/link.rs
 [issues]: https://github.com/uael/puns/issues
 [wip]: https://github.com/uael/puns/tree/wip
-[apache]: https://github.com/uael/puns/blob/v0.2.4/LICENSE-APACHE
-[mit]: https://github.com/uael/puns/blob/v0.2.4/LICENSE-MIT
+[apache]: https://github.com/uael/puns/blob/v0.3.0-beta.1/LICENSE-APACHE
+[mit]: https://github.com/uael/puns/blob/v0.3.0-beta.1/LICENSE-MIT
 [zerocopy]: https://crates.io/crates/zerocopy
 [bytemuck]: https://crates.io/crates/bytemuck
 [binrw]: https://crates.io/crates/binrw

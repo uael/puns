@@ -345,28 +345,28 @@ which the last two limits keep few. An expression has:
 The derive reports an expression past one of these limits at the place of the fault, with the
 numbers. The steps of a walk are bounded too ([Walks](#walks)).
 
-[`codegen.rs`]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/codegen.rs
-[`ethernet.rs`]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/ethernet.rs
-[`images.rs`]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/images.rs
-[`transport.rs`]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/transport.rs
+[`codegen.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/codegen.rs
+[`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/ethernet.rs
+[`images.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/images.rs
+[`transport.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/transport.rs
 
-[`from_head`]: https://docs.rs/puns/0.2.4/puns/fn.from_head.html
-[`layout::Crc`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Crc.html
-[`layout::Dfa`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Dfa.html
-[`layout::Op`]: https://docs.rs/puns/0.2.4/puns/layout/enum.Op.html
-[`try_pun`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head.html
+[`layout::Crc`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Crc.html
+[`layout::Dfa`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Dfa.html
+[`layout::Op`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/enum.Op.html
+[`try_pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun.html
 [aims]: aims.md
 [how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [how_puns_decides#why-the-pair-decides]: how_puns_decides.md#why-the-pair-decides
-[fn@crc32]: https://docs.rs/puns/0.2.4/puns/layout/fn.crc32.html
-[fn@sum16]: https://docs.rs/puns/0.2.4/puns/layout/fn.sum16.html
+[fn@crc32]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/fn.crc32.html
+[fn@sum16]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/fn.sum16.html
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [in_practice]: in_practice.md
 [limits#not-yet]: limits.md#not-yet
 [limits#limits-of-rust]: limits.md#limits-of-rust
-[macro@Pun#assert]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#assert
-[macro@Pun#len]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#len
-[macro@Pun#pointer]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#pointer
-[macro@Pun#regions]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#regions
-[macro@Pun#size]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#size
+[macro@Pun#assert]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#assert
+[macro@Pun#len]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#len
+[macro@Pun#pointer]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#pointer
+[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions
+[macro@Pun#size]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#size

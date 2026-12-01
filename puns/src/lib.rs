@@ -195,7 +195,7 @@ pub use layout::{crc32, sum16};
 /// [Build time](crate::reference::performance#build-time) measures how the build time of a view
 /// grows with its number of variants.
 ///
-/// [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.2.4/puns/examples/ethernet.rs
+/// [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/ethernet.rs
 ///
 /// # Unions
 ///

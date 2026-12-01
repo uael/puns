@@ -280,12 +280,12 @@ there, so two types must never have one identity.
 [`transmute`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [offset_of layout]: https://doc.rust-lang.org/1.99.0/core/mem/macro.offset_of.html#layout-is-subject-to-change
 
-[`as_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.as_bytes.html
-[`layout::UNSTABLE`]: https://docs.rs/puns/0.2.4/puns/layout/constant.UNSTABLE.html
-[`num`]: https://docs.rs/puns/0.2.4/puns/num/index.html
-[`Scalar`]: https://docs.rs/puns/0.2.4/puns/trait.Scalar.html
-[`Spec::maybe_uninit`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Spec.html#method.maybe_uninit
-[`Spec::stored_as`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Spec.html#method.stored_as
+[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.as_bytes.html
+[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/constant.UNSTABLE.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.1/puns/num/index.html
+[`Scalar`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Scalar.html
+[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Spec.html#method.maybe_uninit
+[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Spec.html#method.stored_as
 [aims#checking-an-aim]: aims.md#checking-an-aim
 [errors#unspecified-layouts]: errors.md#unspecified-layouts
 [kinds]: how_puns_decides.md#proven-checked-and-refused

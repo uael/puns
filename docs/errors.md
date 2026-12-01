@@ -780,16 +780,16 @@ let level: &Level = puns::from_bytes(&[0xff]).unwrap();
 assert!(level.negative());
 ```
 
-[`aim_mut`]: https://docs.rs/puns/0.2.4/puns/fn.aim_mut.html
-[`from_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html
-[`from_head`]: https://docs.rs/puns/0.2.4/puns/fn.from_head.html
-[`from_tail`]: https://docs.rs/puns/0.2.4/puns/fn.from_tail.html
-[`head_mut`]: https://docs.rs/puns/0.2.4/puns/fn.head_mut.html
-[`head_ref`]: https://docs.rs/puns/0.2.4/puns/fn.head_ref.html
-[`num::u32le`]: https://docs.rs/puns/0.2.4/puns/num/struct.u32le.html
-[`pun`]: https://docs.rs/puns/0.2.4/puns/fn.pun.html
-[`try_pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_ref.html
-[`zeroed`]: https://docs.rs/puns/0.2.4/puns/fn.zeroed.html
+[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.aim_mut.html
+[`from_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_bytes.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_head.html
+[`from_tail`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_tail.html
+[`head_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head_mut.html
+[`head_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.head_ref.html
+[`num::u32le`]: https://docs.rs/puns/0.3.0-beta.1/puns/num/struct.u32le.html
+[`pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun.html
+[`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_ref.html
+[`zeroed`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.zeroed.html
 [aims]: aims.md
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
@@ -799,9 +799,9 @@ assert!(level.negative());
 [api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee
 [layouts#the-same-type]: layouts.md#the-same-type
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
-[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#compile-time-errors
-[macro@Pun#crate]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#crate
-[macro@Pun#enums-with-fields]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#enums-with-fields
+[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#compile-time-errors
+[macro@Pun#crate]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#crate
+[macro@Pun#enums-with-fields]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#enums-with-fields
 [rules]: rules.md
 [rules#fields-in-a-rule]: rules.md#fields-in-a-rule
 [what_puns_relies_on]: what_puns_relies_on.md
