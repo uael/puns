@@ -232,6 +232,28 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
+  |   let Some(Rule::Aim(aim)) = T::LAYOUT.rule(L::RULE) else { return };
+  |                              ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       let () = AimOf::<T, L>::CHECKED;
+  |                ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       let next = const {
+  |  ________________^
+  | |       let () = AimOf::<T, L>::CHECKED;
+  | |       matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
+  | |     };
+  | |_____^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
   |     match T::LAYOUT.rule(L::RULE) {
   |           ^^^^^^^^^
 
@@ -377,28 +399,6 @@ note: erroneous constant encountered
   |
   |   let fits = const { Planned::<X>::PLAN.how[W::AT].result };
   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |   let Some(Rule::Aim(aim)) = T::LAYOUT.rule(L::RULE) else { return };
-  |                              ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let () = AimOf::<T, L>::CHECKED;
-  |              ^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let next = const {
-  |  ______________^
-  | |     let () = AimOf::<T, L>::CHECKED;
-  | |     matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
-  | |   };
-  | |___^
 
 note: erroneous constant encountered
  --> src/validate.rs

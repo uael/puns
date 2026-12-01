@@ -23,21 +23,21 @@ note: inside `puns::validate::pointee_checked::<UnsizedRegionFirst, puns::RuleAt
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let () = AimOf::<T, L>::CHECKED;
-  |              ^^^^^^^^^^^^^^^^^^^^^^
+  |       let () = AimOf::<T, L>::CHECKED;
+  |                ^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let next = const {
-  |  ______________^
-  | |     let () = AimOf::<T, L>::CHECKED;
-  | |     matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
-  | |   };
-  | |___^
+  |       let next = const {
+  |  ________________^
+  | |       let () = AimOf::<T, L>::CHECKED;
+  | |       matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
+  | |     };
+  | |_____^
 
-note: the above error was encountered while instantiating `fn puns::validate::check_aim::<puns::Plan<[u8], UnsizedRegionFirst>, UnsizedRegionFirst, puns::RuleAt<0, (), puns::RuleAt<1, (), (), [u8], puns::steps::One<0>>, [u8]>>`
+note: the above error was encountered while instantiating `fn puns::validate::check_listed::<puns::Plan<[u8], UnsizedRegionFirst>, puns::Root, UnsizedRegionFirst, puns::RuleAt<0, (), puns::RuleAt<1, (), (), [u8], puns::steps::One<0>>, [u8]>>`
  --> src/validate.rs
   |
-  |     match unsafe { check_aim::<C, T, L>(base, size, (head, tail), cursor, input) } {
-  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   unsafe { check_listed::<C, P, T, T::Rules>(ptr.cast(), size, (head, tail), len, 0, input) }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

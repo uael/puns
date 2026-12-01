@@ -1137,6 +1137,20 @@
 //!   of shared aims, and those that end with the tail of a struct that holds another eager aim),
 //!   and where its loops cannot take the pointees that wait: a chain of a type without an identity,
 //!   or a chain each of whose values has several deep pointees of its type ([`AIM_PARTS`]).
+//! - In a `const`, a check nests values in place only while the 128 frames of evaluation that Rust
+//!   allows by default leave room for the loop of their type and for the deepest calls of the check
+//!   of one of its values, the evaluation of its rules included, which the check counts from the
+//!   types. Of the 128, it leaves 9 to the `const` and to the functions between it and the function
+//!   of this crate that it calls, and 8 to calls that it does not count. The `from_head` and
+//!   `from_bytes` that the derive writes for a view enum reach the check through 4 more calls, and
+//!   one more for each base of the variant, which take frames of the 9. So a check of data whose
+//!   pointees that hold eager aims are of one type stays within them whatever the depth of the
+//!   data, if two such values fit, and the value at the top is no deeper. What the loops do not
+//!   take nests in place, up to [`AIM_PARTS`] parts in place and again in each loop, at most 3
+//!   frames for each part: the pointees past the 64 entries of the loops, those of a type without
+//!   an identity, and those that never wait (at the cursor of their struct, ending with its tail,
+//!   or of a shared aim). Each loop of another type adds the frames of one of its values. Such a
+//!   check may need a higher `#![recursion_limit]`.
 //! - A union does not hold an eager aim.
 //! - The build time of a view enum whose variants overlap grows with the square of the number of
 //!   variants, or faster.
@@ -3656,26 +3670,13 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     ptr::from_raw_parts::<D>(source.cast::<u8>().wrapping_add(shift), 0)
   }
 
-  /// Pointer to the target at `source`, with every check that could not be made at compile
-  /// time (`TRY_REF`).
+  /// Pointer to the target at `source`, after the checks that `C` marks: with the plan itself,
+  /// every check that could not be made at compile time (`TRY_REF`). The pointees of eager aims
+  /// are looked for in the bytes of `input`, or, without it, in those of `source`, which the
+  /// target covers.
   ///
-  /// # Safety
-  ///
-  /// The caller must ensure that:
-  ///
-  /// - `source` points to a valid `S`, valid for reads.
-  /// - `Plan::<S, D>::TRY_REF` compiles.
-  #[inline(always)]
-  const unsafe fn try_cast(source: *const S) -> Result<*const D, Error> {
-    // SAFETY: `source` points to a valid `S`, valid for reads, by contract on the caller.
-    // `Plan::<S, D>::TRY_REF` compiles, so `check` found the analysis to meet a need that is
-    // fallible, and no check that it marks reads a byte that may be padding in `S`. So every byte
-    // that such a check reads is initialized. These are the requirements of `try_cast_by` with the
-    // marks of this pun, which are every part of `D` that a valid `S` may not be valid for.
-    unsafe { Self::try_cast_by::<Self>(source) }
-  }
-
-  /// [`Plan::try_cast`], checking what `C` marks rather than what the analysis of this pun does.
+  /// It is the one function between the public functions and [`validate`], so that a check in a
+  /// `const` takes no more frames before the value at the top than [`Plan::front`] does.
   ///
   /// # Safety
   ///
@@ -3683,44 +3684,33 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   ///
   /// - `source` points to an `S` that is valid for reads.
   /// - Every byte of that `S` that a check marked by `C` reads is initialized.
+  /// - The bytes of `input`, if any, are in one allocation, valid for reads and initialized, and
+  ///   hold those of `source`.
   ///
   /// The result is a valid `D` only if `C` marks every part of `D` that the bytes of `source` may
-  /// not be valid for. [`Plan`] itself is such a `C` if `source` is a valid `S`. Otherwise `C` is
-  /// the marks of a source type that the bytes are a valid value of, with the extent of `source`.
+  /// not be valid for. [`Plan`] itself is such a `C` if `source` is a valid `S`, since its marks
+  /// are every part of `D` that a valid `S` may not be valid for. Otherwise `C` is the marks of a
+  /// source type that the bytes are a valid value of, with the extent of `source`.
   #[inline(always)]
-  const unsafe fn try_cast_by<C: Checks>(source: *const S) -> Result<*const D, Error> {
-    let layout = const { S::LAYOUT };
-    // The size of a value that exists: no overflow.
-    let extent = layout.head() + ptr::metadata(source) * layout.stride();
-    // The pointees of eager aims are looked for in the bytes of the source, which the target
-    // covers.
-    let mut input = Input::new(source.cast::<u8>(), extent, extent);
-    // SAFETY: The requirements of `try_cast_in` are those of this call, and the bytes of `input`
-    // are those of `source`, which are valid for reads and initialized where a marked check reads
-    // them.
-    unsafe { Self::try_cast_in::<C>(source, &mut input) }
-  }
-
-  /// [`Plan::try_cast_by`], which looks for the pointees of eager aims in the bytes of `input`,
-  /// which hold the source.
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure the requirements of [`Plan::try_cast_by`], and that the bytes of
-  /// `input` are in one allocation, valid for reads and initialized, and hold those of `source`, or
-  /// are those of `source` and the bytes that a marked check reads in them are.
-  #[inline(always)]
-  const unsafe fn try_cast_in<C: Checks>(
+  const unsafe fn try_cast<C: Checks>(
     source: *const S,
-    input: &mut Input,
+    input: Option<&mut Input>,
   ) -> Result<*const D, Error> {
     let (layout, target) = const { (S::LAYOUT, D::LAYOUT) };
     let addr = source.cast::<u8>();
+    // The size of a value that exists: no overflow.
+    let extent = layout.head() + ptr::metadata(source) * layout.stride();
+    // Without bytes of input, those of `source`.
+    let mut own;
+    let input = if let Some(input) = input {
+      input
+    } else {
+      own = Input::new(addr, extent, extent);
+      &mut own
+    };
     if const { !Self::ANALYSIS.aligned } && !ptr::is_aligned(addr, target.align()) {
       return Err(Error::Alignment);
     }
-    // The size of a value that exists: no overflow.
-    let extent = layout.head() + ptr::metadata(source) * layout.stride();
     if extent < target.head() {
       return Err(Error::Size);
     }
@@ -3745,7 +3735,8 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     // `D` is unsized and more aligned than `S`. Otherwise `D` is sized, and its size is its extent,
     // or it is unsized and its extent is rounded up to an alignment that divides that of `S`. So
     // `target` is valid for reads of a `D`, by contract on the caller. Every byte that a marked
-    // check reads is initialized, by contract on the caller, and the bytes of `input` hold it.
+    // check reads is initialized, by contract on the caller, and the bytes of `input` hold it:
+    // those given, by contract on the caller, or else those of `source`.
     let fault = unsafe { validate::<C, Root, D>(target, input) };
     if !fault.is_null() {
       return Err(input.error(fault));
@@ -4476,16 +4467,19 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 pub const fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Result<&D, Error> {
   const { Plan::<S, D>::TRY_REF };
   // SAFETY: `value` is a reference, so it points to a valid `S`, valid for reads.
-  // `Plan::<S, D>::TRY_REF` compiled above. These are the requirements of `try_cast`.
-  match unsafe { Plan::<S, D>::try_cast(value) } {
+  // `Plan::<S, D>::TRY_REF` compiled above, so `check` found the analysis to meet a need that is
+  // fallible, and no check that it marks reads a byte that may be padding in `S`. So every byte
+  // that such a check reads is initialized. These are the requirements of `try_cast` with the marks
+  // of this pun, and without bytes of input, which are then those of `value`.
+  match unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(value, None) } {
     // SAFETY: `Plan::<S, D>::TRY_REF` compiled, so the analysis meets `Need::TRY_REF`, and
     // `Plan::try_cast` returned `Ok`. `target` is the address of `value`, with a tail length that
     // gives it the extent of `value`. The reference is valid, as in `pun_ref`:
     // - It is not null, because `value` is a reference at the same address.
     // - It is aligned. Either the analysis found `D` no more aligned than `S`, or
-    //   `Plan::try_cast_by` checked the address.
+    //   `Plan::try_cast` checked the address.
     // - It is not dangling. Its extent is that of `value`. If `D` is unsized and more aligned than
-    //   `S`, `Plan::try_cast_by` checked that its size is at most the size of `value`. Otherwise
+    //   `S`, `Plan::try_cast` checked that its size is at most the size of `value`. Otherwise
     //   either `D` is sized, and its size is its extent, or `D` is unsized and its extent is
     //   rounded up to an alignment that divides that of `S`. Either way its size is at most the
     //   size of `value`.
@@ -4562,9 +4556,9 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
   const { Plan::<S, D>::TRY_MUT };
   let source: *mut S = value;
   // SAFETY: `source` is made from a reference, so it points to a valid `S`, valid for reads.
-  // `Plan::<S, D>::TRY_MUT` compiled above, and it requires `Plan::<S, D>::TRY_REF`. These are the
-  // requirements of `try_cast`.
-  match unsafe { Plan::<S, D>::try_cast(source) } {
+  // `Plan::<S, D>::TRY_MUT` compiled above, and it requires `Plan::<S, D>::TRY_REF`. The
+  // requirements of `try_cast` hold as in `try_pun_ref`.
+  match unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(source, None) } {
     // SAFETY: `Plan::<S, D>::TRY_MUT` compiled, so `Plan::<S, D>::TRY_REF` did too, and
     // `Plan::MUTABLE` is `true`. As in `try_pun_ref`, `target` is aligned for `D`, is within
     // `value`, and points to a valid `D`. It is made from `source`, a pointer that may write. The
@@ -4758,7 +4752,7 @@ pub const fn from_bytes<D: ?Sized + Pun>(bytes: &[u8]) -> Result<&D, Error> {
   // The body of `try_pun_ref`, not a call to it, for the reason given in `as_bytes`.
   const { Plan::<[u8], D>::TRY_REF };
   // SAFETY: As in `try_pun_ref`, with `[u8]` for `S`.
-  match unsafe { Plan::<[u8], D>::try_cast(bytes) } {
+  match unsafe { Plan::<[u8], D>::try_cast::<Plan<[u8], D>>(bytes, None) } {
     // SAFETY: As in `try_pun_ref`, with `[u8]` for `S`.
     Ok(target) => Ok(unsafe { &*target }),
     Err(error) => Err(error),
@@ -4815,7 +4809,7 @@ pub const fn from_bytes_mut<D: ?Sized + Pun>(bytes: &mut [u8]) -> Result<&mut D,
   const { Plan::<[u8], D>::TRY_MUT };
   let source: *mut [u8] = bytes;
   // SAFETY: As in `try_pun_mut`, with `[u8]` for `S`.
-  match unsafe { Plan::<[u8], D>::try_cast(source) } {
+  match unsafe { Plan::<[u8], D>::try_cast::<Plan<[u8], D>>(source, None) } {
     // SAFETY: As in `try_pun_mut`, with `[u8]` for `S`.
     Ok(target) => Ok(unsafe { &mut *target.cast_mut() }),
     Err(error) => Err(error),
@@ -4837,33 +4831,20 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   const unsafe fn try_cast_whole(bytes: *const [u8], input: &mut Input) -> Result<*const D, Error> {
     // SAFETY: The bytes are a valid `[u8]`, valid for reads and initialized, by contract on the
     // caller, and so are those of `input`, which hold them. These are the requirements of
-    // `try_cast_in`, with the marks of the analysis of bytes as a `D`: every part of `D` that some
+    // `try_cast`, with the marks of the analysis of bytes as a `D`: every part of `D` that some
     // bytes are not valid for.
-    unsafe { Self::try_cast_in::<Self>(bytes, input) }
+    unsafe { Self::try_cast::<Self>(bytes, Some(input)) }
   }
 
-  /// Returns the `D` at the start of the `n` bytes at `addr`, and its size, after every check
-  /// that could not be made at compile time (`from_head`, `from_head_mut`).
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure that:
-  ///
-  /// - `addr` is valid for reads of `n` initialized bytes.
-  #[inline(always)]
-  const unsafe fn front(addr: *const u8, n: usize) -> Result<(*const D, usize), Error> {
-    // SAFETY: `addr` is valid for reads of `n` initialized bytes, by contract on the caller, as
-    // `front_by` requires. `C` is `Self`, whose marks are those of the analysis of bytes as a `D`:
-    // every part of `D` that some bytes are not valid for. So a pointer that it returns is a
-    // valid `D`.
-    unsafe { Self::front_by::<Self>(addr, n, usize::MAX) }
-  }
-
-  /// Returns the `D` at the start of the `n` bytes at `addr`, and its size, as [`Plan::front`]
-  /// does, but checks what `C` marks rather than everything that bytes do not prove.
+  /// Returns the `D` at the start of the `n` bytes at `addr`, and its size, after the checks that
+  /// `C` marks: with the plan itself, every check that could not be made at compile time
+  /// (`from_head`, `from_head_mut`).
   ///
   /// A `D` whose extent (its size without the trailing padding of a slice) is not `extent` is not
   /// valid, unless `extent` is `usize::MAX`, which allows any extent.
+  ///
+  /// It is the one function between the public functions and [`validate`], so that a check in a
+  /// `const` takes few frames before the value at the top.
   ///
   /// # Safety
   ///
@@ -4876,7 +4857,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   /// `D`. It also does if `C` holds the marks of the analysis of a source `S` as a `D`, and the
   /// first `extent` bytes at `addr` are a valid `S`.
   #[inline(always)]
-  const unsafe fn front_by<C: Checks>(
+  const unsafe fn front<C: Checks>(
     addr: *const u8,
     n: usize,
     extent: usize,
@@ -5041,8 +5022,11 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
 pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&D, &[u8]), Error> {
   const { Plan::<[u8], D>::TRY_REF };
   // SAFETY: `bytes` is valid for reads of `bytes.len()` bytes, which are initialized, since a
-  // `u8` is. This is what `Plan::front` requires.
-  match unsafe { Plan::<[u8], D>::front(bytes.as_ptr(), bytes.len()) } {
+  // `u8` is. This is what `Plan::front` requires, which checks every part of `D` that bytes may
+  // not be valid for with the marks of this pun, and any extent.
+  let found =
+    unsafe { Plan::<[u8], D>::front::<Plan<[u8], D>>(bytes.as_ptr(), bytes.len(), usize::MAX) };
+  match found {
     // SAFETY: `Plan::front` returned `Ok`, so `target` is a `D` at the address of `bytes`, whose
     // size is `size`, at most `bytes.len()`. The reference is valid, as in `pun_ref`:
     // - It is not null, because `bytes` is a reference at the same address.
@@ -5206,9 +5190,10 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
   bytes: &mut [u8],
 ) -> Result<(&mut D, &mut [u8]), Error> {
   const { Plan::<[u8], D>::TRY_MUT };
-  // SAFETY: `bytes` is valid for reads of `bytes.len()` bytes, which are initialized, since a
-  // `u8` is. This is what `Plan::front` requires.
-  match unsafe { Plan::<[u8], D>::front(bytes.as_mut_ptr().cast_const(), bytes.len()) } {
+  let addr = bytes.as_mut_ptr().cast_const();
+  // SAFETY: As in `from_head`.
+  let found = unsafe { Plan::<[u8], D>::front::<Plan<[u8], D>>(addr, bytes.len(), usize::MAX) };
+  match found {
     Ok((target, size)) => {
       let len = ptr::metadata(target);
       let (front, rest) = bytes.split_at_mut(size);

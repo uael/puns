@@ -1,14 +1,16 @@
 //! The verdicts of the analysis, for the model check of `puns-model`.
 //!
 //! Each function of this module makes the same checks as the public function of the same name.
-//! Where the public function does not compile, this one returns `None` instead.
+//! Where the public function does not compile, this one returns `None` instead. [`frames`] gives
+//! what the validation counts of the frames of a check in a `const`, which `tests/frames.rs`
+//! compares with what `rustc` counts.
 //!
 //! This module is not part of the API. It is compiled only with the `verdict` feature, which only
 //! tests may enable, and which changes nothing else.
 
 use crate::{
-  Error, MESSAGE_LEN, Need, Plan, Pun, Root, pun_unchecked,
-  validate::{Input, validate},
+  Error, MESSAGE_LEN, Need, Plan, Pointee, Pun, Root, pun_unchecked,
+  validate::{self, Input, validate},
 };
 
 /// Whether each of these public functions compiles for a pun from `S` to `D`.
@@ -219,10 +221,10 @@ pub fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<Result
   // returns `Ok`, `target` is the address of `value`, with a tail length that gives it the extent
   // of `value`, and the reference made from it is valid:
   // - It is not null, because `value` is a reference at the same address.
-  // - It is aligned. Either the analysis found `D` no more aligned than `S`, or `Plan::try_cast_by`
+  // - It is aligned. Either the analysis found `D` no more aligned than `S`, or `Plan::try_cast`
   //   checked the address.
   // - It is not dangling. Its extent is that of `value`. If `D` is unsized and more aligned than
-  //   `S`, `Plan::try_cast_by` checked that its size is at most the size of `value`. Otherwise
+  //   `S`, `Plan::try_cast` checked that its size is at most the size of `value`. Otherwise
   //   either `D` is sized, and its size is its extent, or `D` is unsized and its extent is rounded
   //   up to an alignment that divides that of `S`. Either way its size is at most the size of
   //   `value`.
@@ -231,7 +233,9 @@ pub fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<Result
   //   padding, no disjoint part, and nothing that Rust leaves to the compiler.
   // The reference has the lifetime of the shared borrow `value`, and neither type holds an
   // `UnsafeCell` (`Pun`, section Safety).
-  Some(unsafe { Plan::<S, D>::try_cast(value) }.map(|target| unsafe { &*target }))
+  let target = unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(value, None) };
+  // SAFETY: As above, for the `target` that `try_cast` returned.
+  Some(target.map(|target| unsafe { &*target }))
 }
 
 /// Returns what [`try_pun_mut`](crate::try_pun_mut) returns, or `None` if it does not compile.
@@ -251,7 +255,9 @@ pub fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(
   // pointer that may write. The reference has the lifetime of the exclusive borrow `value`.
   // `Plan::MUTABLE` is `true`, so every value of `D`, padding included, is a valid `S`, and `value`
   // is a valid `S` when the borrow ends.
-  Some(unsafe { Plan::<S, D>::try_cast(source) }.map(|target| unsafe { &mut *target.cast_mut() }))
+  let target = unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(source, None) };
+  // SAFETY: As above, for the `target` that `try_cast` returned.
+  Some(target.map(|target| unsafe { &mut *target.cast_mut() }))
 }
 
 /// Returns what [`pun_ref`](crate::pun_ref) returns, or `None` if it does not compile.
@@ -342,7 +348,9 @@ pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&D, &[u8
   }
   // SAFETY: `bytes` is valid for reads of `bytes.len()` initialized bytes, which is what
   // `Plan::front` requires.
-  Some(match unsafe { Plan::<[u8], D>::front(bytes.as_ptr(), bytes.len()) } {
+  let found =
+    unsafe { Plan::<[u8], D>::front::<Plan<[u8], D>>(bytes.as_ptr(), bytes.len(), usize::MAX) };
+  Some(match found {
     // SAFETY: `verdict::<[u8], D>().try_pun_ref` is `true`, so the analysis of bytes as a `D` meets
     // `Need::TRY_REF`, as when `Plan::<[u8], D>::TRY_REF` compiles. `Plan::front` returned `Ok`, so
     // `target` is a `D` at the address of `bytes`, whose size is `size`, at most `bytes.len()`. The
@@ -377,4 +385,31 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&[u8], &
     Ok((start, target)) => Ok((bytes.split_at(start).0, unsafe { &*target })),
     Err(error) => Err(error),
   })
+}
+
+/// What the validation counts of the frames of evaluation of a check in a `const`, for a pointee
+/// that a loop can take ("The stack of a check" in the documentation of `validate`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frames {
+  /// The frames from the check of a value of the pointee to that of the next one, in place.
+  pub level: usize,
+  /// The same, where the loop of its type checks the next one.
+  pub looped: usize,
+  /// The frames of the deepest calls of the check of a value of the pointee, from its first.
+  pub deepest: usize,
+  /// The parts of the layouts of a value of the pointee.
+  pub parts: usize,
+  /// How many values of the pointee, one within another, a check nests in place below a value at
+  /// the top before the next one waits for the loop of its type.
+  pub nested: usize,
+  /// The frames that the validation leaves out of the 128 of a `const` when it nests values.
+  pub reserved: usize,
+  /// The frames that a check in a `const` leaves to its caller, of those.
+  pub caller: usize,
+}
+
+/// Returns what the validation counts of the frames of a check in a `const` for the pointee `P`.
+#[must_use]
+pub const fn frames<P: ?Sized + Pointee>() -> Frames {
+  validate::model::<P>()
 }

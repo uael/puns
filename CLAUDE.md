@@ -67,10 +67,12 @@ With the caches, a job takes 15 to 20 seconds before its work starts, so the wor
 20 seconds. Building a test file of the model of a hundred pairs, or the cases of `compile-fail`,
 already takes that long.
 
-This is why `cargo test --all` is twenty jobs there: the tests of `puns` in eight, five without the
-`unstable` feature and three with it (the cases of `compile-fail` in two halves each way), and the
-sample of the model check in twelve, six each way (the native samples of pairs and of parts are in
-two files each, `sample_by_size_*` and `parts_by_size_*`). It is also why each Miri run of the
+This is why `cargo test --all` is twenty-one jobs there: the tests of `puns` in eight, five without
+the `unstable` feature and three with it (the cases of `compile-fail` in two halves each way), and
+the sample of the model check in thirteen, seven without the feature and six with it (the native
+samples of pairs and of parts are in two files each, `sample_by_size_*` and `parts_by_size_*`, and
+the frames test, `tests/frames.rs`, which builds `puns-model/frames` itself, is a job without the
+feature only). It is also why each Miri run of the
 tests of `puns` is ten jobs. Without the feature, there are eight parts: seven name their files, of
 which `tests/aims.rs` is four, by the names of its tests, and the eighth takes all the remaining
 files. With the feature, the files that test it are split in two. Split a job again rather than let it pass
@@ -159,9 +161,10 @@ the crate docs and `README.md` consistent with the code.
 - **`puns-derive/`**: `#[derive(Pun)]`, re-exported as `puns::Pun`.
 - **`puns-model/`**: the model check of the analysis against oracles that do not use it (not
   published, and using the test-only `verdict` feature of `puns`), with `fakecore/`, a `core` whose
-  items give wrong answers, for what the derive must not trust, and `rewrite/`, an attribute that
+  items give wrong answers, for what the derive must not trust, `rewrite/`, an attribute that
   changes an item after the derive has read it, for a compile-fail case of `puns` (a
-  dev-dependency by path, which `cargo publish` leaves out).
+  dev-dependency by path, which `cargo publish` leaves out), and `frames/`, the checks in
+  constants whose frames of evaluation `tests/frames.rs` measures.
 - **`xtask/`**: dev automation (fmt, lint, build times, the chart of check times, the links of the
   README).
 
@@ -173,8 +176,8 @@ Merging that PR publishes to crates.io and creates a GitHub release with a `v<ve
 
 - Config: `release-plz.toml`
 - Workflow: `.github/workflows/release-plz.yml`
-- Only `puns` and `puns-derive` are published; `xtask`, `puns-model`, `fakecore` and `rewrite`
-  are excluded
+- Only `puns` and `puns-derive` are published; `xtask`, `puns-model`, `fakecore`, `rewrite` and
+  `frames` are excluded
 - `puns` owns the changelog and git tags (`v{{ version }}`); `puns-derive` has no changelog or tags
   of its own
 - Both crates are released under the same version (`version_group` in `release-plz.toml`): the
