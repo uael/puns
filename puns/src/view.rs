@@ -509,7 +509,7 @@ where
   // SAFETY: `find` returned `target`, a value of the type at `I` at the address of `known.bytes`,
   // of size at most their length. The reference is valid, as in `from_head` and `try_pun_ref`:
   // - It is not null, because `known.bytes` is a reference at the same address.
-  // - It is aligned, because `Plan::front_by` and `Plan::try_cast_by` checked the address.
+  // - It is aligned, because `Plan::front` and `Plan::try_cast` checked the address.
   // - It is not dangling, because it is within `known.bytes`.
   // - It points to a valid value of the type at `I`, as `find` returns. `validate` found every part
   //   that `Choice<V, I>` marks to be valid, and the base of `I`, or bytes, prove the others.
@@ -586,14 +586,14 @@ const fn take<D: ?Sized + Pun, C: Checks, const HEAD: bool>(
   bytes: &[u8],
   extent: usize,
 ) -> Option<(*const D, usize)> {
-  // SAFETY: `bytes` is valid for reads of `bytes.len()` initialized bytes, which `front_by`
-  // requires of `addr` and `n`, and which makes every byte that `try_cast_by` reads valid for
-  // reads and initialized.
+  // SAFETY: `bytes` is valid for reads of `bytes.len()` initialized bytes, which `front`
+  // requires of `addr` and `n`, and which makes every byte that `try_cast` reads valid for
+  // reads and initialized, with no bytes of input, which are then those of `bytes`.
   let found = unsafe {
     if HEAD {
-      Plan::<[u8], D>::front_by::<C>(bytes.as_ptr(), bytes.len(), extent)
+      Plan::<[u8], D>::front::<C>(bytes.as_ptr(), bytes.len(), extent)
     } else {
-      match Plan::<[u8], D>::try_cast_by::<C>(bytes) {
+      match Plan::<[u8], D>::try_cast::<C>(bytes, None) {
         Ok(target) => Ok((target, bytes.len())),
         Err(error) => Err(error),
       }

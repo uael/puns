@@ -93,7 +93,7 @@
 //! (`recursion_limit`), and a check takes only pointees of alignment 1, since it cannot read an
 //! address ([`aligned`]). The frames of the check of each value in place are a constant of its type
 //! ([`level`]), as are those of the loop that checks the next one ([`looped`]) and those of the
-//! deepest calls of the check of that one ([`deepest`]): the validation counts them from the lists
+//! deepest calls of the check of that one ([`frames`]): the validation counts them from the lists
 //! of its types, as it goes down them. A pointee of alignment 1 waits for the loop of its type
 //! where the next value in place would leave no room for these ([`in_place`]), so that a check of
 //! data whose pointees that hold eager aims are of one type stays within [`FRAMES`], less
@@ -1238,7 +1238,7 @@ const fn links<P: ?Sized + Pointee>() -> bool {
 /// of `P`, one within another, as a check in a `const` nests before the loop of their type within
 /// the frames of evaluation that Rust allows ([`FRAMES`]), less [`RESERVED`]: the frames of each
 /// value in place ([`level`]), those of the loop that checks the next one ([`looped`]), and those
-/// of the deepest calls of the check of that one ([`deepest`]).
+/// of the deepest calls of the check of that one ([`frames`]).
 ///
 /// A check in a `const` cannot read an address ([`aligned`]), so it never checks a pointee that
 /// must be aligned, whose frames take nothing from the parts in place.
@@ -1252,17 +1252,18 @@ const fn in_place<C: Checks, P: ?Sized + Pointee>() -> usize {
   if level == 0 {
     return kept;
   }
-  let room = (FRAMES - RESERVED).saturating_sub(looped::<P>() + deepest::<P::Value>());
+  let room = (FRAMES - RESERVED).saturating_sub(looped::<P>() + frames::<P::Value>().1);
   let fit = (room / level).saturating_mul(parts::<P>());
   if fit < kept { fit } else { kept }
 }
 
-/// Returns what the validation counts of the frames of a check in a `const` for the pointee `P`,
-/// for `puns::hook::frames`: [`level`], [`looped`], [`deepest`] of its value, [`parts`], how many
-/// values of `P`, one within another, a check nests in place below a value at the top, as
-/// [`check_value`] compares the parts with [`in_place`], and [`RESERVED`] and [`CALLER`].
+/// Returns what the validation counts of the frames of a check in a `const` for the pointee `P`
+/// ([`crate::hook::frames`]): [`level`], [`looped`], the deepest calls of its value ([`frames`]),
+/// [`parts`], how many values of `P`, one within another, a check nests in place below a value at
+/// the top, as [`check_value`] compares the parts with [`in_place`], and [`RESERVED`] and
+/// [`CALLER`].
 #[cfg(feature = "verdict")]
-pub const fn model<P: ?Sized + Pointee>() -> [usize; 7] {
+pub const fn model<P: ?Sized + Pointee>() -> crate::hook::Frames {
   let (parts, mut used, mut nested) = (parts::<P>(), 0, 0);
   loop {
     // The first one is found in the value at the top, and the others, if they are links of a
@@ -1274,7 +1275,15 @@ pub const fn model<P: ?Sized + Pointee>() -> [usize; 7] {
     }
     (used, nested) = (used + parts, nested + 1);
   }
-  [level::<P>(), looped::<P>(), deepest::<P::Value>(), parts, nested, RESERVED, CALLER]
+  crate::hook::Frames {
+    level: level::<P>(),
+    looped: looped::<P>(),
+    deepest: frames::<P::Value>().1,
+    parts,
+    nested,
+    reserved: RESERVED,
+    caller: CALLER,
+  }
 }
 
 /// Returns the frames of evaluation from the check of the pointee `P` in place ([`check_value`]) to
@@ -1282,7 +1291,7 @@ pub const fn model<P: ?Sized + Pointee>() -> [usize; 7] {
 /// ([`frames`]), which [`check_value`] calls, or, of what the next pointee stores before its value,
 /// which [`check_stored`] and [`check_placed`] check next to it, all but one.
 const fn level<P: ?Sized + Pointee>() -> usize {
-  frames::<P::Value>() + frames::<P::Prefix>().saturating_sub(1)
+  frames::<P::Value>().0 + frames::<P::Prefix>().0.saturating_sub(1)
 }
 
 /// Returns the frames of evaluation from the check of the pointee `P` to that of the deepest
@@ -1298,121 +1307,83 @@ const fn parts<P: ?Sized + Pointee>() -> usize {
   <P::Value as Pun>::LAYOUT.parts().saturating_add(<P::Prefix as Pun>::LAYOUT.parts())
 }
 
-/// Returns the frames of evaluation of the check of a value of `T`, from its [`validate`] to the
-/// [`check_value`] of its deepest pointee that holds an eager aim, both included, or 0 if it has
-/// none. In a `const`, each call is a frame. Each item of a list (a field of a struct or of a
-/// variant, a variant of an enum, a rule of a struct) is checked in a call nested in that of the
-/// item before it, and these functions go down the same lists as the validation.
-const fn frames<T: ?Sized + Pun>() -> usize {
+/// Returns the frames of evaluation of the check of a value of `T`, from its [`validate`],
+/// included: to the [`check_value`] of its deepest pointee that holds an eager aim, included, or 0
+/// if it has none, and to the deepest call that this counts. In a `const`, each call is a frame.
+/// Each item of a list (a field of a struct or of a variant, a variant of an enum, a rule of a
+/// struct) is checked in a call nested in that of the item before it, and these functions go down
+/// the same lists as the validation.
+///
+/// The calls counted are [`validate`] of each part, [`validate_elems`], [`validate_fields`],
+/// [`validate_enum`], [`validate_variants`], [`validate_union`], [`validate_variant`],
+/// [`check_rules`] and [`check_listed`] for each item of their lists, the evaluation of each
+/// expression down to the call of [`steps`] that applies an operation ([`steps_frames`]), what
+/// places, measures and checks the pointee of each aim, the check of the value of a pointee that
+/// holds no eager aim, and, for one that holds an eager aim, [`waits`], where it waits for the loop
+/// of its type in the value of that loop. What these calls call takes no more than [`RESERVED`]
+/// counts. The pointee of an aim that holds an eager aim but has no identity, or is shared, is
+/// checked in place, as deep as the parts allow, and only its [`check_value`] is counted.
+const fn frames<T: ?Sized + Pun>() -> (usize, usize) {
   match T::LAYOUT.shape() {
+    Shape::Scalar(_) | Shape::Pattern(_) => (0, 1),
     // `validate`, then `validate_elems`.
-    Shape::Array(_) | Shape::Slice => within(2, frames::<T::Elem>()),
+    Shape::Array(_) | Shape::Slice => below(2, frames::<T::Elem>()),
     // `validate`, then `validate_fields` for each field, and `check_rules` then `check_listed` for
     // each rule.
-    Shape::Struct => most(fields_frames::<T::Fields>(2), rules_frames::<T, T::Rules>(3)),
-    // `validate`, `validate_enum`, then `validate_variants` for each variant. A union holds no
-    // eager aim (`Layout::union`).
-    Shape::Enum(layout) if !layout.union => variants_frames::<T::Variants>(3),
-    _ => 0,
+    Shape::Struct => deeper(fields_frames::<T::Fields>(2), rules_frames::<T, T::Rules>(3)),
+    // `validate`, then `validate_union` for each field of a union, which holds no eager aim
+    // (`Layout::union`), or `validate_enum`, then `validate_variants` for each variant.
+    Shape::Enum(layout) => variants_frames::<T::Variants>(if layout.union { 2 } else { 3 }),
   }
 }
 
 /// Returns the frames of [`frames`] through the field `F` and those after it, where its
-/// [`validate_fields`] is `at` frames deep.
-const fn fields_frames<F: Fields>(at: usize) -> usize {
+/// [`validate_fields`] is `at` frames deep, the end of the list included.
+const fn fields_frames<F: Fields>(at: usize) -> (usize, usize) {
   let this = match F::FIELD {
-    None => return 0,
-    // A restricted field is a scalar.
-    Some(field) if field.restriction().is_some() => 0,
-    Some(_) => within(at, frames::<F::Type>()),
+    None => return (0, at),
+    // A scalar, checked by `validate_restricted`, which `RESERVED` counts.
+    Some(field) if field.restriction().is_some() => (0, at),
+    Some(_) => below(at, frames::<F::Type>()),
   };
-  most(this, fields_frames::<F::Next>(at + 1))
+  deeper(this, fields_frames::<F::Next>(at + 1))
 }
 
 /// Returns the frames of [`frames`] through the variant `V` and those after it, where its
-/// [`validate_variants`] is `at` frames deep: [`validate_variant`], then its fields.
-const fn variants_frames<V: Variants>(at: usize) -> usize {
+/// [`validate_variants`] or its [`validate_union`] is `at` frames deep, the end of the list
+/// included: [`validate_variant`], then its fields.
+const fn variants_frames<V: Variants>(at: usize) -> (usize, usize) {
   if V::TAG.is_none() {
-    return 0;
+    return (0, at);
   }
-  let this = if inhabited::<V::Fields>() { fields_frames::<V::Fields>(at + 2) } else { 0 };
-  most(this, variants_frames::<V::Next>(at + 1))
+  let this = if inhabited::<V::Fields>() { fields_frames::<V::Fields>(at + 2) } else { (0, at) };
+  deeper(this, variants_frames::<V::Next>(at + 1))
 }
 
 /// Returns the frames of [`frames`] through the rule `L` of `T` and those after it, where its
-/// [`check_listed`] is `at` frames deep: the pointee of an eager aim that holds an eager aim is
-/// checked ([`check_value`]) below [`check_stored`], or below [`check_next`] and [`check_placed`].
-const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> usize {
+/// [`check_listed`] is `at` frames deep, the end of the list included. The pointee of an eager aim
+/// that holds an eager aim is checked ([`check_value`]) below [`check_stored`], or below
+/// [`check_next`] and [`check_placed`].
+const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
   if L::RULE == usize::MAX {
-    return 0;
+    return (0, at);
   }
   let this = match T::LAYOUT.rule(L::RULE) {
-    Some(Rule::Aim(aim)) if matches!(aim.check(), Check::Eager) && holds_aims::<L::Pointee>() => {
-      at + if matches!(aim.start, Start::Next(_)) { 3 } else { 2 }
+    Some(Rule::Size(_) | Rule::Len(_) | Rule::Assert(_)) => (0, at + evaluated::<L::Expr>()),
+    Some(Rule::Aim(aim)) => {
+      let pointee = if matches!(aim.check(), Check::Eager) && holds_aims::<L::Pointee>() {
+        at + if matches!(aim.start, Start::Next(_)) { 3 } else { 2 }
+      } else {
+        0
+      };
+      (pointee, at + aim_deepest::<L>(&aim))
     }
-    _ => 0,
+    None => (0, at),
   };
-  most(this, rules_frames::<T, L::Next>(at + 1))
+  deeper(this, rules_frames::<T, L::Next>(at + 1))
 }
 
-/// Returns the frames of evaluation of the check of a value of `T` at most, from its [`validate`],
-/// included, to the deepest call that this counts: [`validate`] of each part, [`validate_elems`],
-/// [`validate_fields`], [`validate_enum`], [`validate_variants`], [`validate_union`],
-/// [`validate_variant`], [`check_rules`] and [`check_listed`] for each item of their lists, the
-/// evaluation of each expression down to the call of [`steps`] that applies an operation
-/// ([`Steps::FRAMES`](crate::Steps::FRAMES)), what places, measures and checks the pointee of
-/// each aim, the check of the value of a pointee that holds no eager aim, and, for one that holds
-/// an eager aim, [`waits`], where it waits for the loop of its type in the value of that loop. What
-/// these calls call takes no more than [`RESERVED`] counts.
-///
-/// The pointee of an aim that holds an eager aim but has no identity, or is shared, is checked in
-/// place, as deep as the parts allow, and only its [`check_value`] is counted.
-const fn deepest<T: ?Sized + Pun>() -> usize {
-  match T::LAYOUT.shape() {
-    Shape::Scalar(_) | Shape::Pattern(_) => 1,
-    Shape::Array(_) | Shape::Slice => 2 + deepest::<T::Elem>(),
-    Shape::Struct => most(fields_deepest::<T::Fields>(2), rules_deepest::<T, T::Rules>(3)),
-    Shape::Enum(layout) if layout.union => variants_deepest::<T::Variants>(2),
-    Shape::Enum(_) => variants_deepest::<T::Variants>(3),
-  }
-}
-
-/// Returns the frames of [`deepest`] through the field `F` and those after it, where its
-/// [`validate_fields`] is `at` frames deep, the end of the list included.
-const fn fields_deepest<F: Fields>(at: usize) -> usize {
-  let this = match F::FIELD {
-    None => return at,
-    // `validate_restricted`, which `RESERVED` counts.
-    Some(field) if field.restriction().is_some() => at,
-    Some(_) => at + deepest::<F::Type>(),
-  };
-  most(this, fields_deepest::<F::Next>(at + 1))
-}
-
-/// Returns the frames of [`deepest`] through the variant `V` and those after it, where its
-/// [`validate_variants`] or its [`validate_union`] is `at` frames deep, the end of the list
-/// included: [`validate_variant`], then its fields.
-const fn variants_deepest<V: Variants>(at: usize) -> usize {
-  if V::TAG.is_none() {
-    return at;
-  }
-  let this = if inhabited::<V::Fields>() { fields_deepest::<V::Fields>(at + 2) } else { at };
-  most(this, variants_deepest::<V::Next>(at + 1))
-}
-
-/// Returns the frames of [`deepest`] through the rule `L` of `T` and those after it, where its
-/// [`check_listed`] is `at` frames deep, the end of the list included.
-const fn rules_deepest<T: ?Sized + Pun, L: Rules>(at: usize) -> usize {
-  let this = match T::LAYOUT.rule(L::RULE) {
-    _ if L::RULE == usize::MAX => return at,
-    Some(Rule::Size(_) | Rule::Len(_) | Rule::Assert(_)) => at + evaluated::<L::Expr>(),
-    Some(Rule::Aim(aim)) => at + aim_deepest::<L>(&aim),
-    None => at,
-  };
-  most(this, rules_deepest::<T, L::Next>(at + 1))
-}
-
-/// Returns the frames of [`deepest`] below the [`check_listed`] of the aim `L` of `T`, `aim`.
+/// Returns the frames of [`frames`] below the [`check_listed`] of the aim `L` of `T`, `aim`.
 ///
 /// For an aim at a stored place, [`check_stored`], then [`find_stored`], [`stored_at`],
 /// [`value_of`], [`pointer_at`] and the expression of the place, or [`stored_at`] and that of the
@@ -1427,7 +1398,7 @@ const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   };
   let measured = 1 + measuring::<L::Pointee>(aim);
   let before = <<L::Pointee as Pointee>::Prefix as Pun>::LAYOUT;
-  let prefix = if before.size() > 0 { deepest::<<L::Pointee as Pointee>::Prefix>() } else { 0 };
+  let prefix = if before.size() > 0 { frames::<<L::Pointee as Pointee>::Prefix>().1 } else { 0 };
   let checked = pointee_deepest::<L::Pointee>(aim);
   match aim.start {
     Start::Stored(_) => {
@@ -1475,12 +1446,12 @@ const fn length_listed_frames<T: ?Sized + Pun, L: Rules>() -> usize {
   }
 }
 
-/// Returns the frames of [`deepest`] of the check of the pointee `P` of `aim`, from its
+/// Returns the frames of [`frames`] of the check of the pointee `P` of `aim`, from its
 /// [`check_value`], included, in the value of a loop: the check of its value if it holds no eager
 /// aim, or else [`waits`], where it waits for the loop of its type.
 const fn pointee_deepest<P: ?Sized + Pointee>(aim: &Aim) -> usize {
   if !holds_aims::<P>() {
-    1 + deepest::<P::Value>()
+    1 + frames::<P::Value>().1
   } else if loops::<P>() && !aim.shared {
     2
   } else {
@@ -1489,19 +1460,37 @@ const fn pointee_deepest<P: ?Sized + Pointee>(aim: &Aim) -> usize {
 }
 
 /// Returns the frames of evaluation of an expression whose operations are `S`: [`eval`], then
-/// [`steps`] ([`Steps::FRAMES`](crate::Steps::FRAMES)).
+/// [`steps`] ([`steps_frames`]).
 const fn evaluated<S: Steps>() -> usize {
-  1 + S::FRAMES
+  1 + steps_frames::<S>()
 }
 
-/// Returns `frames` frames `above` more, or 0 if `frames` is: no pointee that holds an eager aim.
-const fn within(above: usize, frames: usize) -> usize {
-  if frames == 0 { 0 } else { above + frames }
+/// Returns the frames of evaluation of [`steps`] for the operations `S`, its first call included,
+/// to the deepest one that applies an operation: [`steps`] for each part of a [`TWO`], one after
+/// the other, and [`walk`], then [`steps`] for the condition and for what follows a step of a
+/// [`WALK`], one after the other.
+const fn steps_frames<S: Steps>() -> usize {
+  match S::KIND {
+    TWO => 1 + most(steps_frames::<S::A>(), steps_frames::<S::B>()),
+    WALK => 2 + most(steps_frames::<S::Cond>(), steps_frames::<S::Then>()),
+    _ => 1,
+  }
+}
+
+/// Returns the frames of [`frames`] `above` more: to a pointee that holds an eager aim, if there
+/// is one, and to the deepest call.
+const fn below(above: usize, (pointee, deepest): (usize, usize)) -> (usize, usize) {
+  (if pointee == 0 { 0 } else { above + pointee }, above + deepest)
 }
 
 /// Returns the larger of `a` and `b`.
 const fn most(a: usize, b: usize) -> usize {
   if a > b { a } else { b }
+}
+
+/// Returns the frames of [`frames`] of `a` or `b`, whichever is deeper, for each of the two.
+const fn deeper(a: (usize, usize), b: (usize, usize)) -> (usize, usize) {
+  (most(a.0, b.0), most(a.1, b.1))
 }
 
 /// Returns whether the pointee `P` holds an eager aim, in its value or in what it stores before it,
@@ -2558,13 +2547,15 @@ const FRAMES: usize = 128;
 
 /// The frames of evaluation that a check in a `const` leaves to its caller: the `const` itself, and
 /// the functions between it and the function of the crate that it calls.
-const CALLER: usize = 8;
+const CALLER: usize = 9;
 
 /// The frames of evaluation of a check in a `const` that [`in_place`] leaves out of [`FRAMES`]:
-/// [`CALLER`], then those that [`deepest`] does not count, which `tests/frames.rs` of `puns-model`
-/// measures: the function of the crate and what it calls before the check of the value at the top,
-/// and the calls below those that [`deepest`] counts, which return before them.
-const RESERVED: usize = CALLER + 9;
+/// [`CALLER`], then those that [`frames`] does not count, which `tests/frames.rs` of `puns-model`
+/// measures: the function of the crate and the one that it calls before the check of the value at
+/// the top ([`Plan::front`](crate::Plan::front), [`Plan::try_cast`](crate::Plan::try_cast) or
+/// [`Plan::back`](crate::Plan::back)), and the calls below those that [`frames`] counts, which
+/// return before them.
+const RESERVED: usize = CALLER + 8;
 
 /// The bytes that a check reads, and what the check of eager aims may still spend in them.
 ///

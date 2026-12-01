@@ -207,10 +207,10 @@ modules, but the module `view` is `#[doc(hidden)]`, so read its documentation in
   `const` would not leave room for that loop within the 128 frames of evaluation that Rust allows by
   default (`validate::in_place`), so that a `const` check of data of one type stays within them
   whatever its depth. That counts the frames that the check of each value takes from the lists of
-  its types (`validate::frames`, `validate::deepest`), which follow the calls of the validation, so
-  a change of these calls changes them, and `puns-model/tests/frames.rs` compares them with the
-  frames that `rustc` counts. It leaves out a pointee that must be aligned, which a `const` never
-  checks since it cannot read an address. A link of a chain is checked in place with
+  its types (`validate::frames`, `validate::steps_frames`), which follow the calls of the
+  validation, so a change of these calls changes them, and `puns-model/tests/frames.rs` compares
+  them with the frames that `rustc` counts. It leaves out a pointee that must be aligned, which a
+  `const` never checks since it cannot read an address. A link of a chain is checked in place with
   `validate::InPlace`, which tells that a link of its type is nested in it; any other pointee with
   `All`, as before. So data that the check in place takes, within what a `const` holds, is checked
   as before, at its speed. In the value of a loop, every such pointee waits for a loop: the first in

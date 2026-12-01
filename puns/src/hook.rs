@@ -221,10 +221,10 @@ pub fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<Result
   // returns `Ok`, `target` is the address of `value`, with a tail length that gives it the extent
   // of `value`, and the reference made from it is valid:
   // - It is not null, because `value` is a reference at the same address.
-  // - It is aligned. Either the analysis found `D` no more aligned than `S`, or `Plan::try_cast_by`
+  // - It is aligned. Either the analysis found `D` no more aligned than `S`, or `Plan::try_cast`
   //   checked the address.
   // - It is not dangling. Its extent is that of `value`. If `D` is unsized and more aligned than
-  //   `S`, `Plan::try_cast_by` checked that its size is at most the size of `value`. Otherwise
+  //   `S`, `Plan::try_cast` checked that its size is at most the size of `value`. Otherwise
   //   either `D` is sized, and its size is its extent, or `D` is unsized and its extent is rounded
   //   up to an alignment that divides that of `S`. Either way its size is at most the size of
   //   `value`.
@@ -233,7 +233,9 @@ pub fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<Result
   //   padding, no disjoint part, and nothing that Rust leaves to the compiler.
   // The reference has the lifetime of the shared borrow `value`, and neither type holds an
   // `UnsafeCell` (`Pun`, section Safety).
-  Some(unsafe { Plan::<S, D>::try_cast(value) }.map(|target| unsafe { &*target }))
+  let target = unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(value, None) };
+  // SAFETY: As above, for the `target` that `try_cast` returned.
+  Some(target.map(|target| unsafe { &*target }))
 }
 
 /// Returns what [`try_pun_mut`](crate::try_pun_mut) returns, or `None` if it does not compile.
@@ -253,7 +255,9 @@ pub fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(
   // pointer that may write. The reference has the lifetime of the exclusive borrow `value`.
   // `Plan::MUTABLE` is `true`, so every value of `D`, padding included, is a valid `S`, and `value`
   // is a valid `S` when the borrow ends.
-  Some(unsafe { Plan::<S, D>::try_cast(source) }.map(|target| unsafe { &mut *target.cast_mut() }))
+  let target = unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(source, None) };
+  // SAFETY: As above, for the `target` that `try_cast` returned.
+  Some(target.map(|target| unsafe { &mut *target.cast_mut() }))
 }
 
 /// Returns what [`pun_ref`](crate::pun_ref) returns, or `None` if it does not compile.
@@ -344,7 +348,9 @@ pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&D, &[u8
   }
   // SAFETY: `bytes` is valid for reads of `bytes.len()` initialized bytes, which is what
   // `Plan::front` requires.
-  Some(match unsafe { Plan::<[u8], D>::front(bytes.as_ptr(), bytes.len()) } {
+  let found =
+    unsafe { Plan::<[u8], D>::front::<Plan<[u8], D>>(bytes.as_ptr(), bytes.len(), usize::MAX) };
+  Some(match found {
     // SAFETY: `verdict::<[u8], D>().try_pun_ref` is `true`, so the analysis of bytes as a `D` meets
     // `Need::TRY_REF`, as when `Plan::<[u8], D>::TRY_REF` compiles. `Plan::front` returned `Ok`, so
     // `target` is a `D` at the address of `bytes`, whose size is `size`, at most `bytes.len()`. The
@@ -405,6 +411,5 @@ pub struct Frames {
 /// Returns what the validation counts of the frames of a check in a `const` for the pointee `P`.
 #[must_use]
 pub const fn frames<P: ?Sized + Pointee>() -> Frames {
-  let [level, looped, deepest, parts, nested, reserved, caller] = validate::model::<P>();
-  Frames { level, looped, deepest, parts, nested, reserved, caller }
+  validate::model::<P>()
 }

@@ -5,6 +5,10 @@
 //! frames that Rust allows by default, so how many the check takes. Without the variable, the
 //! constants check nothing, so that the types build where the test reads them.
 //!
+//! Each constant checks with `from_head`, through which a check takes as many frames before the
+//! value at the top as through the other functions that check bytes (`Plan::front`,
+//! `Plan::try_cast` and `Plan::back` are each the one function between them and `validate`).
+//!
 //! The types are of alignment 1, the only one of which a check in a `const` takes pointees. Each
 //! value points at a list of values of its type, `off` bytes from its start, of `n` values: the
 //! list of the value below it, or an empty list in the last one, which then has the same deepest
