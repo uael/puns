@@ -2552,12 +2552,15 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// its parts nest (Rust 1.99 on Linux: the stack of a thread filled with a pattern below the frame
 /// that calls the check, then the deepest byte that the check changed, on data of the shapes of
 /// `tests/aims.rs`, a list, a pair, trees, an object of a JSON document, a cycle of three types,
-/// expressions, combs and a list behind a shared pointer, 3 to 100,000 deep). A check that takes no
-/// loop takes what a check without loops takes, at most 30 KiB and 1.2 KiB: the entries of the
-/// loops, 1.6 KiB on a target of 64 bits, are in the frame of the first loop (`start`), which is
-/// never inlined. The frames of the validation are about half as large on `thumbv7em-none-eabihf`,
-/// in its assembly without optimizations, so about 19 KiB there, which is not measured.
-/// `tests/aims.rs` checks data of each shape, past this many parts, on a thread of 64 KiB.
+/// expressions, combs, a list behind a shared pointer, and a list whose value in a loop lends
+/// another through a shared pointer, 3 to 100,000 deep, and a cycle of three types whose last value
+/// lends another such cycle, which takes the most of these, 49.2 KiB and 51.3 KiB, 5.2 KiB and
+/// 5.4 KiB). A check that takes no loop takes what a check without loops takes, at most 30 KiB and
+/// 1.2 KiB: the entries of the loops, 1.6 KiB on a target of 64 bits, are in the frame of the first
+/// loop (`start`), which is never inlined. The frames of the validation are about half as large on
+/// `thumbv7em-none-eabihf`, in its assembly without optimizations, so about 19 KiB there, which is
+/// not measured. `tests/aims.rs` checks data of each of its shapes, past this many parts, on a
+/// thread of 64 KiB.
 pub const AIM_PARTS: usize = 64;
 
 /// How many parts of the layouts of a chain the check nests in place before a link of the chain
