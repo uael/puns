@@ -1,10 +1,9 @@
 # In practice
 
-A binary format is a layout of fields, and relations between them: a header gives the length
-of what follows, a byte gives the kind of a message, a checksum covers the data. With
+A binary format is a layout of fields, and relations between them: a header gives the length of
+what follows, a byte gives the kind of a message, a checksum covers the data. With
 `#[derive(Pun)]`, the fields of a struct describe the layout, and attributes describe the
-relations. This chapter adds one kind of relation at a time. The
-[derive][macro@Pun] lists every attribute with its conditions, and [The language of
+relations. The [derive][macro@Pun] lists every attribute with its conditions, and [The language of
 rules][rules] specifies the expressions that the attributes take.
 
 ## A header and its data

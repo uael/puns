@@ -1,8 +1,8 @@
 # Aims
 
-This chapter says how `puns` checks and reads an [aim][how_puns_decides#aims] and its pointee. An
-aim ([`layout::Aim`]) says three things, and `puns` checks and reads every combination of them but
-a lazy pointee at a stored place:
+`puns` checks and reads an [aim][how_puns_decides#aims] and its pointee as follows. An aim
+([`layout::Aim`]) says three things, and `puns` checks and reads every combination of them but a
+lazy pointee at a stored place:
 
 - Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
   plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
@@ -63,11 +63,10 @@ it.
 A lazy aim, at the cursor, requires only that its pointee fits in the tail, since the next one
 starts where it ends. The type of the pointee does not affect the value of the struct, nor a proof,
 unless the pointee stores its length, which places the next one. What reads the pointee checks it
-then. Where safe code wrote the fields of the struct so that a region does not fit, the read
-truncates it to the tail, and a size whose expression fails takes what remains. That read is a check
-of its own, of the bytes of the struct. It claims the pointees of the eager aims of the region in
-the order of a copy, from the end of the region. It does not know what another check claimed, so the
-pointers of two lazy regions may lead to one pointee, and a pointer of a region may lead into a
+then, and truncates a region that does not fit ([`regions`][macro@Pun#regions]). That read is a
+check of its own, of the bytes of the struct. It claims the pointees of the eager aims of the region
+in the order of a copy, from the end of the region. It does not know what another check claimed, so
+the pointers of two lazy regions may lead to one pointee, and a pointer of a region may lead into a
 later region.
 
 ## The order of the pointees
@@ -80,17 +79,17 @@ a pointee stores before its value is checked before the pointee is claimed, so t
 aim that it holds comes before the pointee that stores it.
 
 Each pointee, with what it stores before its value, starts at or after the end of every one before
-it, and of the value that the check reads: after it for [`from_head`], [`from_bytes`] and the
-`try_` functions, before it for [`from_tail`]. Bytes that no aim reaches may be between them. So no
-two pointees share a byte, and none overlaps a value that holds the aim of another. A cycle, which
-reaches a pointee again, is refused with [`Error::Validity`]. The pointees form a tree, which a
+it, and of the value that the check reads: after it for [`from_head`], [`from_bytes`] and the `try_`
+functions, before it for [`from_tail`]. Bytes that no aim reaches may be between them. So no two
+pointees share a byte, and none overlaps a value that holds the aim of another. A cycle, which
+reaches a pointee again, fails the check with [`Error::Validity`]. The pointees form a tree, which a
 write of a pointee with [`aim_mut`] relies on. The check keeps one cursor, the end of the last
 pointee, and, for a pointee that waits for a loop, where the pointees after it start, which bound
 its own.
 
 A pointee that ends where the tail of its struct ends (`size = ..`) is within the struct, as a
-pointee at the cursor is, and is not counted in this order. One that starts before the struct is
-refused.
+pointee at the cursor is, and is not counted in this order. One that starts before the struct
+fails the check.
 
 An aim declared `shared` may lead to a pointee that other aims reach, anywhere in the bytes, within
 the struct too. It and what it reaches are not counted, and are checked in place. So is the pointee
@@ -173,4 +172,5 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [layouts#the-same-type]: layouts.md#the-same-type
 [limits#bounds-of-the-checks]: limits.md#bounds-of-the-checks
 [macro@Pun#aims]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#aims
+[macro@Pun#regions]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#regions
 [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim

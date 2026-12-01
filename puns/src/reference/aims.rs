@@ -22,6 +22,7 @@
 //! [layouts#the-same-type]: super::layouts#the-same-type
 //! [limits#bounds-of-the-checks]: super::limits#bounds-of-the-checks
 //! [macro@Pun#aims]: macro@Pun#aims
+//! [macro@Pun#regions]: macro@Pun#regions
 //! [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 #![doc = include_str!("../../docs/aims.md")]
 

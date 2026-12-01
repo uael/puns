@@ -12,10 +12,11 @@
 //! [properly aligned]: core::ptr#alignment
 //! [aims]: super::aims
 //! [rules]: super::rules
-//! [rules#regions]: super::rules#regions
+//! [macro@Pun#regions]: macro@Pun#regions
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
 //! [layout]: layout
 //! [layouts]: super::layouts
+//! [what_puns_relies_on#what-rust-documents]: super::what_puns_relies_on#what-rust-documents
 //! [limits#not-yet]: super::limits#not-yet
 //! [`size_of_val`]: core::mem::size_of_val
 #![doc = include_str!("../../docs/how_puns_decides.md")]

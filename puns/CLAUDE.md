@@ -12,8 +12,7 @@ The library: `#![no_std]`, no dependency but the derive.
   [What the derive trusts](../docs/trust.md) what the derive trusts.
 - `Scalar`, in [`src/lib.rs`](src/lib.rs), states the contract of a scalar declared by hand, and
   [Aims](../docs/aims.md) what `puns` guarantees a type that holds an eager aim, such as a
-  self-relative pointer, which derives `Pun` with `#[pun(pointer(..))]`. So `nearest` depends on
-  `puns`, not the reverse.
+  self-relative pointer, which derives `Pun` with `#[pun(pointer(..))]`.
 - [Unspecified layouts and the `unstable` feature](../docs/layouts.md) states the design of the
   `unstable` feature and what `puns` assumes, and [What Rust
   documents](../docs/what_puns_relies_on.md#what-rust-documents) lists what Rust documents and
@@ -74,11 +73,11 @@ The other invariants that cross modules are in the chapters that the first secti
   `compile-fail/aim_identity_of_another.rs` (crate path), and by `core_shadowed` and `puns_model`
   (`src/identity_test.rs`) in `puns-model` (`::core`, and a library and an executable that include
   one file). The CI job "Linux with musl" runs `puns_model` where `std` does not have the
-  arguments. It has three uses only: proving a part that is not `fixed` by the same type at the
-  same place, proving an eager aim by the same aim (`Aim::equals`, which reads no layout of the
-  pointee), and naming a type without its layout. `ManuallyDrop<T>` is `T` only as the whole of a
-  part (`Id::equals`). An identity is made of the identities of the parameters, never of their
-  layouts, so that a type that holds itself through a generic type has a layout. The derive gives
+  arguments. It has two uses only: proving a part that is not `fixed` by the same type at the same
+  place, and proving an eager aim by the same aim (`Aim::equals`, which reads no layout of the
+  pointee). `ManuallyDrop<T>` is `T` only as the whole of a part (`Id::equals`). An identity is
+  made of the identities of the parameters, never of their layouts, so that a type that holds
+  itself through a generic type has a layout. The derive gives
   a generic type one only where each type parameter is bounded by `Pun` (`identity` in
   `puns-derive`).
 - An aim (`layout::Aim`) is where its pointee is (`Start`: stored, or the cursor of the tail), how
@@ -138,12 +137,11 @@ The other invariants that cross modules are in the chapters that the first secti
 
 ### The order of the pointees
 
-The pointees of the aims at a stored place are claimed in the order of a copy (`Input::claim`, in
-`validate::check_stored`): each starts at or after the cursor, the end of the claims before it and
-of the value that the reader reads (`Input::new` takes where its pointees may be), and ends within
-the window of the claims (`Input::hi`), which is compared with the cursor where the window ends, not
-at each claim (`validate::run`, and `from_tail`, whose pointees end before its value). So the
-pointees form a tree, which `aim_mut` relies on, and a cycle is `Validity`.
+[The order of the pointees](../docs/aims.md#the-order-of-the-pointees) states the order of a copy.
+`Input::claim`, in `validate::check_stored`, claims each pointee in that order. `Input::new` takes
+where the pointees of a value may be. `Input::hi` is the end of the window of the claims, which is
+compared with the cursor where the window ends, not at each claim (`validate::run`, and `from_tail`,
+whose pointees end before its value).
 
 The check of the loops is not in that order: a pointee that waits is claimed where it is found, and
 its pointees later, in a sequence of their own, in a window from the end of its claim to the start
@@ -159,29 +157,28 @@ on in the sequence, as it does for its next pointee.
 of two types that point at each other, and `puns-model/tests/order.rs` on every small tree of three
 types under a chain, of up to 6 values with the `full` feature.
 
-A claimed pointee takes nothing from the budget of bytes (`Input::spends`), nor does one at the
-cursor, which is within its struct and shares no byte with the other pointees at that cursor, nor
-one that ends with the tail of a struct that holds no other eager aim (`Layout::most_eager_aims`),
-whose nesting is a path: the budget bounds what other aims may reach, shared pointees and those that
-end with the tail of a struct that holds another eager aim, whose checks of the same bytes would
-multiply at each level, and pointees of no byte that hold an eager aim, 1 each, which may nest each
-other at any width. A pointee at the cursor, or one that ends with the tail of its struct
-(`Extent::Rest`), is within the struct and claims nothing, and its pointee is never handed to a
-loop, so that no pointee waits without a claim. One that takes the rest of the tail starts in its
-struct too (`stored_at`), or other aims could reach bytes that nothing claims.
+`Input::spends` takes the bytes of a pointee from the budget that `Error::Limit` states. A claimed
+pointee takes nothing. Neither does one at the cursor, which is within its struct and shares no
+byte with the other pointees at that cursor. Neither does one that ends with the tail of a struct
+that holds no other eager aim (`Layout::most_eager_aims`), since their nesting is a path. The
+budget bounds the checks that would multiply at each level: those of shared pointees, and of the
+pointees that end with the tail of a struct that holds another eager aim. It also bounds the
+pointees of no byte that hold an eager aim, 1 each, since they may nest each other at any width.
+
+A pointee at the cursor, or one that ends with the tail of its struct (`Extent::Rest`), is within
+the struct and claims nothing. Its pointee is never handed to a loop, so that no pointee waits
+without a claim. A pointee that takes the rest of the tail starts in its struct too (`stored_at`),
+or other aims could reach bytes that nothing claims.
 
 In a struct, the fields are checked before the rules, so the pointees of the aims that its fields
 hold are claimed before those of its own aims; and what a pointee stores before its value is checked
 before the pointee is claimed. The read of a lazy region is a check of its own, whose claims start
 at the end of the region (`region_as`): it does not know the claims of another check.
 
-The pointee of a shared aim (`Aim::shared`), and what it reaches, are checked in place with
-`validate::Shared`, which claims nothing, and `aim_mut` refuses the aim at compile time. An aim
-within what a shared aim reaches is not claimed either, even one that is not shared, for which
-`aim_mut` compiles: its `# Safety` says that nothing tells that such a pointee is reached once. So a
-cycle through shared aims ends with `Limit` (the budget of bytes, which `Error::Limit` states), and
-their depth is bounded by `AIM_PARTS`; a write through `aim_mut` must leave valid every shared
-pointee that overlaps what it writes, since its read trusts it (the `# Safety` of `aim_mut`).
+A shared aim (`Aim::shared`), and what it reaches, are checked in place with `validate::Shared`,
+which claims nothing, as [The order of the pointees](../docs/aims.md#the-order-of-the-pointees)
+says. `aim_mut` refuses a shared aim at compile time, and its `# Safety` states what its caller
+answers for at a pointee that a shared aim reaches.
 
 ### The check in place and its loops
 
@@ -189,12 +186,12 @@ The functions that check in place (`from_head` and the others) check a pointee i
 the check of the struct whose aim leads to it, as a check without loops does, and in one pass hand a
 pointee whose type holds an eager aim and has an identity over to a loop of its type
 (`validate::run`, `validate::check_value`): where its parts are not left (`AIM_PARTS`), where it is
-a link of a chain nested in a value of its type past `IN_PLACE` parts, and where a check in a `const`
-would not leave room for that loop within the 128 frames of evaluation that Rust allows by default
-(`validate::in_place`), so that a `const` check of data of one type stays within them whatever its
-depth. A link of a chain is checked in place with `validate::InPlace`, which tells that a link of
-its type is nested in it; any other pointee with `All`. So data that the check in place takes,
-within what a `const` holds, is checked as a check without loops checks it, at its speed.
+a link of a chain nested in a value of its type past `IN_PLACE` parts, and where a check in a
+`const` would not leave room for that loop within the 128 frames of evaluation that Rust allows by
+default (`validate::in_place`), so that a `const` check of data of one type stays within them
+whatever its depth. A link of a chain is checked in place with `validate::InPlace`, which tells that
+a link of its type is nested in it; any other pointee with `All`. So data that the check in place
+takes, within what a `const` holds, is checked as a check without loops checks it, at its speed.
 
 The frames that the check of each value takes are counted from the lists of its types
 (`validate::frames`, `validate::steps_frames`), which follow the calls of the validation, so a

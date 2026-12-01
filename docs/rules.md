@@ -4,9 +4,9 @@ The [rules][how_puns_decides#layouts-and-rules] of a struct are the expressions 
 [`size`][macro@Pun#size] and [`assert`][macro@Pun#assert] attributes, of [`len`][macro@Pun#len] and
 [`regions`][macro@Pun#regions] on its last field, and of [`pointer`][macro@Pun#pointer] on a field.
 They give the [extent][how_puns_decides#layouts-and-rules] of a value, the length of its trailing
-slice, the size of a [region](#regions), the place of a pointee, or a condition such as a checksum,
-the relations that binary formats store in their headers. [In practice][in_practice] shows them in
-use, and [Aims][aims] says how the pointees of `regions` and `pointer` are checked.
+slice, the size of a [region][macro@Pun#regions], the place of a pointee, or a condition such as a
+checksum, the relations that binary formats store in their headers. [In practice][in_practice] shows
+them in use, and [Aims][aims] says how the pointees of `regions` and `pointer` are checked.
 
 A rule is a [requirement][how_puns_decides#requirements]. It is checked when a value of the
 struct is made from another type, as by [`try_pun`] or [`from_head`], unless the source proves
@@ -23,14 +23,6 @@ computes, so it may call any `const fn`.
 The derive compiles a rule to a constant program of [`layout::Op`]s, which a `const fn` evaluates,
 and which costs what its arithmetic costs. What varies among the functions, such as the polynomial
 of a CRC or the steps of a walk, is data of the operations.
-
-## Regions
-
-The methods of lazy [regions][how_puns_decides#layouts-and-rules] ([`regions`][macro@Pun#regions])
-do not trust the fields that give the sizes, which are
-[requirements][how_puns_decides#requirements]. A region that does not fit in the field is truncated,
-and a region whose expression fails takes the rest of the field. An eager region was checked with
-its struct, which no safe code writes ([Aims][aims]).
 
 ## Values and types
 

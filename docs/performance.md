@@ -51,17 +51,12 @@ byte with 2. `puns_slice` compiles to `ret`. By value, a single `Switch` as a `b
 ## Time
 
 [`puns/benches/checks.rs`][checks] times each check made by `puns` next to the same check written
-by hand. Each of the 5 runs of the benchmark takes the best of 7 samples of each case. They were
-made on 2026-11-21 by `cargo bench -p puns --features unstable --bench checks`, with the library at
-commit [`4176671`][commit] and `rustc` 1.100.0, in the `bench` profile of the workspace
-(`opt-level = 3`, LTO, one codegen unit). The machine was an Apple M4 Max (14 cores, 36 GiB) on
-macOS 26.7.2, at a load average between 3.5 and 3.9. From one run to the next, the time of `puns`
-varied by less than 2% in 26 of the 33 cases, and by 22% at most (`ipv6, tcp, 12 headers`). The
-time by hand varied by less than 2% in 19 cases, and by 40% at most (`ipv6, tcp, 0 headers`). The
-output of each run is in [`docs/checks-2026-11-21.txt`][record].
-
-For the 17 cases of packets (Ethernet, IPv4, IPv6, UDP and TCP), `puns` took between 0.55 and 1.13
-times as long as the code by hand.
+by hand. Each run of the benchmark takes the best of 7 samples of each case. The runs were made by
+`cargo bench -p puns --features unstable --bench checks`, in the `bench` profile of the workspace
+(`opt-level = 3`, LTO, one codegen unit). The output of each run is in
+[`docs/checks-2026-11-21.txt`][record], which gives the commit of the library, the version of
+`rustc`, the machine, and the date and the load of each run. The chart and the table below are
+written from it by `cargo xtask checks-chart`.
 
 <!-- checks:start -->
 ![The time of each check by puns relative to the same check by hand: from 0.038 to 1.52 times,
@@ -131,10 +126,10 @@ The time of the analysis grows with the number of fields, variants, ranges of va
 of an automaton, and its searches are bounded ([Bounds of the
 analysis][limits#bounds-of-the-analysis]). `cargo xtask build-time`
 ([`xtask/src/build_time.rs`][build-time]) builds a crate that uses `puns` in several ways, and
-prints the best of 3 builds of that crate alone, in seconds. It takes minutes.
-These times were measured on 2026-11-21, with the library at commit [`4176671`][commit], `rustc`
-1.100.0, on the machine above, at a load average between 3.9 and 4.3. The output of these builds is
-not in the repository.
+prints the best of 3 builds of that crate alone, in seconds. It takes minutes. These times were
+measured on 2026-11-21, with the library at commit [`4176671`][commit], `rustc` 1.100.0, on an
+Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a load average between 3.9 and 4.3. The
+output of these builds is not in the repository.
 
 Each struct has five fields, among them an enum and a `bool`. Reading each of 100 structs from
 bytes adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms for each

@@ -86,8 +86,8 @@ toolchain does.
 
 A target that is only built finds no undefined behavior, and a sentence of the design is not a
 check: `nearest` 0.7.1 was released with "memory is `u64` words, so 8-aligned", which no test ever
-ran where it is false. So the tests run under Miri on targets where the assumptions of the `unsafe`
-code do not hold ([`puns/CLAUDE.md`](puns/CLAUDE.md#tests)).
+ran where it is false. [`puns/CLAUDE.md`](puns/CLAUDE.md#tests) says how the tests of `puns` run
+for that.
 
 ## The documentation
 
@@ -98,9 +98,10 @@ written, and what `cargo xtask links --check` checks in CI. It checks no link to
 no link of a `CLAUDE.md` file or of a comment. `cargo doc` with `-D warnings` checks the intra-doc
 links. Each block of code has no hidden lines (`# `), since GitHub shows them.
 
-The check times of `docs/performance.md`, the chapter "Measured performance", name the machine, the
-revision and the load, and the output of their runs is in `docs/checks-<date>.txt`, so new check
-times come with a new record. The other numbers of that chapter say what they do not record.
+The check times of `docs/performance.md`, the chapter "Measured performance", come from the output
+of their runs in `docs/checks-<date>.txt`, which names the machine, the revision and the load, so
+new check times come with a new record. The other numbers of that chapter say what they do not
+record.
 
 ## Releasing
 

@@ -152,12 +152,10 @@ field does, so the union accepts every value of the source. The pun then compile
 byte under the part is initialized in the source.
 
 Niches are not guaranteed beyond what `core` documents of the representation of `Option` and
-`Result` ([What Rust documents][what_puns_relies_on#what-rust-documents]). `Option<bool>` is one
-byte with `None` at 2 only because `rustc` does it so today, so `puns` assumes it, and checks it
-when compiling ([What `puns` assumes](#what-puns-assumes)). Niches that Rust documents only as
-ABI-compatible are assumed in the same way, not taken from that documentation: `enum Ticket { Free,
-Paid(NonZero<u32>) }` is laid out like `Option<NonZero<u32>>`, and the check compares it with the
-layout that the assumption gives.
+`Result`, and the ABI compatibility that Rust documents of an option-like enum does not say where
+its other variant is ([What Rust documents][what_puns_relies_on#what-rust-documents]). So `puns`
+assumes the niches of `Option<bool>` and of `enum Ticket { Free, Paid(NonZero<u32>) }` alike, and
+checks them when compiling ([What `puns` assumes](#what-puns-assumes)).
 
 ## What `puns` assumes
 
@@ -243,15 +241,15 @@ others, depending on the crate and the path of the type as well.
 
 Stable Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name`
 cannot be called. So `puns` gives a type an *identity*, a name together with the identities of the
-types it is made of. An identity has three uses, and no other. It tells whether two parts with an
+types it is made of. An identity has two uses, and no other. It tells whether two parts with an
 unspecified layout, proven neither field by field nor by the layout that `puns` assumes, are of the
-same type. It tells whether the pointees of two eager aims are of the same type, so that the same
-aim proves itself ([Checking an aim][aims#checking-an-aim]). And it names a type without its layout,
-so that the identity of a generic type is made of the identities of its parameters, and a type that
-holds itself through a generic type has one. A layout that Rust specifies, or that `puns` assumes,
-is compared by its parts, never by an identity. The primitive types, the types of [`num`], arrays,
-slices, tuples, `Option`, `Result`, `MaybeUninit` and `ManuallyDrop` have identities. A part that is
-a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
+same type. And it tells whether the pointees of two eager aims are of the same type, so that the
+same aim proves itself ([Checking an aim][aims#checking-an-aim]). The identity of a generic type is
+made of the identities of its parameters, never of their layouts, so that a type that holds itself
+through a generic type has one. A layout that Rust specifies, or that `puns` assumes, is compared by
+its parts, never by an identity. The primitive types, the types of [`num`], arrays, slices, tuples,
+`Option`, `Result`, `MaybeUninit` and `ManuallyDrop` have identities. A part that is a
+`ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
 But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
 `struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
 `Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently. A type that derives `Pun`

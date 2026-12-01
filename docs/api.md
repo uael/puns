@@ -158,9 +158,9 @@ assert_eq!((note.urgent, &note.text), (true, b"ABC"));
 ## In a constant
 
 Every function of `puns` is a `const fn`, and so is every function that the derive generates. You
-can therefore check bytes in a constant while the program compiles. Since const traits are
-unstable, the implementations of standard traits, such as `From` and `Display`, are not `const`
-([Limits of Rust][limits#limits-of-rust]). `unwrap` is not `const`: match on the result instead.
+can therefore check bytes in a constant while the program compiles. Since const traits are unstable,
+the implementations of standard traits, such as `From` and `Display`, are not `const` ([Limits of
+Rust][limits#limits-of-rust]). `Result::unwrap` is not `const`: match on the result instead.
 
 A check of an address does not compile in a constant, because `core` calls reading an address as an
 integer undefined behavior in const evaluation, and says that using the integer stops the evaluation

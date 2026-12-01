@@ -84,19 +84,21 @@ The `try_` and `from_` functions follow the pointees of eager [aims] at any dept
 aims may reach, so that a check of a cycle through shared aims ends, and one on how deep the
 pointees nest where their loops cannot take them ([`AIM_PARTS`]).
 
-In a `const`, a check nests values in place only while the 128 frames of evaluation that Rust
-allows by default leave room for the loop of their type and for the deepest calls of the check of
-one of its values, the evaluation of its rules included, which the check counts from the types. Of
-the 128, it leaves 9 to the `const` and to the functions between it and the function of `puns` that
-it calls, and 8 to calls that it does not count. The `from_head` and `from_bytes` that the derive
-writes for a view enum reach the check through 4 more calls, and one more for each base of the
-variant, which take frames of the 9. So a check of data whose pointees that hold eager aims are of
-one type stays within them whatever the depth of the data, if two such values fit, and the value at
-the top is no deeper. What the loops do not take nests in place, up to [`AIM_PARTS`] parts in place
-and again in each loop, at most 3 frames for each part: the pointees past the 64 entries of the
-loops, those of a type without an identity, and those that never wait (at the cursor of their
-struct, ending with its tail, or of a shared aim). Each loop of another type adds the frames of one
-of its values. Such a check may need a higher [`recursion_limit`].
+In a `const`, Rust allows 128 frames of evaluation by default. A check counts, from the types, the
+frames that the loop of a type takes, and those that the deepest calls of the check of one of its
+values take, the evaluation of its rules included. It nests values in place only while the 128
+frames leave room for these. Of the 128, it leaves 9 to the `const` and to the functions between
+the `const` and the function of `puns` that it calls, and 8 to calls that it does not count. The
+`from_head` and `from_bytes` that the derive writes for a view enum reach the check through 4 more
+calls, and one more for each base of the variant. These take frames of the 9.
+
+So a check stays within the 128 frames whatever the depth of the data, if the pointees that hold
+eager aims are of one type, if two such values fit, and if the value at the top is no deeper. What
+the loops do not take nests in place: the pointees past the 64 entries of the loops, those of a
+type without an identity, and those that never wait (at the cursor of their struct, ending with its
+tail, or of a shared aim). These nest up to [`AIM_PARTS`] parts in place, and again in each loop,
+at most 3 frames for each part. Each loop of another type adds the frames of one of its values.
+Such a check may need a higher [`recursion_limit`].
 
 ## Not yet
 

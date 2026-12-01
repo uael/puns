@@ -225,7 +225,7 @@ macro_rules! ints {
       /// ```
       pub const MAX: Self = Self([0xff; $size]);
 
-      /// Creates `value`.
+      /// Creates a number of this byte order from its value.
       ///
       #[doc = narrower!($raw $size, concat!(
         "# Panics\n\nPanics if `value` does not fit in ", stringify!($size), " bytes.\n\n",
@@ -273,7 +273,7 @@ macro_rules! ints {
         value
       }
 
-      /// Returns its bytes.
+      /// Returns the bytes of the number in this byte order.
       ///
       /// # Examples
       ///
@@ -559,7 +559,7 @@ macro_rules! numbers {
     pub struct $name([u8; $size]);
 
     impl $name {
-      /// Creates `value`.
+      /// Creates a number of this byte order from its value.
       ///
       /// # Examples
       ///
@@ -598,7 +598,7 @@ macro_rules! numbers {
         endian!($endian, $raw::from_le_bytes(self.0), $raw::from_be_bytes(self.0))
       }
 
-      /// Returns its bytes.
+      /// Returns the bytes of the number in this byte order.
       ///
       /// # Examples
       ///

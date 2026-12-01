@@ -25,13 +25,13 @@ compares the two layouts of a pair *part* by part. A part is a scalar, an elemen
 field, a variant or a trailing slice. The compiler runs the analysis once for each pair that a
 function of `puns` is used with.
 
-A struct that derives `Pun` may state *[rules][rules]*: expressions on its fields and its
-bytes that its values must meet. A rule is an assertion, the size of a value, the length of its
-trailing slice, or the size of a region. The *extent* of a value is its size up to the end of its
-trailing slice. [`size_of_val`] also counts the padding that may follow that slice, and the extent
-does not. A `size` rule gives the extent. A *[region][rules#regions]* is a named range of bytes of
-the last field of a struct. A rule gives its size, or its type does, and a method of the same name
-reads it. A region is one kind of [aim](#aims).
+A struct that derives `Pun` may state *[rules][rules]*: expressions on its fields and its bytes that
+its values must meet. A rule is an assertion, the size of a value, the length of its trailing slice,
+the size of a region, or the place of a pointee. The *extent* of a value is its size up to the end
+of its trailing slice. [`size_of_val`] also counts the padding that may follow that slice, and the
+extent does not. A `size` rule gives the extent. A *[region][macro@Pun#regions]* is a named range of
+bytes of the last field of a struct. A rule gives its size, or its type does, and a method of the
+same name reads it. A region is one kind of [aim](#aims).
 
 ## What is a valid value?
 
@@ -45,7 +45,7 @@ keep their fields private, and their constructors check these invariants.
 What a struct asks of its values with `#[pun(valid(..))]` and with its rules is a *requirement*. The
 type does not enforce it: code can write its fields directly or through a pun, private fields
 included. `puns` checks a requirement only when it reads bytes. After a write, a getter of
-`#[pun(get(..))]` may panic, and a [region][rules#regions] may no longer fit in its field.
+`#[pun(get(..))]` may panic, and a [region][macro@Pun#regions] may no longer fit in its field.
 
 The analysis relies only on validity. A pun makes a `D` only from bytes that are a valid `D`, and a
 reference to a `D` only at an address [properly aligned] for `D`. The requirements of `D` hold of
@@ -169,7 +169,8 @@ assert_eq!(text, "hi");
 
 A part of a type has an *unspecified layout* where Rust leaves its layout to the compiler, which may
 choose differently in its next version, or at random under `-Zrandomize-layout`. Only what the Rust
-Reference lists is guaranteed ([`r-layout.guarantees`]). [Unspecified layouts and the `unstable`
+Reference and the documentation of `core` state is guaranteed ([`r-layout.guarantees`], [What Rust
+documents][what_puns_relies_on#what-rust-documents]). [Unspecified layouts and the `unstable`
 feature][layouts] lists these choices, and what `puns` does about them.
 
 ## Aims
@@ -203,8 +204,9 @@ without variants are uninhabited.
 [properly aligned]: https://doc.rust-lang.org/1.99.0/core/ptr/index.html#alignment
 [aims]: aims.md
 [rules]: rules.md
-[rules#regions]: rules.md#regions
+[macro@Pun#regions]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html#regions
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [layout]: https://docs.rs/puns/0.2.4/puns/layout/index.html
 [layouts]: layouts.md
+[what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents
 [limits#not-yet]: limits.md#not-yet

@@ -5,8 +5,8 @@
 [![crates.io](https://img.shields.io/crates/v/puns)](https://crates.io/crates/puns/0.2.4)
 [![license](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
 
-> **Notes:** `puns` is written using AI, see [How `puns` is written](#how-puns-is-written). And
-> the first release came out in November 2026: expect the API to change before 1.0.
+> **Note:** `puns` is written using AI ([How `puns` is written](#how-puns-is-written)). Its first
+> release came out in November 2026, so expect the API to change before 1.0.
 
 Type punning proven at compile time: a safe alternative to `transmute` and to hand-written parsing
 of bytes.
@@ -197,6 +197,7 @@ proves it, so you can reinterpret old data as the new version without any check.
 or converted, which means that whatever the two versions share must keep the same layout:
 
 ```rust
+use core::num::NonZero;
 use puns::{Pun, num::u16le};
 
 // Version 1: each item is a 1-byte tag and 2 bytes of fields.
@@ -207,13 +208,14 @@ enum OldItem {
   Potion { heal: u8, cursed: bool } = 1,
 }
 
-// Version 2 keeps the tags and fields of version 1, and adds a key of the same size.
+// Version 2 keeps the tags and fields of version 1, and adds a key of the same size. Its door is a
+// byte where 0 is `None`, a key that opens every door, as `core` stores an `Option<NonZero<u8>>`.
 #[derive(Pun, Debug, PartialEq)]
 #[repr(u8)]
 enum Item {
   Sword { damage: u16le } = 0,
   Potion { heal: u8, cursed: bool } = 1,
-  Key { floor: u8, door: u8 } = 2,
+  Key { floor: u8, door: Option<NonZero<u8>> } = 2,
 }
 
 // A version 1 file: a sword that deals 300 damage, and a potion that heals 25.
@@ -223,6 +225,10 @@ let old: &[OldItem] = puns::from_bytes(&file).unwrap();
 // Proven: an `OldItem` is always a valid `Item`.
 let items: &[Item] = puns::pun_ref(old);
 assert_eq!(items[1], Item::Potion { heal: 25, cursed: false });
+
+// A version 2 file: a key to door 7 on floor 3.
+let new: &[Item] = puns::from_bytes(&[2, 3, 7]).unwrap();
+assert_eq!(new[0], Item::Key { floor: 3, door: NonZero::new(7) });
 ```
 
 If version 2 ever drops a variant or narrows a field, this stops compiling. `puns` matches variants
@@ -310,11 +316,9 @@ errors] what to expect of the messages.
 
 ### Performance
 
-For packets, checked puns take from 0.55 to 1.13 times as long as the same checks written by hand.
-Over all 33 cases, CRCs included, they take from 0.038 to 1.52 times as long. The main cost is the
-time to build. The chart shows the time of each check relative to the same check written by
-hand, measured on 2026-11-21 at commit `4176671`. [Performance][performance] has the method, the
-machine code and the build times.
+The chart shows the time of each check by `puns` relative to the same check written by hand. The
+main cost is the time to build. [Performance][performance-time] has the numbers and how they were
+measured, and the chapter has the machine code and the build times.
 
 [![Time of each check by puns, relative to the same check written by hand](https://raw.githubusercontent.com/uael/puns/v0.2.4/docs/charts/checks.svg)][performance]
 
@@ -385,6 +389,7 @@ additional terms or conditions.
 [rules]: https://github.com/uael/puns/blob/v0.2.4/docs/rules.md
 [aims]: https://github.com/uael/puns/blob/v0.2.4/docs/aims.md
 [performance]: https://github.com/uael/puns/blob/v0.2.4/docs/performance.md
+[performance-time]: https://github.com/uael/puns/blob/v0.2.4/docs/performance.md#time
 [comparison]: https://github.com/uael/puns/blob/v0.2.4/docs/performance.md#compared-with-zerocopy-and-bytemuck
 [rust]: https://github.com/uael/puns/blob/v0.2.4/docs/what_puns_relies_on.md
 [reference]: https://github.com/uael/puns/tree/v0.2.4/docs

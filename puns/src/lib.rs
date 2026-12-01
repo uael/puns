@@ -10,6 +10,7 @@
 //! [rules]: reference::rules
 //! [aims]: reference::aims
 //! [performance]: reference::performance
+//! [performance-time]: reference::performance#time
 //! [comparison]: reference::performance#compared-with-zerocopy-and-bytemuck
 //! [rust]: reference::what_puns_relies_on
 //! [reference]: mod@reference
@@ -166,8 +167,9 @@ pub use layout::{crc32, sum16};
 /// - `from_bytes(bytes: &[u8]) -> Result<Self, Error>` returns the first variant that `bytes` are
 ///   as a whole.
 ///
-/// Both return [`Error::Validity`] at 0 if no variant fits, without saying why. A view has no
-/// `from_tail`, because its variants may be unsized.
+/// Both return [`Error::Validity`] at 0 if no variant fits, even for bytes that are too short or
+/// not aligned for any variant, without saying why. A view has no `from_tail`, because its variants
+/// may be unsized.
 ///
 /// The derive compiles a view only if it meets these conditions:
 ///
@@ -203,8 +205,8 @@ pub use layout::{crc32, sum16};
 /// - The union must be `repr(C)`, since the fields of a union of another representation need not
 ///   be at offset 0 ([`r-type.union.layout`]). It may be `packed` or `packed(N)`, which lowers its
 ///   alignment and moves no field.
-/// - No field may hold an eager [aim](#aims): which of its fields the bytes of a union are would
-///   depend on pointees that a check checks after it.
+/// - No field may hold an eager [aim](#aims) ([Checking an
+///   aim](crate::reference::aims#checking-an-aim) says why).
 ///
 /// [`r-type.union.layout`]: https://doc.rust-lang.org/1.99.0/reference/types/union.html#r-type.union.layout
 ///
@@ -244,8 +246,8 @@ pub use layout::{crc32, sum16};
 ///
 /// ## Aims
 ///
-/// An [aim](crate::reference::aims) is a value at a place of the checked bytes that a struct points
-/// at, its pointee. A struct declares its aims through two options, one for each place where a
+/// An [aim](crate::reference::aims) is a rule of a struct that points at a value of the checked
+/// bytes, its pointee. A struct declares its aims through two options, one for each place where a
 /// pointee is, and it may have any number of both: a struct with regions may point at other
 /// values, and the pointee of a region may hold pointers. Each is a rule of the struct
 /// ([`layout::Rule::Aim`]), checked as [Aims](crate::reference::aims) says. The type of a pointee
@@ -264,10 +266,11 @@ pub use layout::{crc32, sum16};
 /// it ([Aims](crate::reference::aims)). With a name, a method reads the pointee, as visible as the
 /// field:
 ///
-/// - eager: `fn name(&self) -> &Type`, safe, which reads through the reference to the value, which
-///   has the provenance of the bytes of the pointee under the tree borrows model of Miri. The
-///   struct also has a constant `AIMS`, as visible as the struct and hidden from its
-///   documentation, whose field `name`, as visible as the field of the aim, names the aim for
+/// - eager: `fn name(&self) -> &Type`, safe. It reads the pointee through the reference to the
+///   value ([The provenance of a reference to a value with an eager
+///   aim](crate::reference::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
+///   The struct also has a constant `AIMS`, as visible as the struct and hidden from its
+///   documentation. Its field `name`, as visible as the field of the aim, names the aim for
 ///   [`aim_mut`], which writes the pointee from a pointer ([`AimOf`]).
 /// - lazy: `fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its bytes are one,
 ///   which it checks as [`from_bytes`] checks bytes, with the pointees of its own aims within the
@@ -299,18 +302,19 @@ pub use layout::{crc32, sum16};
 /// ### `pointer`
 ///
 /// `#[pun(pointer(name: Type = EXPR))]`, on a field: the struct points at a `Type` that is `EXPR`
-/// bytes from the start of the struct, where a `Thin` has its length. `EXPR` is a rule whose value
-/// is read as an `i128` in two's complement, so that a pointee may be before the struct. Without
-/// `= EXPR`, the distance is the integer of the field, as its layout says, so a signed field gives
-/// a negative one. `EXPR` may read other fields instead: the field of an eager aim is then the
-/// `InPlace` that makes the struct one that safe code does not make. The pointee is as large as
-/// what it stores says: the size of a sized type, or of an unsized one with the length that a
-/// `Thin` stores, or that its own `size` or `len` rule gives from its sized fields. After it,
-/// `len = EXPR` gives the length of an unsized pointee, `size = EXPR` its size in bytes, and
-/// `size = ..` makes it end where the tail of the struct ends, for a pointee within the struct,
-/// which starts in it too. The name may be left out (`pointer(Type = EXPR)`), for an aim that no
-/// method reads. The derive requires the type of the field to be `Pun`, as it requires the type of
-/// a field, and the pointee to be a `Pointee`.
+/// bytes from the start of the struct. A `Thin` is there with its length. `EXPR` is a rule whose
+/// value is read as an `i128` in two's complement, so that a pointee may be before the struct.
+/// Without `= EXPR`, the distance is the integer of the field, as its layout says, so a signed
+/// field gives a negative one. `EXPR` may read other fields instead. The field of an eager aim is
+/// then still the `InPlace` that keeps safe code from making the struct.
+///
+/// The pointee is as large as what it stores says: the size of a sized type, or that of an unsized
+/// one with the length that a `Thin` stores or that its own `size` or `len` rule gives from its
+/// sized fields. After the type, `len = EXPR` gives the length of an unsized pointee, and
+/// `size = EXPR` its size in bytes. `size = ..` makes the pointee end where the tail of the struct
+/// ends. Such a pointee is within the struct, and starts in it too. The name may be left out
+/// (`pointer(Type = EXPR)`) for an aim that no method reads. The derive requires the type of the
+/// field to be `Pun`, as it requires the type of any field, and the pointee to be a `Pointee`.
 ///
 /// ### `regions`
 ///
@@ -421,7 +425,8 @@ pub use layout::{crc32, sum16};
 ///   pings: InPlace<i32>,
 /// }
 ///
-/// // A ping that points 8 bytes ahead, at a pong that answers no ping, 12 bytes after the pong.
+/// // A ping that points 8 bytes ahead at a pong, whose empty list of pings starts 12 bytes after
+/// // the pong.
 /// let words: [i32; 5] = [7, 8, 9, 0, 12];
 /// let ping = puns::from_head::<Ping<i32>>(puns::as_bytes(&words)).unwrap().0;
 /// assert_eq!(ping.pong().value, 9);
@@ -859,8 +864,8 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// Unsafe code that makes a value of a struct that holds an `InPlace`, such as `nearest`, which
 /// writes its pointers and their pointees in its regions, or that gives a `&mut` to one, takes the
 /// obligation that `puns` meets: while safe code may reach a reference to the value, its eager aims
-/// lead to valid pointees, of the sizes that the aims give, which are not written but through
-/// such reads, and whose bytes the reference to the value has the provenance of.
+/// lead to valid pointees, of the sizes that the aims give, which are not written while that
+/// reference lives, and whose bytes the reference to the value has the provenance of.
 ///
 /// # Examples
 ///
@@ -880,7 +885,7 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// let words = [7, (-2i16).cast_unsigned()];
 /// let (_, near) = puns::from_tail::<Near16>(puns::as_bytes(&words)).unwrap();
 /// assert_eq!((near.off.get(), *near.pointee()), (-2, 7));
-/// // Without the target in the bytes that are checked.
+/// // Without the pointee in the bytes that are checked.
 /// assert!(puns::from_bytes::<Near16>(&puns::as_bytes(&words)[2..]).is_err());
 /// ```
 ///
@@ -1804,9 +1809,7 @@ impl_signed_non_zero!(i8 i16 i32 i64 i128 isize);
 /// do the methods that read a lazy [typed region](macro@Pun#regions) and the functions of a
 /// [view](macro@Pun#views), which `#[derive(Pun)]` generates. `Validity` gives the place in the
 /// bytes where the check failed, but not which field or rule failed. Where several checks would
-/// fail, a function returns the error of the first, in the order that its page gives. A view
-/// returns `Validity` at 0 whenever no variant fits, even for bytes that are too short or not
-/// aligned for any variant.
+/// fail, a function returns the error of the first, in the order that its page gives.
 ///
 /// # Examples
 ///
@@ -1851,7 +1854,7 @@ pub enum Error {
     /// union none of whose fields fits, a struct one of whose rules does not hold or one of whose
     /// aims leads to no pointee that fits there, or a pointee whose own pointees end past the
     /// start of what follows it in the order of a copy. The `size` or `len` rule of a value read
-    /// from the head of bytes is at 0, and so is a view enum that no variant fits. The check
+    /// from the head of bytes is at 0, and so is the error of a [view](macro@Pun#views). The check
     /// visits the pointees that wait for a loop after the ones that follow them, so the first
     /// that it finds is not always the one with the lowest place.
     at: usize,
