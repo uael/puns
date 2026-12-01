@@ -121,6 +121,9 @@ jobs:
           - name: shapes
             id: model-shapes
             tests: --test shapes --test order
+          - name: frames
+            id: model-frames
+            tests: --test frames
           - name: parts
             id: model-parts
             tests: --test parts --test parts_by_size_1
@@ -217,10 +220,6 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --tests --examples --benches -- -D warnings
-      # With the `unstable` feature: the targets that require it, the code under it.
-      - run: >-
-          cargo clippy --workspace --tests --examples --benches
-          --features puns/unstable,puns-model/unstable -- -D warnings
       # The documentation, in the same job: the same toolchain, a few seconds more.
       - run: cargo doc --no-deps --all
         env:
@@ -228,6 +227,22 @@ jobs:
       # The links of the README and of `docs/` name the version of `puns`, and their targets are
       # there, the sections of the documentation just built included.
       - run: cargo xtask links --check
+
+  # With the `unstable` feature: the targets that require it, the code under it. A job of its own,
+  # since both runs of Clippy in one job took about 45 seconds.
+  clippy_unstable:
+    name: Clippy (unstable)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: >-
+          cargo clippy --workspace --tests --examples --benches
+          --features puns/unstable,puns-model/unstable -- -D warnings
 
   # The other jobs run on the pinned toolchain, the `rust-version` of the crates (1.99, the first
   # stable release with `size_of_val_raw` and `align_of_val_raw` in `const`). `nearest` builds

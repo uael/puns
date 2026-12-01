@@ -10,6 +10,8 @@ published, and uses the test-only `verdict` feature of `puns`. Its crate documen
 - `rewrite/` is an attribute that changes an item after the derive has read it, for the tests of
   `puns` about the item that `rustc` compiles: two compile-fail cases and `tests/soundness.rs`. It
   is a dev-dependency of `puns` by path, which `cargo publish` leaves out.
+- `frames/` holds the checks in constants whose frames of evaluation `tests/frames.rs` measures,
+  against what the validation counts.
 
 ## Commands
 

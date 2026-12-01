@@ -12,8 +12,8 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# The crates that are not published (the model check, `fakecore`, `rewrite`, `xtask`) depend on the others
-# by path only.
+# The crates that are not published (the model check, `fakecore`, `rewrite`, `frames`, `xtask`)
+# depend on the others by path only.
 allow-wildcard-paths = true
 
 [sources]

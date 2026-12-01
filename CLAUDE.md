@@ -7,8 +7,8 @@ holds for the whole workspace. The `CLAUDE.md` of each crate holds what is speci
 
 - [`puns/`](puns/CLAUDE.md): the library.
 - [`puns-derive/`](puns-derive/CLAUDE.md): its derive.
-- [`puns-model/`](puns-model/CLAUDE.md): the model check of its analysis (with `fakecore/` and
-  `rewrite/`).
+- [`puns-model/`](puns-model/CLAUDE.md): the model check of its analysis (with `fakecore/`,
+  `rewrite/` and `frames/`).
 - `xtask/`: dev automation: formatting, lints, build times, the chart of check times, and the links
   of `README.md` and of `docs/`.
 
@@ -64,10 +64,12 @@ next. So aim at 45 seconds, and read the times of the jobs after a change of the
 first run after a change of a cache key has nothing cached. Split a job again rather than let it
 pass 45 seconds.
 
-So `cargo test --all` is twenty-one jobs there: the tests of `puns` in nine, six without the
+So `cargo test --all` is twenty-two jobs there: the tests of `puns` in nine, six without the
 `unstable` feature and three with it (the cases of `compile-fail` in two halves each way), and the
-sample of the model check in twelve, six each way (the native samples of pairs and of parts are in
-two files each, `sample_by_size_*` and `parts_by_size_*`).
+sample of the model check in thirteen, seven without the feature and six with it (the native
+samples of pairs and of parts are in two files each, `sample_by_size_*` and `parts_by_size_*`, and
+the frames test, `tests/frames.rs`, which builds `puns-model/frames` itself, is a job without the
+feature only).
 
 Under Miri, a test that loops runs a fraction of its iterations (`cfg!(miri)`), since Miri is there
 for each unsafe path, not each value. A test file that is not for Miri starts with
@@ -107,8 +109,8 @@ GitHub Action opens (or updates) a release PR that bumps versions and updates `C
 Merging that PR publishes to crates.io and creates a GitHub release with a `v<version>` tag.
 
 - Config: `release-plz.toml`. Workflow: `.github/workflows/release-plz.yml`.
-- Only `puns` and `puns-derive` are published; `xtask`, `puns-model`, `fakecore` and `rewrite` are
-  excluded.
+- Only `puns` and `puns-derive` are published; `xtask`, `puns-model`, `fakecore`, `rewrite` and
+  `frames` are excluded.
 - `puns` owns the changelog and git tags (`v{{ version }}`); `puns-derive` has no changelog or tags
   of its own.
 - Both crates are released under the same version (`version_group` in `release-plz.toml`): the

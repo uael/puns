@@ -8,7 +8,7 @@
 //!   source maps to the extent of a target. The extents are the same always, for some lengths of a
 //!   slice, or never, or the source is truncated to the extent of the target. The trailing padding
 //!   of an unsized target is not part of its extent: where the target is more aligned than the
-//!   source, `Plan::check_by` checks that the source has room for it. [`Layout::structure`] checks
+//!   source, `Plan::try_cast` checks that the source has room for it. [`Layout::structure`] checks
 //!   the size that the layout gives an unsized struct, trailing padding included, against
 //!   `size_of_val_raw`.
 //! - **Uninitialized bytes**: whether a byte that the target requires to be initialized may be
