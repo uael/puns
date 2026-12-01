@@ -1299,6 +1299,44 @@ fn deep_data_through_shared_aims_is_checked_at_any_depth() {
   assert_eq!(result, Ok(()));
 }
 
+/// A chain that may lend another chain of its type, through a pointer that other pointers may
+/// share.
+#[derive(Pun)]
+#[repr(u8)]
+enum Lender {
+  End,
+  Link(Near<Lender>),
+  Lend(Lends),
+}
+
+/// The pointer of a `Lender` that other pointers may share, from its own address.
+#[derive(Pun)]
+#[repr(transparent)]
+struct Lends {
+  #[pun(pointer(shared lent: Lender = lent as u128))]
+  lent: InPlace<i32>,
+}
+
+/// A chain of `n` links whose last lends a chain of `n` links, in the order of a copy.
+fn lenders(n: usize) -> Image {
+  let mut image = Image::new();
+  let at = (0..2 * n).map(|_| image.reserve(size_of::<Lender>(), 4)).collect::<Vec<_>>();
+  for i in 0..2 * n - 1 {
+    let tag = if i == n - 1 { 2 } else { 1 };
+    image.bytes[at[i]] = tag;
+    image.aim(at[i] + 4, at[i + 1]);
+  }
+  image
+}
+
+#[test]
+fn a_shared_aim_deep_in_a_loop_starts_a_check_of_its_own() {
+  // The loop of the chain finds the shared pointer, whose check takes the parts left in place, then
+  // loops of its own, of the same type: the stack of two checks, on a small stack.
+  let results = on_a_small_stack(|| [head::<Lender>(&lenders(3)), head::<Lender>(&lenders(LONG))]);
+  assert_eq!(results, [Ok(()); 2]);
+}
+
 /// A list of values of its type, `off` bytes after it, of alignment 1, for a check when compiling.
 #[derive(Pun)]
 #[repr(C)]
