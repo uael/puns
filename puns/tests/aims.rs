@@ -1306,13 +1306,13 @@ fn deep_data_through_shared_aims_is_checked_at_any_depth() {
 enum Lender {
   End,
   Link(Near<Lender>),
-  Lend(Lends),
+  Lend(Loan),
 }
 
 /// The pointer of a `Lender` that other pointers may share, from its own address.
 #[derive(Pun)]
 #[repr(transparent)]
-struct Lends {
+struct Loan {
   #[pun(pointer(shared lent: Lender = lent as u128))]
   lent: InPlace<i32>,
 }
