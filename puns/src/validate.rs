@@ -1037,6 +1037,12 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
 /// ends past it. It takes from the budget of bytes and gives back what is left, so that a cycle
 /// through shared aims ends.
 ///
+/// It nests in place with the parts that the check that found the aim has left, then starts a first
+/// loop of its own, with its own entries and parts, whose types may be those of loops that run
+/// below it: a loop below that took a shared pointee would claim it. What it reaches stays in it,
+/// shared aims included, so it is nested once, and a check takes at most the stack of two
+/// ([`AIM_PARTS`]).
+///
 /// # Safety
 ///
 /// The requirements of [`check_stored`].
@@ -2526,8 +2532,11 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// bytes is. Where a pointee of a type that holds an eager aim and has an identity would nest past
 /// this many, it waits for a loop of its type instead, which nests a frame for each type on the
 /// path, not for each value, and each loop counts its parts again from this many: the loops that
-/// run at once are of different types, so the types bound them. What nests in a loop is the value
-/// that it checks, the pointees of a type without an identity, which a loop cannot tell from
+/// run at once are of different types, so the types bound them. The pointee of a shared aim, in
+/// place or in a loop, is checked in a check of its own ([`check_shared`]), which nests in place
+/// with the parts that are left, then takes loops of its own, of any type. What a shared aim
+/// reaches stays in that check, so a check nests at most one other. What nests in a loop is the
+/// value that it checks, the pointees of a type without an identity, which a loop cannot tell from
 /// another type, and those for which none of the 64 entries of the loops is left. The check returns
 /// [`Error::Limit`](crate::Error::Limit) where these nest past this many parts, whatever the bytes:
 /// a chain of a type without an identity, or values of a type that have, in all, more than 64
@@ -2536,8 +2545,9 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// all of them wait at once, in any order of the visit, and the entries of a fixed stack are
 /// finite.
 ///
-/// A check takes at most 37 KiB of stack in a build without optimizations, and at most 3 KiB with
-/// them, whatever the depth of the data, and, for each loop of another type that runs within a
+/// A check that reaches no shared aim takes at most 37 KiB of stack in a build without
+/// optimizations, and at most 3 KiB with them, whatever the depth of the data, and one that reaches
+/// a shared aim at most twice that, and, for each loop of another type that runs within a
 /// loop and for one pointee without eager aims, what its parts nest (Rust 1.99 on aarch64: the
 /// stack of a thread filled with a pattern, then the deepest byte that a check changed, on data of
 /// the shapes of `tests/aims.rs`, a list, a pair, trees, an object of a JSON document, a cycle of
