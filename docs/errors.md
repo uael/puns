@@ -221,7 +221,7 @@ let _ = puns::head_mut::<Record, [MaybeUninit<u8>; 4]>(&mut Record { pair: (1, 2
 
 ```text
 cannot pun: the `&mut` covers a part of the source with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation), which only a `&mut` to the same type may write.
-Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`.
+Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
 ```
 
 With the feature, this pun is still refused, since uninitialized bytes written over the tuple

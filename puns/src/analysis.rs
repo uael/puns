@@ -3199,7 +3199,9 @@ pub const PART_UNSPECIFIED: &str = "the `&mut` covers a part of the source with 
                                     layout (a struct, a tuple or an enum of the `Rust` \
                                     representation), which only a `&mut` to the same type may \
                                     write.\nAdd `#[repr(C)]` (or `#[repr(u8)]` to an enum), or \
-                                    enable the `unstable` feature of `puns`";
+                                    enable the `unstable` feature of `puns`. A tuple takes no \
+                                    `repr`: put a `repr(C)` struct in its place, or take a `&` if \
+                                    nothing is written";
 /// Why a `&mut` to a part is refused when a struct of the source that has a rule overlaps it.
 pub const PART_RULE: &str = "a struct of the source that has a rule (a size, a length, an \
                              assertion, a region) overlaps the bytes that the `&mut` covers, and \
