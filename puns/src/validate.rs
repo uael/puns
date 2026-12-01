@@ -2533,11 +2533,11 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// this many, it waits for a loop of its type instead, which nests a frame for each type on the
 /// path, not for each value, and each loop counts its parts again from this many: the loops that
 /// run at once are of different types, so the types bound them. The pointee of a shared aim, in
-/// place or in a loop, is checked in a check of its own ([`check_shared`]), which nests in place
-/// with the parts that are left, then takes loops of its own, of any type. What a shared aim
-/// reaches stays in that check, so a check nests at most one other. What nests in a loop is the
-/// value that it checks, the pointees of a type without an identity, which a loop cannot tell from
-/// another type, and those for which none of the 64 entries of the loops is left. The check returns
+/// place or in a loop, is checked in a check of its own, which nests in place with the parts that
+/// are left, then takes loops of its own, of any type. What a shared aim reaches stays in that
+/// check, so a check nests at most one other. What nests in a loop is the value that it checks,
+/// the pointees of a type without an identity, which a loop cannot tell from another type, and
+/// those for which none of the 64 entries of the loops is left. The check returns
 /// [`Error::Limit`](crate::Error::Limit) where these nest past this many parts, whatever the bytes:
 /// a chain of a type without an identity, or values of a type that have, in all, more than 64
 /// pointees of their type that wait at once, each deeper than this many parts. The second is a
