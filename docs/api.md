@@ -1,8 +1,8 @@
 # The API
 
-Choose a function by what it reads, a typed value or bytes, and by how much of it: the whole, the
-front or the back ([the table of functions][crate#going-further]). The choice also decides whether
-a check at run time is possible. [`pun`], [`pun_ref`], [`pun_mut`], [`as_bytes`], [`head`],
+Choose a function by what it reinterprets, a typed value or bytes, and by how much of it: the whole,
+the front or the back ([the table of functions][crate#going-further]). The choice also decides
+whether a check at run time is possible. [`pun`], [`pun_ref`], [`pun_mut`], [`as_bytes`], [`head`],
 [`tail`] and their `_ref` and `_mut` forms check nothing, and refuse a pair that needs a check. The
 `try_` and `from_` functions check at run time what the analysis leaves to them ([Proven, checked
 and refused][how_puns_decides#proven-checked-and-refused]).
@@ -70,11 +70,8 @@ let (data, checksum) = puns::from_tail::<u32le>(&file).unwrap();
 assert_eq!((data, checksum.get()), (&b"data"[..], 0x1234_5678));
 ```
 
-The `from_` functions check the address only if the target needs an alignment greater than 1.
-[`from_bytes`] and [`from_bytes_mut`] check the address, then the size. [`from_head`] and
-[`from_head_mut`] check that the bytes hold the fields of the target before its slice, then the
-address, then the extent that its rules give. [`from_tail`] and [`from_tail_mut`] check the size
-first, since it decides where the last bytes start, then the address. All of them then check the
+The `from_` functions check the address only if the target needs an alignment greater than 1,
+and the size, in the order that the page of each function gives. All of them then check the
 values of the target that the bytes do not prove, requirements included, and the pointees of its
 eager [aims][aims] in the same bytes, at any depth, up to a bound ([Bounds of the
 checks][limits#bounds-of-the-checks]). A view has a `from_bytes` and a `from_head` of its own

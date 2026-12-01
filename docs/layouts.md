@@ -39,8 +39,7 @@ assumes](#what-puns-assumes)).
 
 Layout independence assumes that the compiler places the fields of a struct as `rustc` does ([How
 `rustc` places fields][what_puns_relies_on#how-rustc-places-fields]). Under another placement, a pun
-could only fail to compile. It also assumes that two types that derive `Pun` have two identities,
-as they do unless two copies of the derive in one compilation have hashes of 64 bits that collide
+could only fail to compile. It also assumes that two types that derive `Pun` have two identities
 ([The identity of a type and the compiler][trust-identity]).
 
 Layout independence holds of a pun, which is a function and a pair, not of a type: of the rows of
@@ -159,36 +158,34 @@ checks them when compiling ([What `puns` assumes](#what-puns-assumes)).
 
 ## What `puns` assumes
 
-Rust documents neither where the tag of an enum of the `Rust` representation is, nor its values,
-nor how an enum without fields is stored ([`r-layout.repr.rust.unspecified`]). `rustc` lays them
-out by one algorithm, which has given the same layouts since Rust 1.65, from the layouts of the
-fields of the variants. Without the `unstable` feature, `puns` assumes this algorithm, as follows,
-where `-Zrandomize-layout` cannot change its result. `Option`, `Result` and the enums that derive
-`Pun` follow it alike.
+Rust documents neither where the tag of an enum of the `Rust` representation is, nor its values, nor
+how an enum without fields is stored ([`r-layout.repr.rust.unspecified`]). `rustc` lays them out by
+one algorithm, from the layouts of the fields of the variants. Without the `unstable` feature,
+`puns` assumes this algorithm, as follows, where `-Zrandomize-layout` cannot change its result.
+`Option`, `Result` and the enums that derive `Pun` follow it alike.
 
 - *An enum without fields* is its discriminant, in the least integer of 1, 2, 4, 8 or 16 bytes
   that holds every discriminant, signed if one is negative, in the byte order of the target. It
   has no byte if it has one variant or none.
 - A variant is *absent* if its fields have no values and each has size 0 and alignment 1. It
   takes no byte and no value of the tag. If one variant is not absent, the enum is its fields.
-- *A tag* is at offset 0. It is an unsigned integer as wide as the least alignment of the first
-  field of each variant, among the fields that do not have both size 0 and alignment 1, if an
-  integer of that width has that alignment on the target. It is at least wide enough for the index
-  of every variant. Each variant is its index there, and its fields start at the first offset after
-  the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for
+- A direct [tag][tag] is at offset 0. It is an unsigned integer as wide as the least alignment of
+  the first field of each variant, among the fields that do not have both size 0 and alignment 1, if
+  an integer of that width has that alignment on the target. It is at least wide enough for the
+  index of every variant. Each variant is its index there, and its fields start at the first offset
+  after the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for
   `Some`, then the value, and `Result<u32, u8>` a `u8` tag with `Ok` at 4 and `Err` at 1.
-- *A niche* is a scalar in the fields of the largest variant (the last one, if several are as
-  large), whose values Rust restricts. The other variants from the first to the last take
-  consecutive values outside its *valid range*, the shortest range of values, wrapping past the
-  greatest one to 0, that holds every value that Rust allows. One variant takes the value next to
-  the range that is nearest to zero as a signed integer, the one before it on a tie, except after
-  the range 0 to 1 of a `bool`, where it takes 2. Several variants take the values after the
-  range, unless the range does not wrap and they fit before it, nearer to zero, or the values
-  after it would wrap into it. So `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`,
-  and `0xFFFF_FFFF` in `Option<char>`. Each other variant starts at 0 if it ends before the niche,
-  and otherwise after it, where its alignment allows, and all must fit in the size of the largest
-  variant. The niche of a type is the scalar with the most free values; the niche of an array is
-  that of its first element.
+- A [niche][tag] is a scalar of the largest variant, the last one if several are as large, whose
+  values Rust restricts. The other variants from the first to the last take consecutive values
+  outside its *valid range*, the shortest range of values, wrapping past the greatest one to 0, that
+  holds every value that Rust allows. One variant takes the value next to the range that is nearest
+  to zero as a signed integer, the one before it on a tie, except after the range 0 to 1 of a
+  `bool`, where it takes 2. Several variants take the values after the range, unless the range does
+  not wrap and they fit before it, nearer to zero, or the values after it would wrap into it. So
+  `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in `Option<char>`.
+  Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
+  alignment allows, and all must fit in the size of the largest variant. The niche of a type is the
+  scalar with the most free values; the niche of an array is that of its first element.
 - *Which one*: the niche if it makes the enum smaller than the tag, or as large with more free
   values left, and the tag otherwise.
 
@@ -196,8 +193,8 @@ The assumption applies to an enum each of whose variants has at most one field, 
 that all have the same alignment, none of which has size 0, and that give the same bytes in every
 order: all bytes of any value without rules, or all of the same layout, fixed at any depth. If the
 largest variant holds a scalar whose values Rust restricts, its niche must be in a scalar whose
-values for Rust `puns` knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of
-an enum whose layout Rust specifies or `puns` assumes. It must be at the same place in every layout
+valid values `puns` knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of an
+enum whose layout Rust specifies or `puns` assumes. It must be at the same place in every layout
 that Rust allows, and no other such scalar of the variant may have as many free values. So the
 largest variant may not have several fields that hold such scalars. On stable Rust, only `core` and
 `std` make niches (`bool`, `char`, `NonZero`, references and other pointers that are never null, the
@@ -252,24 +249,21 @@ its parts, never by an identity. The primitive types, the types of [`num`], arra
 `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
 But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
 `struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
-`Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently. A type that derives `Pun`
-is named by its crate, as `rustc` tells the crates of a program apart, by its name, and by the
-number of its derive in that crate, which no path changes ([The identity of a type and the
-compiler][trust-identity]). An instance of a generic type that derives `Pun` is named, in addition,
-by the identity of each of its type parameters and the value of each of its const parameters, in
-order, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. Its lifetimes do not count. The
-derive can name the identity of a type parameter only if the parameter is bounded by `Pun` where it
-sees it. It sees the bounds of the parameter (`<T: Pun>`), the `where` clause, `#[pun(bound(..))]`,
-and the bound that it adds for a field of type `T`. A generic type with a type parameter that is
-not, such as one that is only in a `PhantomData<T>`, has no identity, nor have a `PhantomData` and a
-[`Scalar`] implemented by hand, nor a type with a parameter that has none. A part with an
-unspecified layout that holds one of them proves itself only with the feature, unless it is proven
-field by field, and the refusal says so. A type whose parts all have the same layout in every build,
-such as a generic `repr(C)` struct of a `u8` and a `PhantomData<T>`, needs no identity. A part that
-holds a scalar of [`Spec::maybe_uninit`] is the same type as nothing, itself included. Two parts
-with an unspecified layout are of one type only if their layouts are the same as well. Two pointees
-of eager aims are of one type if their identities are: the analysis reads no layout of a pointee
-there, so two types must never have one identity.
+`Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently. The derive makes the
+identity of a type as [The identity of a type and the compiler][trust-identity] says, from what no
+path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. The derive can name the
+identity of a type parameter only if the parameter is bounded by `Pun` where it sees it. It sees the
+bounds of the parameter (`<T: Pun>`), the `where` clause, `#[pun(bound(..))]`, and the bound that it
+adds for a field of type `T`. A generic type with a type parameter that is not, such as one that is
+only in a `PhantomData<T>`, has no identity, nor have a `PhantomData` and a [`Scalar`] implemented
+by hand, nor a type with a parameter that has none. A part with an unspecified layout that holds one
+of them proves itself only with the feature, unless it is proven field by field, and the refusal
+says so. A type whose parts all have the same layout in every build, such as a generic `repr(C)`
+struct of a `u8` and a `PhantomData<T>`, needs no identity. A part that holds a scalar of
+[`Spec::maybe_uninit`] is the same type as nothing, itself included. Two parts with an unspecified
+layout are of one type only if their layouts are the same as well. Two pointees of eager aims are of
+one type if their identities are: the analysis reads no layout of a pointee there, so two types must
+never have one identity.
 
 [`-Zrandomize-layout`]: https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/randomize-layout.html
 [`mem::discriminant`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.discriminant.html
@@ -293,4 +287,5 @@ there, so two types must never have one identity.
 [what_puns_relies_on#how-rustc-places-fields]: what_puns_relies_on.md#how-rustc-places-fields
 [what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents
 [trust-identity]: trust.md#the-identity-of-a-type-and-the-compiler
+[tag]: what_puns_relies_on.md#the-tag-of-an-enum-of-the-rust-representation
 [unspecified layout]: how_puns_decides.md#unspecified-layouts

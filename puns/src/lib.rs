@@ -246,36 +246,30 @@ pub use layout::{crc32, sum16};
 ///
 /// ## Aims
 ///
-/// An [aim](crate::reference::aims) is a rule of a struct that points at a value of the checked
-/// bytes, its pointee. A struct declares its aims through two options, one for each place where a
-/// pointee is, and it may have any number of both: a struct with regions may point at other
-/// values, and the pointee of a region may hold pointers. Each is a rule of the struct
-/// ([`layout::Rule::Aim`]), checked as [Aims](crate::reference::aims) says. The type of a pointee
-/// is a [`Pointee`]: a `Pun` type, or a [`Thin<T, M>`](Thin), which stores the length of an unsized
-/// `T` before it.
+/// An [aim](crate::reference::aims) is a rule of a struct ([`layout::Rule::Aim`]) that points at a
+/// value of the checked bytes, its pointee. A struct declares its aims with `pointer` on a field
+/// and `regions` on its last field, any number of both. [Aims](crate::reference::aims) says how
+/// they compose and how they are checked. The type of a pointee is a [`Pointee`]: a `Pun` type, or
+/// a [`Thin<T, M>`](Thin), which stores the length of an unsized `T` before it.
 ///
 /// Both options write an aim the same way: the name and the type of the pointee, after `eager` or
-/// `lazy` for a region, which is lazy without either. An eager aim is checked with the struct, and
-/// its field is an [`InPlace<T>`](InPlace), a `T` in the layout and in rules, which may name it. No
-/// code makes an `InPlace`, so no safe code makes a value of the struct, and code reads the pointee
-/// of a value without a check. A lazy region is checked when it is read, and its field is of any
-/// type. A pointer is always eager, since nothing but the bytes that hold the struct bounds where
-/// its pointee is, and a reference to the struct does not give them: it takes neither keyword, and
+/// `lazy` for a region, which is lazy without either. The field of an eager aim is an
+/// [`InPlace<T>`](InPlace), a `T` in the layout and in rules, which may name it. The field of a
+/// lazy region is of any type. A pointer is always eager: it takes neither keyword, and
 /// `pointer(eager ..)` and `pointer(lazy ..)` do not compile. A pointer may say `shared` first: its
 /// pointee may be reached by other aims, or lie within the struct, and [`aim_mut`] does not write
-/// it ([Aims](crate::reference::aims)). With a name, a method reads the pointee, as visible as the
-/// field:
+/// it. With a name, a method reads the pointee, as visible as the field:
 ///
-/// - eager: `fn name(&self) -> &Type`, safe. It reads the pointee through the reference to the
-///   value ([The provenance of a reference to a value with an eager
+/// - eager: `const fn name(&self) -> &Type`, safe. It reads the pointee through the reference to
+///   the value ([The provenance of a reference to a value with an eager
 ///   aim](crate::reference::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
 ///   The struct also has a constant `AIMS`, as visible as the struct and hidden from its
 ///   documentation. Its field `name`, as visible as the field of the aim, names the aim for
 ///   [`aim_mut`], which writes the pointee from a pointer ([`AimOf`]).
-/// - lazy: `fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its bytes are one,
-///   which it checks as [`from_bytes`] checks bytes, with the pointees of its own aims within the
-///   bytes of the struct; and, for a region without a type, `fn name(&self) -> &[u8]`, its bytes
-///   ([a typed region](crate::reference::in_practice#a-region-with-a-type)).
+/// - lazy: `const fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its bytes are
+///   one, which it checks as [`from_bytes`] checks bytes, with the pointees of its own aims within
+///   the bytes of the struct; and, for a region without a type, `const fn name(&self) -> &[u8]`,
+///   its bytes ([a typed region](crate::reference::in_practice#a-region-with-a-type)).
 ///
 /// The derive bounds the type of a pointee by [`Pointee`] where it depends on a type parameter,
 /// so that a `Pair<T>` may point at a `Thin<T, u32>`, which is a `Pointee` exactly when `T` is
@@ -305,15 +299,15 @@ pub use layout::{crc32, sum16};
 /// bytes from the start of the struct. A `Thin` is there with its length. `EXPR` is a rule whose
 /// value is read as an `i128` in two's complement, so that a pointee may be before the struct.
 /// Without `= EXPR`, the distance is the integer of the field, as its layout says, so a signed
-/// field gives a negative one. `EXPR` may read other fields instead. The field of an eager aim is
-/// then still the `InPlace` that keeps safe code from making the struct.
+/// field gives a negative one. `EXPR` may read other fields instead, and the field is then still an
+/// `InPlace`.
 ///
 /// The pointee is as large as what it stores says: the size of a sized type, or that of an unsized
 /// one with the length that a `Thin` stores or that its own `size` or `len` rule gives from its
 /// sized fields. After the type, `len = EXPR` gives the length of an unsized pointee, as a wide
 /// pointer holds it. The name may be left out (`pointer(Type = EXPR)`) for an aim that no method
-/// reads. The derive requires the type of the field to be `Pun`, as it requires the type of any
-/// field, and the pointee to be a `Pointee`.
+/// reads. The derive requires the `T` of the `InPlace<T>` of the field to be `Pun`, and the pointee
+/// to be a `Pointee`.
 ///
 /// ### `regions`
 ///
@@ -462,8 +456,8 @@ pub use layout::{crc32, sum16};
 /// - The type as compiled must have the fields and the variants that the derive read, and each
 ///   field must have the type that the derive read, as it names in the generated code ([What the
 ///   derive trusts](crate::reference::trust)).
-/// - The type of every field must implement `Pun`, except in a view, where the type `T` of each
-///   reference `&'a T` does.
+/// - The type of every field must implement `Pun`. For the `InPlace<T>` field of an eager aim, `T`
+///   must. In a view, the `T` of each `&'a T` must.
 /// - The type of every field of a struct, an enum that is not a view, or a union must be at least
 ///   as visible as the type (E0446), because the list of fields is an associated type, and the
 ///   privacy rules of Rust do not let it name a less visible type.

@@ -6,9 +6,9 @@
 - Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
   plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
   complement that an expression over the struct gives, as for the self-relative pointers of
-  [`nearest`]. The cursor is where the pointee of the aim at the cursor before it ends, from the
-  start of the tail, as for regions. The value of a pointee at the cursor is aligned for it by its
-  offset from the start of the struct, so that where a pointee is depends on the bytes, not on their
+  [`nearest`]. The cursor starts at the start of the tail, and moves to the end of each pointee
+  placed there, as for regions. The value of a pointee at the cursor is aligned for it by its offset
+  from the start of the struct, so that where a pointee is depends on the bytes, not on their
   address.
 - How large it is ([`layout::Extent`]). Its size is the size of its value with its *metadata*, the
   length of its tail if it is unsized, as `size_of_val` gives. The pointee stores its metadata, as
@@ -97,20 +97,15 @@ and not with [`Error::Validity`]: the check stops there, before the parts after 
 
 ## Declaring aims
 
-The derive declares aims through two options ([Aims][macro@Pun#aims]), one for each place where a
-pointee is. `pointer(..)` goes on a field, whose integer is where the pointee is unless an
-expression of the option says otherwise. `regions(..)` goes on the last field, whose tail the
-regions cut. A pointer is eager, and a region eager or lazy. They compose: a struct with regions
-may hold pointers, and the pointee of a region may hold pointers too. The read of the region looks
-for their pointees within the bytes of the struct, after the region unless the pointer is shared.
-So a pointer in a region may point at another region, but not at a byte outside the struct.
+The derive declares aims with `pointer(..)` and `regions(..)` ([Aims][macro@Pun#aims]). They
+compose: a struct with regions may hold pointers, and the pointee of a region may hold pointers too.
+The read of the region looks for their pointees within the bytes of the struct, after the region
+unless the pointer is shared. So a pointer in a region may point at another region, but not at a
+byte outside the struct.
 
-A struct with an eager aim holds its field (the offset of a pointer, or the bytes of eager regions)
-in an [`InPlace<T>`][`InPlace`], which no code makes. So no safe code makes a value of the struct.
-Such a value exists only where `puns` checked its pointee, or where unsafe code put it, and that
-code then upholds the same. A struct with an eager aim is not `Clone`, `Copy` or `Default`, since an
-`InPlace` is none of these. [`tests/support/aims.rs`][support] declares a self-relative pointer
-this way, as `nearest` does.
+The field of an eager aim is an [`InPlace<T>`][`InPlace`], whose documentation says why no safe
+code makes a value of the struct. [`tests/support/aims.rs`][support] declares a self-relative
+pointer this way, as `nearest` does.
 
 ## Reading a pointee
 

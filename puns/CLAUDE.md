@@ -60,46 +60,28 @@ The other invariants that cross modules are in the chapters that the first secti
 - Each rule of a struct is a leaf of its own (`Layout::rule_leaf`), proven by the same rule of a
   struct of the same extent at the same place, after the same aims at the cursor if it is one, and
   checked on its own otherwise.
-- An identity (`layout::Id`, `Pun::ID`) names a type by its declaration and by every parameter but
-  its lifetimes, so two types with one identity are one type. The derive writes it as a literal
-  passed to the pinned `Id::new`, never through a path: the crate by the inputs of its
-  `StableCrateId`, read from the arguments of `rustc` (`crate_of` in `puns-derive`, which `rustc`
-  keeps unique in a program; `args.rs` reads them where the `std` of the derive does not have
-  them), the name, the number of the derive, and the copy of the derive (`this_derive`). Where the
-  derive cannot read the arguments as `rustc` does, the type has none: [The identity of a type and
-  the compiler](../docs/trust.md#the-identity-of-a-type-and-the-compiler) lists the cases. Its
-  option tables are those of every `rustc` from 1.99 (`the_options_are_those_of_rustc`, which CI
-  runs on 1.99 and 1.100), so a new toolchain may need them updated. It is pinned by
-  `compile-fail/aim_identity_of_another.rs` (crate path), and by `core_shadowed` and `puns_model`
-  (`src/identity_test.rs`) in `puns-model` (`::core`, and a library and an executable that include
-  one file). The CI job "Linux with musl" runs `puns_model` where `std` does not have the
-  arguments. It has two uses only: proving a part that is not `fixed` by the same type at the same
-  place, and proving an eager aim by the same aim (`Aim::equals`, which reads no layout of the
-  pointee). `ManuallyDrop<T>` is `T` only as the whole of a part (`Id::equals`). An identity is
-  made of the identities of the parameters, never of their layouts, so that a type that holds
-  itself through a generic type has a layout. The derive gives
-  a generic type one only where each type parameter is bounded by `Pun` (`identity` in
-  `puns-derive`).
-- An aim (`layout::Aim`) is where its pointee is (`Start`: stored, or the cursor of the tail), how
-  large it is (`Extent`: what the pointee stores, a length, and, at the cursor only, a size in bytes
-  or the rest of the tail of the struct), and, at the cursor, when it is checked (`Check`, in
-  `Start::Next`): a pointee at a stored place is checked with the struct.
-  The size of a pointee is the size of its value with its metadata, as `size_of_val` gives. An eager
-  aim is checked with the struct that holds it, its pointee within the bytes that the check reads
-  (`validate::Input`), and code reads the pointee without a check, through a safe method. So no
-  function makes a value that holds one (`Plan::eager`), gives a `&mut` to or from one
-  (`Plan::eager_mut`), or checks one from a source whose bytes may be padding, only the same aim at
-  the same place proves one (`Aim::equals`, with a known identity of the pointee), and a union does
-  not hold one (`Layout::union`). The derive gives an eager aim only to a struct whose field of the
-  aim (the offset of a pointer, or the bytes of eager regions) is an `InPlace<T>`, which no code
-  makes and which is not `Pun`, and checks that the field is the `InPlace<T>` of `puns` for its own
-  `T` through `Layout::in_place` (`item` in `homes`), which no crate path replaces, so that no safe
-  code makes a value of the struct, nor a reference to one but through `puns`: the documentation of
-  `InPlace` states this argument, and the obligation of unsafe code that makes such values, as
-  `nearest` does, and the `# Safety` of `Pun` the property that the reads rely on. An `InPlace<T>`
-  is a `T` in the layout. A lazy aim, at the cursor, requires of the struct only that its pointee
-  fits, so its type counts in a proof only where the pointee stores its
-  length.
+- An identity (`layout::Id`, `Pun::ID`): [The same type](../docs/layouts.md#the-same-type) says
+  what it is and its two uses, and [The identity of a type and the
+  compiler](../docs/trust.md#the-identity-of-a-type-and-the-compiler) what the derive makes it of
+  and where a type has none. The derive writes it as a literal passed to the pinned `Id::new`, never
+  through a path, from `crate_of` in `puns-derive` (`args.rs` reads the arguments of `rustc` where
+  the `std` of the derive does not have them) and `this_derive`. Its option tables are those of
+  every `rustc` from 1.99 (`the_options_are_those_of_rustc`, which CI runs on 1.99 and 1.100), so a
+  new toolchain may need them updated. It is pinned by `compile-fail/aim_identity_of_another.rs`
+  (crate path), and by `core_shadowed` and `puns_model` (`src/identity_test.rs`) in `puns-model`.
+  The CI job "Linux with musl" runs `puns_model` where `std` does not have the arguments.
+  `Aim::equals` compares identities and reads no layout of the pointee, `Id::equals` takes off the
+  `ManuallyDrop`s that wrap a whole part, and `identity` in `puns-derive` gives a generic type one
+  only where each type parameter is bounded by `Pun`.
+- An aim (`layout::Aim`: `Start`, `Extent`, and `Check` in `Start::Next`) is the model that
+  [Aims](../docs/aims.md) states. The pointee of an eager aim is found within the bytes that the
+  check reads (`validate::Input`). `Plan::eager` refuses a value that holds one, `Plan::eager_mut`
+  a `&mut` to or from one, `Aim::equals` proves one by the same aim, and `Layout::union` refuses one
+  in a union. The derive gives an eager aim only to a struct whose field of the aim is an
+  `InPlace<T>`, and ties that field to the `InPlace<T>` of `puns` for its own `T` through
+  `Layout::in_place` (`item` in `homes`), which no crate path replaces. The documentation of
+  `InPlace` says why no safe code makes such a value, and what unsafe code that does takes on, and
+  [Eager aims](../docs/soundness.md#eager-aims) why the read is sound.
 - Both kinds of start are one rule (`Rule::Aim`), checked in one place (`validate::check_listed`),
   which places the pointee by one step of the cursor (`validate::cursor_step`) or at a stored place
   (`validate::stored_at`), written by the derive in one place (`aim_rule` in `puns-derive`), which
@@ -164,9 +146,9 @@ may reach. It also bounds the pointees of no byte that hold an eager aim, 1 each
 nest each other at any width.
 
 A pointee at the cursor is within the struct and claims nothing. Its pointee is never handed to a
-loop, so that no pointee waits without a claim. A pointee at a stored place has the extent of a Rust
-pointer, what it stores or a length (`Aim::new`): a size in bytes, and the rest of the tail, cut
-the tail into regions.
+loop, so that no pointee waits without a claim. A pointee at a stored place has what it stores or a
+length as its extent (`Aim::new`); a size in bytes and the rest of the tail, which cut the tail into
+regions, are for the cursor only.
 
 In a struct, the fields are checked before the rules, so the pointees of the aims that its fields
 hold are claimed before those of its own aims; and what a pointee stores before its value is checked

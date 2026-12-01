@@ -176,8 +176,8 @@ What is planned, each with what it would allow.
   value of the other.** For bytes that fail the rule, each variant computes it, unless a later
   variant computes it once for both ([What the view functions
   check][macro@Pun#what-the-view-functions-check]). Planned: skipping the later variants whose
-  same rule failed, over the same extent at the same place. The check then reports which rule
-  failed, where it now returns a `bool` that the optimizer folds.
+  same rule failed, over the same extent at the same place, so that a view computes each such rule
+  once.
 - **Checked front and back of a typed value** (`try_head` and so on). [`head`], [`tail`] and
   their forms prove or are refused. For bytes, [`from_head`] and [`from_tail`] check. Planned:
   forms of `head` and `tail` that check what they cannot prove.

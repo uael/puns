@@ -67,8 +67,8 @@ The message of a refused pun starts with `cannot pun:` and says why. When the ca
 the message names that byte of the target. A message names only the first cause that `puns` finds.
 It looks for them in this order: an [eager aim](#eager-aims) that the function cannot keep, the
 sizes, an unspecified layout, padding, no value of the source valid for the target, a check that the
-function cannot make, then the alignment. For a `&mut`, what a write leaves comes last. Fixing one
-cause may therefore reveal the next.
+function cannot make, then the alignment. For a `&mut`, an eager aim of the source or the target,
+then what a write leaves, come after these. Fixing one cause may therefore reveal the next.
 
 ### Sizes
 

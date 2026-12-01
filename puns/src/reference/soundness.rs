@@ -3,6 +3,13 @@
 //! [`Layout::is_inhabited`]: layout::Layout::is_inhabited
 //! [`Layout::padding`]: layout::Layout::padding
 //! [`Pun`]: Pun
+//! [`aim_mut`]: aim_mut
+//! [`InPlace`]: InPlace
+//! [in-place-unsafe]: InPlace#values-made-by-unsafe-code
+//! [aims]: super::aims
+//! [aims#checking-an-aim]: super::aims#checking-an-aim
+//! [api#no-eager-aim]: super::api#no-eager-aim
+//! [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 //! [`zeroed`]: zeroed
 //! [bytes]: super::rules#reading-the-bytes-of-the-value
 //! [limits#not-yet]: super::limits#not-yet

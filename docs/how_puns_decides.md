@@ -45,7 +45,9 @@ keep their fields private, and their constructors check these invariants.
 What a struct asks of its values with `#[pun(valid(..))]` and with its rules is a *requirement*. The
 type does not enforce it: code can write its fields directly or through a pun, private fields
 included. `puns` checks a requirement only when it reads bytes. After a write, a getter of
-`#[pun(get(..))]` may panic, and a [region][macro@Pun#regions] may no longer fit in its field.
+`#[pun(get(..))]` may panic, and a [region][macro@Pun#regions] may no longer fit in its field. An
+eager [aim](#aims) is not a requirement but a guarantee, since no safe code makes or writes a value
+that holds one ([Eager aims][soundness#eager-aims]).
 
 The analysis relies only on validity. A pun makes a `D` only from bytes that are a valid `D`, and a
 reference to a `D` only at an address [properly aligned] for `D`. The requirements of `D` hold of
@@ -159,7 +161,7 @@ struct Required(#[pun(valid(..=0x7f))] pub u8);
 let required: &[Required] = puns::from_bytes(b"hi").unwrap();
 assert_eq!(puns::try_pun_ref::<[Required], str>(required), Ok("hi"));
 
-// Reading bytes as `u8in<0, 0x7f>` is checked. Reading that as a `str` is proven.
+// Reinterpreting bytes as `u8in<0, 0x7f>` is checked. Reinterpreting that as a `str` is proven.
 let guaranteed: &[u8in<0, 0x7f>] = puns::from_bytes(b"hi").unwrap();
 let text: &str = puns::pun_ref(guaranteed);
 assert_eq!(text, "hi");
@@ -206,6 +208,7 @@ without variants are uninhabited.
 [rules]: rules.md
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
+[soundness#eager-aims]: soundness.md#eager-aims
 [layout]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/index.html
 [layouts]: layouts.md
 [what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents

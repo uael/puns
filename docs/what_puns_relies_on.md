@@ -108,8 +108,8 @@ the build fails.
 fields][derive#enums-with-fields] requires. A *direct tag* is all the bytes before the first field
 of any variant, with one value for each variant. A *niche* is a scalar in the fields of the largest
 variant that no field of another variant covers: the values that are valid for its field are that
-variant, and each other value is one other variant, or no value. `rustc` has laid out enums this way
-since 2017 for one variant with fields, and since Rust 1.65 for several.
+variant, and each other value is one other variant, or no value. `rustc` has used a niche for
+several variants with fields since Rust 1.65 ([#94075][niche-pr]).
 
 The derive finds the tag by *experiments* in const evaluation on the sample of each variant, so the
 tag is where `rustc` put it. The experiments verify what they assume, among which that no byte
@@ -294,3 +294,4 @@ future.
 [testing#the-model-check]: testing.md#the-model-check
 [testing#the-record-of-verdicts]: testing.md#the-record-of-verdicts
 [trust#attribute-macros-below-the-derive]: trust.md#attribute-macros-below-the-derive
+[niche-pr]: https://github.com/rust-lang/rust/pull/94075

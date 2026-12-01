@@ -16,6 +16,7 @@
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
 //! [layout]: layout
 //! [layouts]: super::layouts
+//! [soundness#eager-aims]: super::soundness#eager-aims
 //! [what_puns_relies_on#what-rust-documents]: super::what_puns_relies_on#what-rust-documents
 //! [limits#not-yet]: super::limits#not-yet
 //! [`size_of_val`]: core::mem::size_of_val

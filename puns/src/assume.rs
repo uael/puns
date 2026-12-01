@@ -2,15 +2,15 @@
 //! compile time against what the experiments find.
 //!
 //! Rust does not specify the layout of an enum of the `Rust` representation, but `rustc` lays it
-//! out by one algorithm, from the layouts of the fields of its variants, and that algorithm has not
-//! changed since Rust 1.65. Without the `unstable` feature, `puns` assumes that layout where the
-//! algorithm gives the same bytes in every layout that Rust allows for the fields, and nothing
-//! depends on an order that `-Zrandomize-layout` draws. Where the assumption applies, the layout
-//! that it gives is computed here, from the layouts of the fields and the alignments of the
-//! integers of the target, and compared with the layout that [`discover`](crate::discover) finds
-//! by experiments. If they differ, the build fails: a compiler that lays the enum out otherwise
-//! does not change a verdict, it refuses to compile. Elsewhere the layout stays one that Rust
-//! leaves to the compiler ([`Layout::unspecified`]), proven only by the same type.
+//! out by one algorithm, from the layouts of the fields of its variants. Without the `unstable`
+//! feature, `puns` assumes that layout where the algorithm gives the same bytes in every layout
+//! that Rust allows for the fields, and nothing depends on an order that `-Zrandomize-layout`
+//! draws. Where the assumption applies, the layout that it gives is computed here, from the layouts
+//! of the fields and the alignments of the integers of the target, and compared with the layout
+//! that [`discover`](crate::discover) finds by experiments. If they differ, the build fails: a
+//! compiler that lays the enum out otherwise does not change a verdict, it refuses to compile.
+//! Elsewhere the layout stays one that Rust leaves to the compiler ([`Layout::unspecified`]),
+//! proven only by the same type.
 //!
 //! `Option<T>` and `Result<T, E>` are such enums, and go through the same code
 //! ([`std_enums`](crate::std_enums)). An enum without fields is a scalar, whose assumption is

@@ -3,8 +3,9 @@
 A pun gives a value of a type only from bytes that are a [valid] value of that type. The analysis
 proves it at compile time, or a check proves it at run time. A check reads only bytes that are
 initialized in the source: those that the analysis leaves to it, and the proven parts that share a
-check with them ([Reading the bytes of the value][bytes]). `puns` never relies on a [rule] for
-memory safety: a rule that no longer holds gives wrong values or a panic, never undefined behavior.
+check with them ([Reading the bytes of the value][bytes]). `puns` relies on one [rule] for memory
+safety, an eager aim, which its type enforces ([Eager aims](#eager-aims)). Any other rule that no
+longer holds gives wrong values or a panic, never undefined behavior.
 
 The analysis compares the layouts that the implementations of [`Pun`] give: those of `puns` for the
 types of `core` that it supports, and those of the derive for other types ([What the derive
@@ -23,6 +24,27 @@ not checked again. So if the source does not meet its own requirements, because 
 its fields or `zeroed` made it, the target does not meet them either. A part proven this way is
 still read where it shares a check with another part ([Reading the bytes of the value][bytes]),
 and that check fails on a source whose requirement safe code broke.
+
+## Eager aims
+
+An eager [aim][aims] is the one rule that `puns` relies on: the safe method that reads its pointee
+follows it without a check. So an eager aim is not a requirement but a guarantee of its type, which
+holds for these reasons:
+
+- No safe code makes a value that holds an eager aim. The field of the aim is an [`InPlace`], which
+  no code but `puns` makes, and no function of `puns` returns such a value or gives a `&mut` to or
+  from one ([No eager aim][api#no-eager-aim]).
+- `puns` gives a `&` to such a value only after its check found the pointee in the bytes that hold
+  both, or where the same aim at the same place of the source proves it ([Checking an
+  aim][aims#checking-an-aim]).
+- The read follows the reference to the value, whose provenance covers the pointee under the model
+  that `puns` follows ([The provenance of a reference to a value with an eager
+  aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]).
+- Unsafe code that makes such a value, or gives a `&mut` to one, takes the obligation that the
+  [`InPlace`] states ([Values made by unsafe code][in-place-unsafe]), and writes a pointee with
+  [`aim_mut`], under its `# Safety`.
+
+The `# Safety` of [`Pun`] states this guarantee for every `Pun` type.
 
 ## Padding and `MaybeUninit`
 
@@ -176,6 +198,13 @@ assert_eq!(odd.get(), 3);
 [`Layout::is_inhabited`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Layout.html#method.is_inhabited
 [`Layout::padding`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Layout.html#method.padding
 [`Pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pun.html
+[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.aim_mut.html
+[`InPlace`]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.InPlace.html
+[in-place-unsafe]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.InPlace.html#values-made-by-unsafe-code
+[aims]: aims.md
+[aims#checking-an-aim]: aims.md#checking-an-aim
+[api#no-eager-aim]: api.md#no-eager-aim
+[what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 [`zeroed`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.zeroed.html
 [bytes]: rules.md#reading-the-bytes-of-the-value
 [padding]: how_puns_decides.md#layouts-and-rules

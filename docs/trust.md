@@ -101,8 +101,7 @@ type, or the type does not compile.
 The identity of a type says whether two parts, or the pointees of two eager aims, are of the same
 type ([The same type][same]). It is a literal that the derive writes, passed to an associated
 function of the type of identities, which `Layout::PIN` fixes. No path chooses it, neither the
-path of `puns` nor `::core`. The identities of the parameters of a generic type are
-`<T as Pun>::ID`, of the `Pun` that the type implements. The literal names:
+path of `puns` nor `::core`. The literal names:
 
 - The crate being compiled, by the inputs of its `StableCrateId`, which the derive reads from the
   arguments of the `rustc` process that runs it: the name of the crate, whether it is an
@@ -118,6 +117,10 @@ path of `puns` nor `::core`. The identities of the parameters of a generic type 
 - The name of the type, and the number of its derive in that compilation.
 - The copy of the derive, as a hash of a `TypeId` of it. A compilation may load two copies, such
   as a `puns-derive` of the registry and one of a git repository, which each number their derives.
+
+An instance of a generic type is named, in addition, by the identity of each of its type
+parameters, `<T as Pun>::ID` of the `Pun` that the type implements, and the value of each of its
+const parameters, in order. Its lifetimes do not count.
 
 The derive is a library in `rustc`, with its own `std`, which has the arguments of the process on
 Windows, on Apple systems and on Linux with glibc. Elsewhere the derive reads them where the system

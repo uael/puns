@@ -137,10 +137,11 @@ assert_eq!(buffer[1], 63);
 
 Rules can also compute other checksums, read variable-length integers and `walk` a chain of
 headers ([The language of rules][rules]), and the [derive's documentation][derive] lists the other
-attributes. A rule is checked when `puns` reads the bytes, and the fields stay writable afterwards:
-`puns` never relies on a rule for memory safety ([requirements]). A struct can also point at
+attributes. A rule is checked when `puns` reads the bytes, and the fields stay writable afterwards,
+so `puns` doesn't rely on such a rule for memory safety ([requirements]). A struct can also point at
 another place of the bytes it was read from, as the self-relative pointers of `nearest` do, and
-`puns` checks the value there when it checks the struct ([Aims][aims]).
+`puns` checks the value there when it checks the struct ([Aims][aims]). No safe code can write such
+a pointer, so it's the one rule that `puns` relies on ([Soundness]).
 
 ### Reading one of several types
 
@@ -237,9 +238,9 @@ potion would read as a key.
 
 ### Going further
 
-The functions of `puns` are in this table. Each row says what is read, a typed value or bytes, and
-whether the function checks at run time. Each column says how much is read: the whole, the front,
-or the back.
+The functions of `puns` are in this table. Each row says what is reinterpreted, a typed value or
+bytes, and whether the function checks at run time. Each column says how much is reinterpreted:
+the whole, the front, or the back.
 
 |                                  | Whole                              | Front                          | Back                           |
 |----------------------------------|------------------------------------|--------------------------------|--------------------------------|
@@ -247,9 +248,10 @@ or the back.
 | a typed value, checking          | [`try_pun`][try_pun], [`try_pun_ref`][try_pun_ref], [`try_pun_mut`][try_pun_mut] | | |
 | bytes, checking                  | [`from_bytes`][from_bytes], [`from_bytes_mut`][from_bytes_mut] | [`from_head`][from_head], [`from_head_mut`][from_head_mut] | [`from_tail`][from_tail], [`from_tail_mut`][from_tail_mut] |
 
-Two functions make no pun. [`zeroed`][zeroed] returns a value whose fields and elements are all
+Four functions make no pun. [`zeroed`][zeroed] returns a value whose fields and elements are all
 zero bytes. [`aim_mut`][aim_mut] writes the pointee of an eager aim from a pointer to the bytes that
-hold both ([Aims][aims]).
+hold both ([Aims][aims]). [`crc32`][crc32] and [`sum16`][sum16] are two of the checksums that rules
+compute, for your own code.
 
 - [`Pun`][trait-pun] is the trait of the types that `puns` works with: numbers and other scalars,
   arrays, slices, `str`, tuples and other types of `core`, and the types that derive it. Its page
@@ -261,6 +263,9 @@ hold both ([Aims][aims]).
   payload of a message, and gives the values of the tag that select it.
 - [`Error`][error-type] says which check failed: the alignment, the size, the values, or the limit
   of the check of pointees.
+- [`InPlace`][InPlace], [`Thin`][Thin], [`Pointee`][Pointee], [`Metadata`][Metadata],
+  [`AimOf`][AimOf] and [`AIM_PARTS`][AIM_PARTS] declare and bound the aims of a struct
+  ([Aims][aims]).
 - [`num`][num] has numbers of a fixed byte order, and integers restricted to some values.
 - [`layout`][layout] has the types that describe a layout, and the checksums.
 - The [reference] explains how `puns` decides, teaches the attributes and the rules from examples,
@@ -434,6 +439,14 @@ additional terms or conditions.
 [from_tail_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.from_tail_mut.html
 [zeroed]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.zeroed.html
 [aim_mut]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.aim_mut.html
+[crc32]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/fn.crc32.html
+[sum16]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/fn.sum16.html
+[InPlace]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.InPlace.html
+[Thin]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.Thin.html
+[Pointee]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pointee.html
+[Metadata]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Metadata.html
+[AimOf]: https://docs.rs/puns/0.3.0-beta.1/puns/struct.AimOf.html
+[AIM_PARTS]: https://docs.rs/puns/0.3.0-beta.1/puns/constant.AIM_PARTS.html
 [changelog]: https://github.com/uael/puns/blob/v0.3.0-beta.1/CHANGELOG.md
 [examples]: https://github.com/uael/puns/tree/v0.3.0-beta.1/puns/examples
 [media]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/media.rs

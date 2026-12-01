@@ -227,6 +227,13 @@ jobs:
       # The links of the README and of `docs/` name the version of `puns`, and their targets are
       # there, the sections of the documentation just built included.
       - run: cargo xtask links --check
+      # The package of `puns` holds the chapters that `puns/src/reference` includes, through the
+      # symbolic link `puns/docs`. Listing the package builds nothing.
+      - run: |
+          files=$(cargo package -p puns --list)
+          for chapter in docs/*.md; do
+            grep -qx "$chapter" <<< "$files" || { echo "$chapter is not packaged"; exit 1; }
+          done
 
   # With the `unstable` feature: the targets that require it, the code under it. A job of its own,
   # since both runs of Clippy in one job took about 45 seconds.
