@@ -1,7 +1,10 @@
 # Aims
 
-`puns` checks and reads an [aim][how_puns_decides#aims] and its pointee as follows. An aim
-([`layout::Aim`]) says three things:
+An [aim][how_puns_decides#aims] lets a struct point at another value of the bytes it was read from,
+its pointee: a self-relative pointer, as [`nearest`] stores them, or a region of the tail of the
+struct. `puns` checks the pointee of an eager aim with the struct, so that a safe method reads it
+without a check, and that of a lazy one when it is read. An aim ([`layout::Aim`]) says three
+things:
 
 - Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
   plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
@@ -44,19 +47,17 @@ copy](#the-order-of-the-pointees) shares no byte with another, so the time of a 
 the bytes. A pointee at the cursor is within its struct and shares no byte with the other
 pointees there, so regions nest at any depth that the parts allow.
 
-A value that holds an eager aim exists only where its pointee was checked, so code reads the
-pointee without a check, through a safe method that the derive writes. This is why no function
-makes such a value: the value would not be at the place where its pointee was checked. No function
-gives a `&mut` to or from one either, since a write could move it away from its pointee, and a
-`try_` function checks one only from a source whose bytes are all initialized, since the check
-reads the pointee in them. [No eager aim][api#no-eager-aim] and [Bytes for a
-pointee][api#bytes-for-a-pointee] state these conditions. Only the same aim, at the same place of
-the source, with a pointee of the same identity, proves one, since its pointee was checked where
-the source was made. An instance of a generic type has an identity only if its parameters are
-bounded by `Pun` ([The same type][layouts#the-same-type]), so a `Pair<O: Pun>` that points at a
-`Pair<O>` proves itself, and a `Pair<O>` with an unbounded `O` does not. A union does not hold an
-eager aim: which of its fields its bytes are would depend on pointees that a check checks after
-it.
+A value that holds an eager aim exists only where its pointee was checked, so code reads the pointee
+without a check, through a safe method that the derive writes. This is why no function makes such a
+value: the value would not be at the place where its pointee was checked. No function gives a `&mut`
+to or from one either, since a write could move it away from its pointee, and a `try_` function
+checks one only from a source whose bytes are all initialized, since the check reads the pointee in
+them. [No eager aim][api#no-eager-aim] and [Bytes for a pointee][api#bytes-for-a-pointee] state
+these conditions. Only the same aim, at the same place of the source, with a pointee of the same
+identity, proves one, since its pointee was checked where the source was made. So a `Pair<O: Pun>`
+that points at a `Pair<O>` proves itself, and a `Pair<O>` with an unbounded `O` does not ([Generic
+types][macro@Pun#generic-types]). A union does not hold an eager aim: which of its fields its bytes
+are would depend on pointees that a check checks after it.
 
 A lazy aim, at the cursor, requires only that its pointee fits in the tail, since the next one
 starts where it ends. The type of the pointee does not affect the value of the struct, nor a proof,
@@ -160,7 +161,7 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee
 [api#no-eager-aim]: api.md#no-eager-aim
 [how_puns_decides#aims]: how_puns_decides.md#aims
-[layouts#the-same-type]: layouts.md#the-same-type
+[macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#generic-types
 [limits#bounds-of-the-checks]: limits.md#bounds-of-the-checks
 [macro@Pun#aims]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#aims
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions

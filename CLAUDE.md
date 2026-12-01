@@ -73,14 +73,11 @@ feature only).
 
 Under Miri, a test that loops runs a fraction of its iterations (`cfg!(miri)`), since Miri is there
 for each unsafe path, not each value. A test file that is not for Miri starts with
-`#![cfg(not(miri))]` and says why. The tests of the reads of pointees, the module `reads` of
-`puns/tests/aims.rs`, run with tree borrows only
-([why](docs/what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)), so
-the Miri jobs of 32 bits and big-endian skip them (`--skip reads::`) and run them with tree borrows
-apart. CI gives Miri the other files by name, since Miri takes a second to start each test binary,
-even one that runs nothing. Balance the parts of a Miri run by the time that passes for each test
-binary in the log of the job, since the time that Miri reports for a test is not that one. The Miri
-jobs cache the standard library that Miri builds and the sources it builds it from, since Miri
+`#![cfg(not(miri))]` and says why. [Miri](docs/testing.md#miri) says which tests run with tree
+borrows only. CI gives Miri the other files by name, since Miri takes a second to start each test
+binary, even one that runs nothing. Balance the parts of a Miri run by the time that passes for each
+test binary in the log of the job, since the time that Miri reports for a test is not that one. The
+Miri jobs cache the standard library that Miri builds and the sources it builds it from, since Miri
 builds it again when the modification time of a source changes, which a fresh install of the
 toolchain does.
 
@@ -91,8 +88,8 @@ for that.
 
 ## The documentation
 
-The chapters of the reference are the files `docs/<chapter>.md`, which
-`puns/src/reference/<chapter>.rs` includes, so they are read on GitHub and on docs.rs.
+The chapters of the reference are the files `docs/<chapter>.md`, read on GitHub and on docs.rs
+([`puns/CLAUDE.md`](puns/CLAUDE.md#where-the-design-is-written) says how).
 [`xtask/src/links.rs`](xtask/src/links.rs) states how their links and those of the README are
 written, and what `cargo xtask links --check` checks in CI. It checks no link to another site, and
 no link of a `CLAUDE.md` file or of a comment. `cargo doc` with `-D warnings` checks the intra-doc

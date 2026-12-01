@@ -150,11 +150,9 @@ which the source proves a field after the first. Whatever the earlier fields do 
 field does, so the union accepts every value of the source. The pun then compiles only if every
 byte under the part is initialized in the source.
 
-Niches are not guaranteed beyond what `core` documents of the representation of `Option` and
-`Result`, and the ABI compatibility that Rust documents of an option-like enum does not say where
-its other variant is ([What Rust documents][what_puns_relies_on#what-rust-documents]). So `puns`
-assumes the niches of `Option<bool>` and of `enum Ticket { Free, Paid(NonZero<u32>) }` alike, and
-checks them when compiling ([What `puns` assumes](#what-puns-assumes)).
+Rust guarantees few niches ([What Rust documents][what_puns_relies_on#what-rust-documents]), so
+`puns` assumes the niches of `Option<bool>` and of `enum Ticket { Free, Paid(NonZero<u32>) }` alike
+([What `puns` assumes](#what-puns-assumes)).
 
 ## What `puns` assumes
 
@@ -251,13 +249,11 @@ But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
 `struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
 `Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently. The derive makes the
 identity of a type as [The identity of a type and the compiler][trust-identity] says, from what no
-path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. The derive can name the
-identity of a type parameter only if the parameter is bounded by `Pun` where it sees it. It sees the
-bounds of the parameter (`<T: Pun>`), the `where` clause, `#[pun(bound(..))]`, and the bound that it
-adds for a field of type `T`. A generic type with a type parameter that is not, such as one that is
-only in a `PhantomData<T>`, has no identity, nor have a `PhantomData` and a [`Scalar`] implemented
-by hand, nor a type with a parameter that has none. A part with an unspecified layout that holds one
-of them proves itself only with the feature, unless it is proven field by field, and the refusal
+path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A generic type that
+derives `Pun` has an identity only where its type parameters are bounded as [Generic
+types][macro@Pun#generic-types] says. A `PhantomData` and a [`Scalar`] implemented by hand have
+none, nor has a type with a parameter that has none. A part with an unspecified layout that holds
+one of them proves itself only with the feature, unless it is proven field by field, and the refusal
 says so. A type whose parts all have the same layout in every build, such as a generic `repr(C)`
 struct of a `u8` and a `PhantomData<T>`, needs no identity. A part that holds a scalar of
 [`Spec::maybe_uninit`] is the same type as nothing, itself included. Two parts with an unspecified
@@ -289,3 +285,4 @@ never have one identity.
 [trust-identity]: trust.md#the-identity-of-a-type-and-the-compiler
 [tag]: what_puns_relies_on.md#the-tag-of-an-enum-of-the-rust-representation
 [unspecified layout]: how_puns_decides.md#unspecified-layouts
+[macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#generic-types

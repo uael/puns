@@ -1,6 +1,6 @@
 # puns
 
-[![CI](https://github.com/uael/puns/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/uael/puns/actions/workflows/ci.yml?query=branch%3Amain)
+[![CI][ci-badge]][ci]
 [![docs.rs](https://img.shields.io/docsrs/puns/0.3.0-beta.1)](https://docs.rs/puns/0.3.0-beta.1)
 [![crates.io](https://img.shields.io/crates/v/puns)](https://crates.io/crates/puns/0.3.0-beta.1)
 [![license](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue)](#license)
@@ -322,10 +322,10 @@ errors] what to expect of the messages.
 ### Performance
 
 The chart shows the time of each check by `puns` relative to the same check written by hand. The
-main cost is the time to build. [Performance][performance-time] has the numbers and how they were
-measured, and the chapter has the machine code and the build times.
+main cost is the time to build. [Measured performance][performance-time] has the numbers and how
+they were measured, and the chapter has the machine code and the build times.
 
-[![Time of each check by puns, relative to the same check written by hand](https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.1/docs/charts/checks.svg)][performance]
+[![Time of each check by puns, relative to the same check written by hand][chart]][performance]
 
 ### Safety and testing
 
@@ -394,6 +394,9 @@ additional terms or conditions.
 [rules]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/rules.md
 [aims]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/aims.md
 [performance]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md
+[chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.1/docs/charts/checks.svg
+[ci-badge]: https://github.com/uael/puns/actions/workflows/ci.yml/badge.svg?branch=main
+[ci]: https://github.com/uael/puns/actions/workflows/ci.yml?query=branch%3Amain
 [performance-time]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md#time
 [comparison]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/performance.md#compared-with-zerocopy-and-bytemuck
 [rust]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/what_puns_relies_on.md

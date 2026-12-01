@@ -1,4 +1,4 @@
-error[E0080]: evaluation panicked: zero is not a valid value of this type, or does not meet its `valid(..)` ranges
+error[E0080]: evaluation panicked: zero is not a valid value of this type, or does not meet its `valid(..)` ranges.
  --> $RUST/core/src/panic.rs
   |
   = note: evaluation of `puns::zeroed::<Level>::{constant#0}` failed here
@@ -7,7 +7,7 @@ error[E0080]: evaluation panicked: zero is not a valid value of this type, or do
   |
   | /     assert!(
   | |       T::LAYOUT.zeroable(false),
-  | |       "zero is not a valid value of this type, or does not meet its `valid(..)` ranges"
+  | |       "zero is not a valid value of this type, or does not meet its `valid(..)` ranges."
   | |     );
   | |_____- in this macro invocation
 
@@ -17,7 +17,7 @@ note: erroneous constant encountered
   | /   const {
   | |     assert!(
   | |       T::LAYOUT.zeroable(false),
-  | |       "zero is not a valid value of this type, or does not meet its `valid(..)` ranges"
+  | |       "zero is not a valid value of this type, or does not meet its `valid(..)` ranges."
 ... |
   | |     );
   | |   };

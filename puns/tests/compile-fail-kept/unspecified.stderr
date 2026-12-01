@@ -202,7 +202,7 @@ note: the above error was encountered while instantiating `fn puns::as_bytes::<(
 
 error[E0080]: evaluation panicked:
               cannot pun: what may be written through the `&mut` must leave a valid source, which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation): the analysis does not tell what a write leaves there.
-              Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`.
+              Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
 
     --> src/lib.rs
      |

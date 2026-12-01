@@ -3247,7 +3247,8 @@ pub const fn mutable_part(
   }
   // A target that takes as many elements as fit may end anywhere in the source: within an enum
   // or a string, which `cut` cannot see without an end.
-  if end == usize::MAX && !matches!(fit.exact, Exact::Always)
+  if end == usize::MAX
+    && !matches!(fit.exact, Exact::Always)
     && let Some(why) = tagged(a)
   {
     return Some(why);

@@ -19,7 +19,7 @@
 //! [api#bytes-for-a-pointee]: super::api#bytes-for-a-pointee
 //! [api#no-eager-aim]: super::api#no-eager-aim
 //! [how_puns_decides#aims]: super::how_puns_decides#aims
-//! [layouts#the-same-type]: super::layouts#the-same-type
+//! [macro@Pun#generic-types]: macro@Pun#generic-types
 //! [limits#bounds-of-the-checks]: super::limits#bounds-of-the-checks
 //! [macro@Pun#aims]: macro@Pun#aims
 //! [macro@Pun#regions]: macro@Pun#regions

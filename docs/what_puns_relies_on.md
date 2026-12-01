@@ -7,9 +7,9 @@ valid is valid, and behaviors of `rustc`. Each of these facts is below, with wha
 
 ## What Rust documents
 
-Each row is a guarantee that `puns` relies on, and where Rust states it: "R" is the
-[Reference][reference] and "C" the documentation of [`core`], both of Rust 1.99, the minimum
-version of `puns`, since the guarantee must hold there. One guarantee is only in the nightly
+Each row is a guarantee that `puns` relies on, and where Rust states it: "R" is the [Rust
+Reference][rust-reference] and "C" the documentation of [`core`], both of Rust 1.99, the minimum
+version of `puns`, since the guarantee must hold there. One guarantee is only in the nightly Rust
 Reference, and one only from 1.100, as marked.
 
 | Guarantee | Where |
@@ -121,11 +121,9 @@ and does not guess.
 ### The layout that `puns` assumes
 
 Without the `unstable` feature, `puns` assumes how `rustc` lays out most enums of the `Rust`
-representation, `Option` and `Result` included, from the layouts of the fields of their variants,
-which no documentation states ([What `puns` assumes][layouts#what-puns-assumes]). It relies on it
-only to count the layout that the experiments found as the same in every layout that Rust allows,
-and only after a check when compiling shows that `rustc` laid the enum out as assumed. A compiler
-that lays one out otherwise makes the build fail, so a wrong assumption is never unsound.
+representation, `Option` and `Result` included, which no documentation states. [What `puns`
+assumes][layouts#what-puns-assumes] says what it assumes, and why a wrong assumption fails to
+compile.
 
 ### The discriminant of an enum of the `Rust` representation
 
@@ -224,7 +222,7 @@ padding". On `nightly-2026-11-17`, it shuffles the order of the fields and does 
 ([`rustc_abi`][shuffle]), so it changes no alignment. Its comment says that it may do more in the
 future.
 
-[reference]: https://doc.rust-lang.org/1.99.0/reference/
+[rust-reference]: https://doc.rust-lang.org/1.99.0/reference/
 [`core`]: https://doc.rust-lang.org/1.99.0/core/
 [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
 [randomize]: https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/randomize-layout.html

@@ -16,6 +16,7 @@
 //! [tag]: super::what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation
 //! [trust-identity]: super::trust#the-identity-of-a-type-and-the-compiler
 //! [unspecified layout]: super::how_puns_decides#unspecified-layouts
+//! [macro@Pun#generic-types]: macro@Pun#generic-types
 #![doc = include_str!("../../docs/layouts.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.
