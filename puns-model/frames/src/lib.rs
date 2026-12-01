@@ -291,9 +291,11 @@ const fn region_bytes(depth: usize) -> Bytes {
 
 shape!(region, region_padded, Region, region_bytes);
 
-/// A `Nest` whose aim is the deepest expression: 4 walks, one in another, each of whose
-/// expressions has 256 operations, the most that a rule may have, the innermost with each function
-/// of a rule whose operation calls others. Its value is `off`.
+/// A `Nest` whose aim is the deepest expression.
+///
+/// The expression nests 4 walks, one in another, each of whose expressions has 256 operations, the
+/// most that a rule may have, the innermost with each function of a rule whose operation calls
+/// others. Its value is `off`.
 #[derive(Pun)]
 #[repr(C)]
 pub struct Worst {
