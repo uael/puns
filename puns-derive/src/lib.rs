@@ -2831,9 +2831,11 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   which no documentation states (`docs/what_puns_relies_on.md`, "A value whose fields are
       //   valid"). The field of an eager aim is an `InPlace<T>`, which `item` requires too, and
       //   which is `repr(transparent)` over its `T` and has no other invariant, so its layout is
-      //   that of `T`. Rules are requirements of `puns`, never of the language.
+      //   that of `T`. Rules other than eager aims are requirements of `puns`, never of the
+      //   language.
       // - An eager aim says that every value holds a valid pointee where its expression says. No
-      //   code makes an `InPlace`, so no safe code makes a value of the struct, which exists only
+      //   code but `puns` makes an `InPlace`, and `puns` makes one only in the samples that it
+      //   reads at compile time, so no safe code makes a value of the struct, which exists only
       //   where `puns` checked its pointee, or where unsafe code put it.
       // - `Fields` lists the fields in order (see the markers above). `Rules` lists the rules that
       //   have an expression or are aims (the regions, whose pointee is `[u8]`, and the eager

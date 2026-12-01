@@ -3207,6 +3207,9 @@ pub const PART_RULE: &str = "a struct of the source that has a rule (a size, a l
 /// Why a `&mut` to a part is refused when it covers only a part of an enum of the source.
 pub const PART_ENUM: &str = "an enum of the source is only partly covered by the `&mut`: what its \
                              tag says of the bytes on one side depends on the other";
+/// Why a `&mut` to a part is refused when it covers only a part of a union of the source.
+pub const PART_UNION: &str = "a union of the source is only partly covered by the `&mut`: the \
+                              field that its bytes hold depends on the bytes on both sides";
 /// Why a `&mut` to a part is refused when it covers only a part of a string of the source.
 pub const PART_PATTERN: &str = "a string of the source is only partly covered by the `&mut`: what \
                                 is written must be valid with what follows it";
@@ -3225,9 +3228,9 @@ pub const PART_PATTERN: &str = "a string of the source is only partly covered by
 /// # Errors
 ///
 /// Returns [`MUTABLE`] if a source may be smaller than `b`, or if a value of `b` is not valid for
-/// `a`. Returns the reason of [`cut`] if something of `a` depends on the bytes. Returns
-/// [`PART_ENUM`] if a target that takes as many elements as fit may end within an enum or a string
-/// of `a`.
+/// `a`. Returns the reason of [`cut`] if something of `a` depends on the bytes. Returns the reason
+/// of [`tagged`] if a target that takes as many elements as fit may end within an enum, a union or
+/// a string of `a`.
 pub const fn mutable_part(
   a: &'static Layout,
   b: &'static Layout,
@@ -3244,8 +3247,10 @@ pub const fn mutable_part(
   }
   // A target that takes as many elements as fit may end anywhere in the source: within an enum
   // or a string, which `cut` cannot see without an end.
-  if end == usize::MAX && !matches!(fit.exact, Exact::Always) && is_tagged(a) {
-    return Some(PART_ENUM);
+  if end == usize::MAX && !matches!(fit.exact, Exact::Always)
+    && let Some(why) = tagged(a)
+  {
+    return Some(why);
   }
   if relate_at(b, shift, a, 0, shift, end, Checked::No).infallible() { None } else { Some(MUTABLE) }
 }
@@ -3306,7 +3311,7 @@ const fn cut(
     }
     Kind::Enum(enumeration) => {
       if base < lo || end > hi {
-        return Some(PART_ENUM);
+        return tagged(layout);
       }
       // Within the bytes: a variant is written whole, but some may have rules.
       let mut i = 0;
@@ -3359,7 +3364,7 @@ const fn cut(
         }
         return None;
       }
-      if !is_tagged(elem) {
+      if tagged(elem).is_none() {
         return None;
       }
       // Only the elements at either end of the bytes may be cut.
@@ -3416,22 +3421,23 @@ const fn has_rules(layout: &'static Layout) -> bool {
   }
 }
 
-/// Returns whether `layout` holds an enum with fields, a union or a pattern (bytes whose validity
-/// depends on other bytes).
-const fn is_tagged(layout: &'static Layout) -> bool {
+/// Returns why a `&mut` may not cover only a part of the first enum, union or pattern (bytes whose
+/// validity depends on other bytes) that `layout` holds, or `None` if it holds none.
+const fn tagged(layout: &'static Layout) -> Option<&'static str> {
   match layout.kind {
-    Kind::Enum(_) | Kind::Pattern(_) => true,
+    Kind::Enum(enumeration) => Some(if enumeration.union { PART_UNION } else { PART_ENUM }),
+    Kind::Pattern(_) => Some(PART_PATTERN),
     Kind::Struct(fields, _) => {
       let mut i = 0;
       while i < fields.len() {
-        if is_tagged(fields[i].layout) {
-          return true;
+        if let Some(why) = tagged(fields[i].layout) {
+          return Some(why);
         }
         i += 1;
       }
-      false
+      None
     }
-    Kind::Array(elem, _) | Kind::Slice(elem) => is_tagged(elem),
-    Kind::Scalar(_) => false,
+    Kind::Array(elem, _) | Kind::Slice(elem) => tagged(elem),
+    Kind::Scalar(_) => None,
   }
 }

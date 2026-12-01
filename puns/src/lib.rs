@@ -690,8 +690,9 @@ pub unsafe trait Scalar {
 /// - The layout is that of `Self`: its size, its alignment, the offset of each field, the values
 ///   that each scalar may hold, and its rules.
 /// - Every value of `Self` holds what the layout says every value holds, apart from its rules, and
-///   every value that the layout accepts apart from its rules is a valid `Self`. Rules are
-///   requirements of `puns`, not of the language: safe code may make a value that breaks them.
+///   every value that the layout accepts apart from its rules is a valid `Self`. Rules other than
+///   eager aims are requirements of `puns`, not of the language: safe code may make a value that
+///   breaks them. The last item below makes an eager aim a guarantee.
 /// - The lists are the layout's: its fields if it is a struct, its variants if it is an enum or a
 ///   union, and its element if it is an array or a slice. `puns` reads no other list, which may
 ///   then be anything. The list of the rules names the type of the pointee of each aim. The checks
@@ -1933,7 +1934,8 @@ const UNSPECIFIED: &str = "the pun depends on a part of the source or of the tar
 const UNSPECIFIED_MUT: &str = "what may be written through the `&mut` must leave a valid source, \
   which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` \
   representation): the analysis does not tell what a write leaves there.\nAdd `#[repr(C)]` (or \
-  `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`";
+  `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: \
+  put a `repr(C)` struct in its place, or take a `&` if nothing is written";
 
 /// A value that holds an eager aim, which no function makes.
 const EAGER_BY_VALUE: &str = "the target holds an eager aim, whose pointee is checked with it and \
@@ -3182,7 +3184,7 @@ pub const fn zeroed<T: Pun + Copy>() -> T {
   const {
     assert!(
       T::LAYOUT.zeroable(false),
-      "zero is not a valid value of this type, or does not meet its `valid(..)` ranges"
+      "zero is not a valid value of this type, or does not meet its `valid(..)` ranges."
     );
     assert!(
       layout::UNSTABLE || T::LAYOUT.zeroable(true),
@@ -3190,7 +3192,7 @@ pub const fn zeroed<T: Pun + Copy>() -> T {
        representation, `Option` or `Result` in it, whose layout `puns` does not assume: another \
        compiler, or `-Zrandomize-layout`, could choose others.\nGive the enum a primitive \
        representation, such as `#[repr(u8)]`, where it is yours, or enable the `unstable` feature \
-       of `puns`"
+       of `puns`."
     );
   };
   const {
@@ -3199,7 +3201,9 @@ pub const fn zeroed<T: Pun + Copy>() -> T {
   // SAFETY: `zeroed` requires that bytes that are all zero are a valid `T` [1]. The first assertion
   // above found that the layout of `T` accepts them apart from its rules (`Layout::zeroable`), and
   // every value that the layout accepts apart from its rules is a valid `T` (`Pun`, section
-  // Safety). Rules are requirements of `puns`, not of the language, and the result may break them.
+  // Safety). Rules other than eager aims are requirements of `puns`, not of the language, and the
+  // result may break them. The second `const` block asserts that `T` holds no eager aim, so the
+  // result meets the last item of the `# Safety` of `Pun`.
   //
   // [1] Per https://doc.rust-lang.org/1.99.0/core/mem/fn.zeroed.html:
   //

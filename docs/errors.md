@@ -192,13 +192,12 @@ let _: &mut [u8; 2] = puns::pun_mut(&mut (true, 1u8));
 
 ```text
 cannot pun: what may be written through the `&mut` must leave a valid source, which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation): the analysis does not tell what a write leaves there.
-Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`.
+Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
 ```
 
-Here the suggested fixes do not help: `#[repr(C)]` cannot be put on a tuple, and with the feature
-the pun is still refused, with the message of [Writing through `&mut`](#writing-through-mut),
-since a `u8` written over the `bool` may be 2. No function gives this `&mut`. Reading the bytes
-needs no `&mut`:
+With the feature, or a `repr(C)` struct, the pun is still refused, with the message of [Writing
+through `&mut`](#writing-through-mut), since a `u8` written over the `bool` may be 2. No function
+gives this `&mut`. Reading the bytes needs no `&mut`:
 
 ```rust
 let bytes: &[u8; 2] = puns::pun_ref(&(true, 1u8));
@@ -565,9 +564,9 @@ let mut shapes = [Shape::Rect(1, true), Shape::Circle { radius: 2 }];
 assert_eq!(shapes[0], Shape::Circle { radius: 5 });
 ```
 
-[`head_mut`] gives the same message for a target that takes as many elements as fit, and could
-end within an enum, a union or a `str` of the source, though the message names only an enum. For
-a `str`, there is no fix: a write of other bytes could leave bytes that are not UTF-8.
+[`head_mut`] refuses a target that takes as many elements as fit, and could end within an enum, a
+union or a `str` of the source, with a message that names which. For a `str`, there is no fix: a
+write of other bytes could leave bytes that are not UTF-8.
 
 ```rust,compile_fail,E0080
 let text: &mut str = String::from("text").leak();
@@ -575,7 +574,7 @@ let _: &mut [[u8; 2]] = puns::head_mut(text);
 ```
 
 ```text
-cannot pun: an enum of the source is only partly covered by the `&mut`: what its tag says of the bytes on one side depends on the other.
+cannot pun: a string of the source is only partly covered by the `&mut`: what is written must be valid with what follows it.
 ```
 
 ### Eager aims
@@ -673,7 +672,7 @@ let _ = puns::zeroed::<core::num::NonZero<u8>>();
 ```
 
 ```text
-error[E0080]: evaluation panicked: zero is not a valid value of this type, or does not meet its `valid(..)` ranges
+error[E0080]: evaluation panicked: zero is not a valid value of this type, or does not meet its `valid(..)` ranges.
 ```
 
 Without the `unstable` feature, zero bytes must not be a value only by the tags that `rustc` chose
@@ -696,7 +695,7 @@ let _ = puns::zeroed::<Pair>();
 
 ```text
 error[E0080]: evaluation panicked: zero is a value of this type only by the tags that `rustc` chose for an enum of the `Rust` representation, `Option` or `Result` in it, whose layout `puns` does not assume: another compiler, or `-Zrandomize-layout`, could choose others.
-Give the enum a primitive representation, such as `#[repr(u8)]`, where it is yours, or enable the `unstable` feature of `puns`
+Give the enum a primitive representation, such as `#[repr(u8)]`, where it is yours, or enable the `unstable` feature of `puns`.
 ```
 
 Where `puns` assumes the layout, or `core` documents it, zero bytes are a value:
