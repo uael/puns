@@ -88,46 +88,6 @@ jobs:
           echo "TESTS=$(echo $tests)" >> "$GITHUB_ENV"
       - run: ${{ matrix.run }}
 
-  # A measurement, removed before merge: the stack of a check of each shape of `tests/aims.rs`.
-  stack:
-    name: Stack (${{ matrix.os }}, ${{ matrix.profile }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
-        profile: [dev, release]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.99.1
-      - run: cat puns/tests/aims.rs .github/stack_probe.rs > puns/tests/stack_probe.rs
-      - run: >-
-          cargo test -p puns --profile ${{ matrix.profile }} --test stack_probe -- --ignored
-          --exact stack_probe --nocapture
-
-  # A measurement, removed before merge: codegen and instructions per check, here and on `main`.
-  cost:
-    name: Cost (${{ matrix.ref }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        ref: [6fe03cb, head]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: cp .github/cost.sh /tmp/cost.sh
-      - if: matrix.ref != 'head'
-        run: git checkout ${{ matrix.ref }}
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.99.1
-      - run: sudo apt-get install -y -q valgrind
-      - run: sh /tmp/cost.sh
-
   # The sample of the model check that every push runs (the exhaustive one is `model.yml`): about
   # as long to build as everything else, so jobs of its own. Each pair is an instance of the
   # analysis: the native samples of every pair of a few types of each size, and of their parts,
