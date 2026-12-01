@@ -72,14 +72,15 @@ two files each, `sample_by_size_*` and `parts_by_size_*`).
 Under Miri, a test that loops runs a fraction of its iterations (`cfg!(miri)`), since Miri is there
 for each unsafe path, not each value. A test file that is not for Miri starts with
 `#![cfg(not(miri))]` and says why. The tests of the reads of pointees, the module `reads` of
-`puns/tests/aims.rs`, run with tree borrows only ([Miri](docs/testing.md#miri) says why), so the
-Miri jobs of 32 bits and big-endian skip them (`--skip reads::`) and run them with tree borrows
-apart. CI gives Miri the other files by name, since
-Miri takes a second to start each test binary, even one that runs nothing. Balance the parts of a
-Miri run by the time that passes for each test binary in the log of the job, since the time that
-Miri reports for a test is not that one. The Miri jobs cache the standard library that Miri builds
-and the sources it builds it from, since Miri builds it again when the modification time of a
-source changes, which a fresh install of the toolchain does.
+`puns/tests/aims.rs`, run with tree borrows only
+([why](docs/what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)), so
+the Miri jobs of 32 bits and big-endian skip them (`--skip reads::`) and run them with tree borrows
+apart. CI gives Miri the other files by name, since Miri takes a second to start each test binary,
+even one that runs nothing. Balance the parts of a Miri run by the time that passes for each test
+binary in the log of the job, since the time that Miri reports for a test is not that one. The Miri
+jobs cache the standard library that Miri builds and the sources it builds it from, since Miri
+builds it again when the modification time of a source changes, which a fresh install of the
+toolchain does.
 
 A target that is only built finds no undefined behavior, and a sentence of the design is not a
 check: `nearest` 0.7.1 was released with "memory is `u64` words, so 8-aligned", which no test ever
