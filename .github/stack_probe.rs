@@ -10,9 +10,16 @@ fn stack_probe() {
     std::thread::Builder::new()
       .stack_size(8 << 20)
       .spawn(move || {
+        /// An address in the frame of a call, below the frame of its caller.
+        #[inline(never)]
+        fn below() -> usize {
+          let local = 0u8;
+          core::hint::black_box(&raw const local) as usize
+        }
         let local = 0u8;
         let top = core::hint::black_box(&raw const local) as usize;
-        for addr in top - PAINT..top - 4096 {
+        let start = below() - 256;
+        for addr in start - PAINT..start {
           // SAFETY: none in the abstract machine: the stack of the thread below this frame, which
           // nothing else uses, for a measurement only.
           unsafe { core::ptr::with_exposed_provenance_mut::<u8>(addr).write_volatile(0xa5) };
@@ -23,6 +30,7 @@ fn stack_probe() {
         while unsafe { core::ptr::with_exposed_provenance::<u8>(addr).read_volatile() } == 0xa5 {
           addr += 1;
         }
+        println!("stack | floor | {}", top - start);
         (top - addr, result)
       })
       .unwrap()
