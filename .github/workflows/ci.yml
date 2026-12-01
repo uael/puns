@@ -12,7 +12,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # `cargo test --workspace --exclude puns-model`, in six jobs: what it builds (every test file
+  # `cargo test --workspace --exclude puns-model`, in nine jobs: what it builds (every test file
   # is a binary, eleven of which hold an example) is most of its minute. With the jobs of the
   # model check below, this is `cargo test --all`. Without the `unstable` feature, the default:
   # every test that builds without it. With it, apart: what is about it (`.github/tests.sh`).
