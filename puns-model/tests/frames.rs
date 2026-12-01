@@ -47,13 +47,6 @@ fn cases() -> Vec<Case> {
 
 /// Builds `frames` with `pads` and returns which constants fail for the frames, by index.
 fn failing(cases: &[Case], pads: &[usize]) -> Vec<bool> {
-  let timer = std::time::Instant::now();
-  let fails = failing_(cases, pads);
-  eprintln!("TIMING build {:?}", timer.elapsed());
-  fails
-}
-
-fn failing_(cases: &[Case], pads: &[usize]) -> Vec<bool> {
   let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
   let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
   let pads = pads.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
@@ -145,8 +138,12 @@ fn the_frames_of_a_check_are_those_that_the_validation_counts() {
       }
     }
     // What the check takes past what `in_place` counts at most, within `RESERVED` with the frames
-    // of its caller.
-    let past = taken[&40].saturating_sub(nested * level + looped + deepest);
+    // of its caller, at the deepest depth, where the loop checks the values.
+    let (&depth, &frames) = taken.last_key_value().expect("a depth");
+    if depth <= nested {
+      wrong.push(format!("{shape}: no depth past the {nested} values in place"));
+    }
+    let past = frames.saturating_sub(nested * level + looped + deepest);
     if past + caller > reserved {
       wrong.push(format!("{shape}: {past} frames past those counted, {reserved} reserved"));
     }
@@ -156,16 +153,5 @@ fn the_frames_of_a_check_are_those_that_the_validation_counts() {
   if most != reserved {
     wrong.push(format!("at most {most} frames past those counted, {reserved} reserved"));
   }
-  eprintln!("TABLE\n{table}");
-  let total = std::time::Instant::now();
-  for shape in taken.keys() {
-    let pads = cases.iter().map(|c| if c.shape == *shape { 0 } else { 200 }).collect::<Vec<_>>();
-    let timer = std::time::Instant::now();
-    failing_(&cases, &pads);
-    eprintln!("TIMING shape {shape} {:?}", timer.elapsed());
-  }
-  let timer = std::time::Instant::now();
-  failing_(&cases, &vec![200; cases.len()]);
-  eprintln!("TIMING none {:?} total {:?}", timer.elapsed(), total.elapsed());
   assert!(wrong.is_empty(), "{}\n{table}", wrong.join("\n"));
 }
