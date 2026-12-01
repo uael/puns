@@ -76,18 +76,30 @@
 //!
 //! A check nests the frames of the validation of each pointee that it checks in place in those of
 //! the value that points at it, and the frames of each loop in those of the value whose pointee
-//! started it, so its stack grows with the parts of the layouts that it nests, which
-//! [`AIM_PARTS`] bounds in place, and again in each loop, and with the size of those frames. In a build without optimizations, a
-//! frame holds every local of its function, and of each function inlined into it, while the
-//! functions that it calls run. So the functions on that path ([`validate`], [`validate_fields`],
-//! [`validate_variants`], [`check_listed`] and the check of an aim) hold no copy of a layout, a
-//! field or a rule: they take what they need from constants, and the checks that read a layout
-//! ([`validate_scalar`], [`validate_pattern`], [`tag_of`], [`validate_restricted`], [`has_tag`])
-//! and every function that they inline are functions of their own without optimizations
-//! (`cfg_attr(not(debug_assertions), inline(always))`), whose frames are on the stack only while
-//! they run. With optimizations, they are all inlined, but the first loop of a check, which holds
-//! the entries of the loops ([`start`]), so that a check that takes no loop does not hold them.
-//! [`AIM_PARTS`] gives the figures.
+//! started it, so its stack grows with the parts of the layouts that it nests, which [`AIM_PARTS`]
+//! bounds in place, and again in each loop, and with the size of those frames. In a build without
+//! optimizations, a frame holds every local of its function, and of each function inlined into it,
+//! while the functions that it calls run. So the functions on that path ([`validate`],
+//! [`validate_fields`], [`validate_variants`], [`check_listed`] and the check of an aim) hold no
+//! copy of a layout, a field or a rule: they take what they need from constants, and the checks
+//! that read a layout ([`validate_scalar`], [`validate_pattern`], [`tag_of`],
+//! [`validate_restricted`], [`has_tag`]) and every function that they inline are functions of their
+//! own without optimizations (`cfg_attr(not(debug_assertions), inline(always))`), whose frames are
+//! on the stack only while they run. With optimizations, they are all inlined, but the first loop
+//! of a check, which holds the entries of the loops ([`start`]), so that a check that takes no loop
+//! does not hold them. [`AIM_PARTS`] gives the figures.
+//!
+//! In a `const`, each call is a frame of evaluation, of which Rust allows 128 by default
+//! (`recursion_limit`), and a check takes only pointees of alignment 1, since it cannot read an
+//! address ([`aligned`]). The frames of the check of each value in place are a constant of its type
+//! ([`level`]), as are those of the loop that checks the next one ([`looped`]) and those of the
+//! deepest calls of the check of that one ([`deepest`]): the validation counts them from the lists
+//! of its types, as it goes down them. A pointee of alignment 1 waits for the loop of its type
+//! where the next value in place would leave no room for these ([`in_place`]), so that a check of
+//! data whose pointees that hold eager aims are of one type stays within [`FRAMES`], less
+//! [`CALLER`], whatever its depth. So that a value in place takes few frames, [`check_value`] calls
+//! [`validate`] itself, and [`check_listed`] calls the check of an aim. `tests/frames.rs` of
+//! `puns-model` compares these counts with the frames that `rustc` counts.
 //!
 //! What reads a pointee finds it as the check does: [`region_at`] takes the same steps of the
 //! cursor ([`cursor_step`]), which truncate rather than fail, [`pointer_at`] and [`value_of`]
@@ -823,8 +835,8 @@ const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
       }
     }
   } else if aim {
-    // An aim at the cursor, whose pointee must fit in the tail, or at a stored place. The pointee of
-    // an eager aim is checked in `check_next` or `check_stored`, and an aim at a stored place is
+    // An aim at the cursor, whose pointee must fit in the tail, or at a stored place. The pointee
+    // of an eager aim is checked in `check_next` or `check_stored`, and an aim at a stored place is
     // eager.
     let next = const {
       let () = AimOf::<T, L>::CHECKED;
@@ -1273,9 +1285,9 @@ const fn level<P: ?Sized + Pointee>() -> usize {
   frames::<P::Value>() + frames::<P::Prefix>().saturating_sub(1)
 }
 
-/// Returns the frames of evaluation from the check of the pointee `P` to that of the deepest pointee
-/// within it that holds an eager aim, where a loop of its type checks it: [`level`], and [`waits`],
-/// [`start`] and [`run`] between [`check_value`] and [`validate`].
+/// Returns the frames of evaluation from the check of the pointee `P` to that of the deepest
+/// pointee within it that holds an eager aim, where a loop of its type checks it: [`level`], and
+/// [`waits`], [`start`] and [`run`] between [`check_value`] and [`validate`].
 const fn looped<P: ?Sized + Pointee>() -> usize {
   level::<P>() + 3
 }
@@ -1394,7 +1406,7 @@ const fn rules_deepest<T: ?Sized + Pun, L: Rules>(at: usize) -> usize {
   let this = match T::LAYOUT.rule(L::RULE) {
     _ if L::RULE == usize::MAX => return at,
     Some(Rule::Size(_) | Rule::Len(_) | Rule::Assert(_)) => at + evaluated::<L::Expr>(),
-    Some(Rule::Aim(aim)) => at + aim_deepest::<T, L>(&aim),
+    Some(Rule::Aim(aim)) => at + aim_deepest::<L>(&aim),
     None => at,
   };
   most(this, rules_deepest::<T, L::Next>(at + 1))
@@ -1408,7 +1420,7 @@ const fn rules_deepest<T: ?Sized + Pun, L: Rules>(at: usize) -> usize {
 /// For an aim at the cursor, [`check_next`], then [`cursor_step`], the expression of the extent or
 /// [`measure`]; and, if the aim is eager, [`check_placed`], then what the pointee stores before
 /// its value or [`check_value`].
-const fn aim_deepest<T: ?Sized + Pun, L: Rules>(aim: &Aim) -> usize {
+const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   let extent = match aim.extent {
     Extent::Length(_) | Extent::Bytes(_) => evaluated::<L::Extent>(),
     Extent::Pointee | Extent::Rest => 0,
