@@ -966,22 +966,26 @@ impl Stable {
 /// type](crate::reference::layouts#the-same-type) says why, and which types have an identity.
 ///
 /// Stable Rust cannot compare types in `const`, so an identity is a name, together with the
-/// identities of the parameters that make up the type. `__site!` names a type that derives `Pun` by
-/// where it is declared, and this crate names the types of `core` that it supports. The identity of
-/// an instance of a generic type that derives `Pun` has the identity of each of its type parameters
-/// (their `Pun::ID`, which needs no layout), and the value of each of its const parameters
-/// ([`Id::value`]), in order. Two identities are equal only if both are known, with the same name,
-/// length and parameters, except that a layout of `ManuallyDrop<T>`, which is the layout of `T`, is
-/// of the same type as `T` (`Id::equals`). As a parameter, `ManuallyDrop<T>` is another type than
-/// `T`. No parameter but a lifetime is left out, so two types with the same identity are the same
-/// type, unless a crate redirects the path of `puns` ([What the derive
-/// trusts](crate::reference::trust)).
+/// identities of the parameters that make up the type. The derive names a type by its crate, as
+/// `rustc` tells the crates of a program apart, its name, the number of its derive in that
+/// compilation and the copy of the derive, in a literal that no path changes, and this crate names
+/// the types of `core` that it supports. The identity of an instance of a generic type that derives
+/// `Pun` has the identity of each of its type parameters (their `Pun::ID`, which needs no layout),
+/// and the value of each of its const parameters ([`Id::value`]), in order. Two identities are
+/// equal only if both are known, with the same name, length and parameters, except that a layout
+/// of `ManuallyDrop<T>`, which is the layout of `T`, is of the same type as `T` (`Id::equals`). As
+/// a parameter, `ManuallyDrop<T>` is another type than `T`. No parameter but a lifetime is left
+/// out, so two types with the same identity are the same type, but in the cases that [What the
+/// derive trusts](crate::reference::trust#the-identity-of-a-type-and-the-compiler) lists.
 ///
 /// [`Id::NONE`] is the identity of a type that has none: a generic type that derives `Pun` with a
-/// type parameter that is not bounded by `Pun` where the derive sees it, `PhantomData`, or a
-/// `Scalar` implemented by hand. It is equal to no identity, not even itself, and neither is an
-/// identity with a parameter that has none. Where two types have the same identity, the analysis
-/// still requires their layouts to be the same, so an identity can only refuse.
+/// type parameter that is not bounded by `Pun` where the derive sees it, a type that derives `Pun`
+/// where the derive cannot name its crate, `PhantomData`, or a `Scalar` implemented by hand. It is
+/// equal to no identity, not even itself, and neither is an identity with a parameter that has
+/// none. Where two parts whose layouts Rust leaves to the compiler have the same identity, the
+/// analysis still requires their layouts to be the same. Two pointees of the same identity are of
+/// one type: the same eager aim of the source proves the one of the target (`Aim::equals`) without
+/// a layout of the pointee.
 #[doc(hidden)]
 #[derive(Copy, Clone, Debug)]
 pub struct Id {
@@ -1069,6 +1073,34 @@ impl Id {
   /// `Wrapper<u8, u16, u32>` differently.
   pub(crate) const fn equals(&self, other: &Id) -> bool {
     self.unwrapped().same(other.unwrapped())
+  }
+
+  /// Returns a hash of the identity, the same for two identities that [`Id::equals`] finds equal:
+  /// of the identity without the `ManuallyDrop`s that wrap the whole, as `equals` compares it.
+  ///
+  /// A check compares it before `equals`, which it does not replace: two identities of one hash
+  /// may still be of two types (`validate::PointeeType`).
+  pub(crate) const fn key(&self) -> u64 {
+    self.unwrapped().hash(0xcbf2_9ce4_8422_2325)
+  }
+
+  /// Returns the FNV-1a hash of the name, the length and the parameters of the identity, from `h`,
+  /// the hash of what comes before it.
+  const fn hash(&self, mut h: u64) -> u64 {
+    const PRIME: u64 = 0x0100_0000_01b3;
+    let name = self.name.as_bytes();
+    let mut i = 0;
+    while i < name.len() {
+      h = (h ^ name[i] as u64).wrapping_mul(PRIME);
+      i += 1;
+    }
+    h = (h ^ self.len as u64).wrapping_mul(PRIME);
+    let mut i = 0;
+    while i < self.args.len() {
+      h = self.args[i].hash(h);
+      i += 1;
+    }
+    h
   }
 
   /// Returns whether `self` and `other` are the identity of the same type (both are known, with the
@@ -3767,7 +3799,7 @@ impl Layout {
         assert!(field.offset == 0 && field.layout.size <= size, "the fields of a union are at 0");
         assert!(!field.layout.unsized_, "the fields of a union are sized");
         // A check of a union checks its fields until one is valid, and would have to check the
-        // pointees of a field to tell, where a check with a worklist checks them later.
+        // pointees of a field to tell, where a pointee that waits for a loop is checked later.
         assert!(
           !field.layout.holds_eager(false),
           "a field of a union holds an eager aim, whose pointee is checked after the value that \
@@ -4124,9 +4156,16 @@ impl Layout {
   /// stopping between them (`validate::validate_elems`).
   ///
   /// This is as many as fit in 64 bytes, if an element is 1 to 16 bytes and checking one takes a
-  /// few comparisons ([`Layout::is_cheap`]), and 1 otherwise.
+  /// few comparisons ([`Layout::is_cheap`]), and 1 otherwise. It is 1 for an element that holds an
+  /// eager aim, whose check is that of its pointee, and claims it: a block that is not valid is
+  /// checked again, an element at a time, to find where, and a pointee is claimed once.
   pub(crate) const fn block(&self) -> usize {
-    if self.size == 0 || self.size > 16 || self.unsized_ || !self.is_cheap() {
+    if self.size == 0
+      || self.size > 16
+      || self.unsized_
+      || !self.is_cheap()
+      || self.holds_eager_aims()
+    {
       return 1;
     }
     64 / self.size
@@ -4213,6 +4252,56 @@ impl Layout {
     self.holds_eager(false)
   }
 
+  /// Returns the most eager aims ([`Check::Eager`]) that a value of the layout holds, at any depth:
+  /// those of a struct and of its fields, of the variant that holds the most, and of each element
+  /// of an array, and [`usize::MAX`] for a slice whose elements hold one.
+  pub(crate) const fn most_eager_aims(&self) -> usize {
+    // An aim is a rule, which is a leaf.
+    if self.leaves == 0 {
+      return 0;
+    }
+    match self.kind {
+      Kind::Scalar(_) | Kind::Pattern(_) => 0,
+      Kind::Array(elem, len) => elem.most_eager_aims().saturating_mul(len),
+      Kind::Slice(elem) => {
+        if elem.most_eager_aims() == 0 {
+          0
+        } else {
+          usize::MAX
+        }
+      }
+      Kind::Struct(fields, rules) => {
+        let mut aims = 0usize;
+        let mut i = 0;
+        while i < rules.len() {
+          if let Some(aim) = rules[i].aim()
+            && matches!(aim.check(), Check::Eager)
+          {
+            aims = aims.saturating_add(1);
+          }
+          i += 1;
+        }
+        let mut i = 0;
+        while i < fields.len() {
+          aims = aims.saturating_add(fields[i].layout.most_eager_aims());
+          i += 1;
+        }
+        aims
+      }
+      Kind::Enum(layout) => {
+        let (mut most, mut i) = (0, 0);
+        while i < layout.variants.len() {
+          let aims = layout.variants[i].layout.most_eager_aims();
+          if aims > most {
+            most = aims;
+          }
+          i += 1;
+        }
+        most
+      }
+    }
+  }
+
   /// Returns whether a struct of the layout, at any depth, has an eager aim
   /// ([`Check::Eager`]), and, if `unidentified`, one whose pointee has no identity, which nothing
   /// proves ([`Aim::equals`]). The variants of an enum count, and the elements of an array or a
@@ -4229,7 +4318,7 @@ impl Layout {
         let mut i = 0;
         while i < rules.len() {
           if let Some(aim) = rules[i].aim()
-            && matches!(aim.check, Check::Eager)
+            && matches!(aim.check(), Check::Eager)
             && (!unidentified || !aim.id.known())
           {
             return true;
@@ -4287,49 +4376,6 @@ impl Layout {
       }
     }
     parts
-  }
-
-  /// Returns the most pointees that the validation of a value of the layout puts in the worklist
-  /// of [`check`](crate::check): one for each eager aim of a struct of it, in its fields, the
-  /// elements of an array and the variant of an enum that has the most, and, for a slice whose
-  /// elements hold eager aims, those of one element and the rest of the slice, which waits in one
-  /// entry once an element has put one there.
-  pub(crate) const fn defers(&self) -> usize {
-    match self.kind {
-      Kind::Scalar(_) | Kind::Pattern(_) => 0,
-      Kind::Array(elem, len) => elem.defers().saturating_mul(len),
-      Kind::Slice(elem) => match elem.defers() {
-        0 => 0,
-        one => one.saturating_add(1),
-      },
-      Kind::Struct(fields, rules) => {
-        let mut defers = 0usize;
-        let mut i = 0;
-        while i < rules.len() {
-          if matches!(rules[i], Rule::Aim(Aim { check: Check::Eager, .. })) {
-            defers = defers.saturating_add(1);
-          }
-          i += 1;
-        }
-        let mut i = 0;
-        while i < fields.len() {
-          defers = defers.saturating_add(fields[i].layout.defers());
-          i += 1;
-        }
-        defers
-      }
-      Kind::Enum(layout) => {
-        let (mut most, mut i) = (0, 0);
-        while i < layout.variants.len() {
-          let defers = layout.variants[i].layout.defers();
-          if defers > most {
-            most = defers;
-          }
-          i += 1;
-        }
-        most
-      }
-    }
   }
 
   /// Returns the rule that tells how long a value is from its first bytes, if there is one.
@@ -6253,7 +6299,9 @@ pub enum Rule {
 ///   the struct, or at the cursor of the tail of the struct, after the pointee of the aim before.
 /// - How large it is ([`Extent`]): what the pointee stores, the length that an expression over the
 ///   struct gives, the size in bytes that one gives, or the rest of the tail of the struct.
-/// - When it is checked ([`Check`]): with the struct, or when it is read.
+/// - When it is checked ([`Check`]): with the struct, or when it is read. A pointee at a stored
+///   place is checked with the struct, so [`Start::Stored`] has no `Check`: only a pointee at the
+///   cursor, [`Start::Next`], says when it is checked.
 ///
 /// The type of the pointee is a [`Pointee`](crate::Pointee): a [`Pun`](crate::Pun) type, or a
 /// [`Thin`](crate::Thin), which stores the length of its value before it. It is named by the item
@@ -6282,11 +6330,11 @@ pub enum Rule {
 /// // The pointee of a self-relative pointer: a `u64` at the address of the struct plus the `u32`
 /// // at its offset 0, checked with the struct.
 /// const AT: [Op; 1] = [Op::load::<u32>(0)];
-/// const POINTER: Aim = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee, Check::Eager);
+/// const POINTER: Aim = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee);
 ///
 /// // A region: as many bytes as the `u16` at offset 4 says, from the cursor, checked when read.
 /// const LEN: [Op; 1] = [Op::load::<u16>(4)];
-/// const REGION: Aim = Aim::new::<[u8]>(Start::Next, Extent::Bytes(&LEN), Check::Lazy);
+/// const REGION: Aim = Aim::new::<[u8]>(Start::Next(Check::Lazy), Extent::Bytes(&LEN));
 ///
 /// assert_eq!((POINTER.check(), REGION.check()), (Check::Eager, Check::Lazy));
 /// ```
@@ -6296,14 +6344,15 @@ pub struct Aim {
   pub(crate) start: Start,
   /// How large the pointee is.
   pub(crate) extent: Extent,
-  /// When the pointee is checked.
-  pub(crate) check: Check,
   /// The size of the value of the pointee, without the elements of its tail if it is unsized.
   pub(crate) size: usize,
   /// The alignment of the pointee.
   pub(crate) align: usize,
   /// The identity of the type of the pointee.
   pub(crate) id: Id,
+  /// Whether the pointee may be shared ([`Aim::shared`]): reached by other aims, and written by
+  /// none.
+  pub(crate) shared: bool,
 }
 
 /// Where the pointee of an [`Aim`] is.
@@ -6311,25 +6360,30 @@ pub struct Aim {
 /// # Examples
 ///
 /// ```
-/// use puns::layout::{Op, Start};
+/// use puns::layout::{Check, Op, Start};
 ///
 /// // At the address of the struct plus the `u32` at its offset 0.
 /// const AT: [Op; 1] = [Op::load::<u32>(0)];
 /// let pointer = Start::Stored(&AT);
-/// // Where the pointee before it ends: a region.
-/// let region = Start::Next;
-/// assert!(matches!((pointer, region), (Start::Stored(_), Start::Next)));
+/// // Where the pointee before it ends, checked when it is read: a region.
+/// let region = Start::Next(Check::Lazy);
+/// assert!(matches!((pointer, region), (Start::Stored(_), Start::Next(Check::Lazy))));
 /// ```
 #[derive(Copy, Clone, Debug)]
 pub enum Start {
   /// At the address of the struct that holds the aim, plus the value of the expression, read as
   /// an `i128` in two's complement, so that a pointee may be before the struct. A
   /// [`Thin`](crate::Thin) is there where its length is, and its value right after it.
+  ///
+  /// The pointee is checked with the struct ([`Check::Eager`]): it may be anywhere in the bytes
+  /// that hold the struct, which a reference to the struct does not bound, so a read from the
+  /// struct alone could not check it.
   Stored(&'static [Op]),
   /// At the cursor of the struct: where the pointee of the aim at the cursor before it ends, or the
   /// start of the tail of the struct for the first one. The value is aligned for the pointee by its
   /// offset from the start of the struct, with what the pointee stores before it right before it.
-  Next,
+  /// The pointee is checked as the [`Check`] says.
+  Next(Check),
 }
 
 /// How large the pointee of an [`Aim`] is: how its metadata, the length of its tail if it is
@@ -6338,7 +6392,7 @@ pub enum Start {
 /// The metadata is at the pointee (`Pointee`), or the aim gives it, as a length (`Length`), or as
 /// the size in bytes that the length makes (`Bytes`, and `Rest` for what remains of the tail).
 /// Regions give their sizes in bytes. A pointer may give one too: every extent applies at either
-/// start, so that an aim is any start, any extent and either check.
+/// start, so that an aim is any start with any extent.
 ///
 /// # Examples
 ///
@@ -6376,15 +6430,16 @@ pub enum Extent {
   Rest,
 }
 
-/// When the pointee of an [`Aim`] is checked.
+/// When the pointee of an [`Aim`] at the cursor ([`Start::Next`]) is checked. A pointee at a
+/// stored place is checked with the struct ([`Start::Stored`]).
 ///
 /// # Examples
 ///
 /// ```
 /// use puns::layout::{Aim, Check, Extent, Start};
 ///
-/// // A region is checked when it is read.
-/// let region = Aim::new::<[u8]>(Start::Next, Extent::Rest, Check::Lazy);
+/// // A region checked when it is read.
+/// let region = Aim::new::<[u8]>(Start::Next(Check::Lazy), Extent::Rest);
 /// assert_eq!(region.check(), Check::Lazy);
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -6396,11 +6451,10 @@ pub enum Check {
   /// value that holds an eager aim, nor gives a `&mut` to one, and only the same aim at the same
   /// place of a source, of a pointee of the same identity, proves one.
   Eager,
-  /// When it is read: what reads the pointee checks it then. A pointee at the cursor must fit in
-  /// the tail of the struct, since the next one starts where it ends, and a pointee at a stored
-  /// place requires nothing of the struct. Where the struct does not keep to this, since safe code
-  /// may write its fields, the reader of a region truncates it to the tail, and a size whose
-  /// expression fails takes what remains.
+  /// When it is read: what reads the pointee checks it then. The pointee must fit in the tail of
+  /// the struct, since the next one starts where it ends. Where the struct does not keep to this,
+  /// since safe code may write its fields, the reader of the region truncates it to the tail, and a
+  /// size whose expression fails takes what remains.
   Lazy,
 }
 
@@ -6426,13 +6480,13 @@ impl Aim {
   /// // The pointee of a self-relative pointer, a `u64` at the address of the struct plus the
   /// // `u32` at its offset 0.
   /// const AT: [Op; 1] = [Op::load::<u32>(0)];
-  /// let _ = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee, Check::Eager);
-  /// // A list of 4 bytes after the `u32`, checked when read.
+  /// let _ = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee);
+  /// // A list of 4 bytes at the same place.
   /// const FOUR: [Op; 1] = [Op::Lit(4)];
-  /// let _ = Aim::new::<[u8]>(Start::Stored(&AT), Extent::Length(&FOUR), Check::Lazy);
+  /// let _ = Aim::new::<[u8]>(Start::Stored(&AT), Extent::Length(&FOUR));
   /// ```
   #[must_use]
-  pub const fn new<T: ?Sized + crate::Pointee>(start: Start, extent: Extent, check: Check) -> Self {
+  pub const fn new<T: ?Sized + crate::Pointee>(start: Start, extent: Extent) -> Self {
     // The type of the pointee, not its layout, which may hold this aim.
     let sized = size_of::<<T::Value as crate::Pun>::Metadata>() == 0;
     assert!(!sized || !matches!(extent, Extent::Length(_)), "a sized pointee has no length");
@@ -6440,10 +6494,45 @@ impl Aim {
       T::LENGTH.is_none() || matches!(extent, Extent::Pointee),
       "a `Thin` stores the length of its value, which no expression gives"
     );
-    Self { start, extent, check, size: T::POINTEE_SIZE, align: T::POINTEE_ALIGN, id: T::POINTEE_ID }
+    Self {
+      start,
+      extent,
+      size: T::POINTEE_SIZE,
+      align: T::POINTEE_ALIGN,
+      id: T::POINTEE_ID,
+      shared: false,
+    }
   }
 
-  /// Returns when the pointee is checked.
+  /// Returns the aim, whose pointee may be shared: other aims may reach it, or bytes within it,
+  /// and the check claims nothing for it, nor for what it reaches. [`aim_mut`](crate::aim_mut)
+  /// does not write it, and a read of it is the read of any pointee. The pointee of an aim that is
+  /// not shared is claimed in the order of a copy, so that no other aim that is not shared
+  /// reaches it. The pointee is checked in place, not in a loop, so its depth is bounded by
+  /// [`AIM_PARTS`](crate::AIM_PARTS), and a cycle through shared aims ends with
+  /// [`Error::Limit`](crate::Error::Limit).
+  ///
+  /// # Panics
+  ///
+  /// Panics if the aim is not at a stored place: the pointee of an aim at the cursor is within the
+  /// struct that holds it, and claims nothing. A call in a constant does not compile then.
+  ///
+  /// # Examples
+  ///
+  /// ```
+  /// use puns::layout::{Aim, Extent, Op, Start};
+  ///
+  /// const AT: [Op; 1] = [Op::load::<u32>(0)];
+  /// const SHARED: Aim = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee).shared();
+  /// ```
+  #[must_use]
+  pub const fn shared(self) -> Self {
+    assert!(matches!(self.start, Start::Stored(_)), "only a pointer may be shared");
+    Self { shared: true, ..self }
+  }
+
+  /// Returns when the pointee is checked: with the struct at a stored place, as its start says at
+  /// the cursor.
   ///
   /// # Examples
   ///
@@ -6451,12 +6540,15 @@ impl Aim {
   /// use puns::layout::{Aim, Check, Extent, Op, Start};
   ///
   /// const AT: [Op; 1] = [Op::load::<u32>(0)];
-  /// let pointer = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee, Check::Eager);
+  /// let pointer = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee);
   /// assert_eq!(pointer.check(), Check::Eager);
   /// ```
   #[must_use]
   pub const fn check(&self) -> Check {
-    self.check
+    match self.start {
+      Start::Stored(_) => Check::Eager,
+      Start::Next(check) => check,
+    }
   }
 
   /// Returns whether two aims are the same function of the same bytes, and require the same of
@@ -6464,11 +6556,11 @@ impl Aim {
   /// cursor, and, where the type of the pointee counts, of the same size and identity, which must
   /// be known. It counts for an eager aim, whose pointee is checked with the struct, and for an aim
   /// whose pointee stores its length, which the type tells where to find. The pointee of another
-  /// lazy aim is checked when it is read, so its type does not count.
+  /// aim, lazy at the cursor, is checked when it is read, so its type does not count.
   pub(crate) const fn equals(&self, other: &Aim) -> bool {
     let same_start = match (self.start, other.start) {
       (Start::Stored(a), Start::Stored(b)) => same_ops(a, b),
-      (Start::Next, Start::Next) => true,
+      (Start::Next(a), Start::Next(b)) => a as u8 == b as u8,
       _ => false,
     };
     let same_extent = match (self.extent, other.extent) {
@@ -6478,10 +6570,10 @@ impl Aim {
       }
       _ => false,
     };
-    let typed = matches!(self.check, Check::Eager) || matches!(self.extent, Extent::Pointee);
+    let typed = matches!(self.check(), Check::Eager) || matches!(self.extent, Extent::Pointee);
     let same_pointee =
       self.align == other.align && (!typed || self.size == other.size && self.id.equals(&other.id));
-    same_start && same_extent && same_pointee && self.check as u8 == other.check as u8
+    same_start && same_extent && same_pointee && self.shared == other.shared
   }
 }
 
@@ -6553,7 +6645,7 @@ impl Rule {
   /// Returns whether the rule is an aim at the cursor, which the aims at the cursor before it
   /// place.
   pub(crate) const fn at_cursor(&self) -> bool {
-    matches!(self, Rule::Aim(Aim { start: Start::Next, .. }))
+    matches!(self, Rule::Aim(Aim { start: Start::Next(_), .. }))
   }
 
   /// Returns whether an expression of the rule reads the bytes of its struct by offset, rather than

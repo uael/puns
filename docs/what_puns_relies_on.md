@@ -202,9 +202,10 @@ run it under Miri with strict provenance ([Miri][testing#miri]).
 The safe method that reads the pointee of an eager [aim][aims] reads it through the reference to the
 value that holds the aim. The pointee may be outside that value. Under the tree borrows model of
 Miri, the reference has the provenance of the bytes of the pointee there. Under stacked borrows it
-does not, and code reads such a pointee from a pointer ([Reading a
-pointee][aims#reading-a-pointee]). Rust has not decided its aliasing model. `puns` relies on tree borrows
-for these reads, and their tests run under Miri with tree borrows only ([Miri][testing#miri]).
+does not, so such a read of a pointee outside the value is not allowed there ([Reading a
+pointee][aims#reading-a-pointee]). Rust has not decided its aliasing model. `puns` follows tree
+borrows for the reads of pointees, and their tests run under Miri with tree borrows only
+([Miri][testing#miri]).
 
 ### How `rustc` places fields
 

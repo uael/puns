@@ -306,7 +306,7 @@ This is at byte 0 of the target.
 
 ```rust
 assert_eq!(puns::try_pun_ref::<[u8; 4], str>(b"text"), Ok("text"));
-assert_eq!(puns::try_pun_ref::<[u8; 4], str>(&[0xff; 4]), Err(puns::Error::Validity));
+assert_eq!(puns::try_pun_ref::<[u8; 4], str>(&[0xff; 4]), Err(puns::Error::Validity { at: 0 }));
 ```
 
 The message says "rules", but a `#[pun(valid(..))]` range of the target that the source does not

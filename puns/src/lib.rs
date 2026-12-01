@@ -166,7 +166,7 @@ pub use layout::{crc32, sum16};
 /// - `from_bytes(bytes: &[u8]) -> Result<Self, Error>` returns the first variant that `bytes` are
 ///   as a whole.
 ///
-/// Both return [`Error::Validity`] if no variant fits, without saying why. A view has no
+/// Both return [`Error::Validity`] at 0 if no variant fits, without saying why. A view has no
 /// `from_tail`, because its variants may be unsized.
 ///
 /// The derive compiles a view only if it meets these conditions:
@@ -252,26 +252,27 @@ pub use layout::{crc32, sum16};
 /// is a [`Pointee`]: a `Pun` type, or a [`Thin<T, M>`](Thin), which stores the length of an unsized
 /// `T` before it.
 ///
-/// Both options write an aim the same way: `eager` or `lazy`, then the name and the type of the
-/// pointee. An eager aim is checked with the struct, and its field is an [`InPlace<T>`](InPlace),
-/// a `T` in the layout and in rules, which may name it. No code makes an `InPlace`, so no safe code
-/// makes a value of the struct, and code reads the pointee of a value without a check. A lazy aim
-/// is checked when it is read, and its field is of any type. Without `eager` or `lazy`, a pointer
-/// is eager and a region is lazy. With a name, a method reads the pointee, as visible as the field:
+/// Both options write an aim the same way: the name and the type of the pointee, after `eager` or
+/// `lazy` for a region, which is lazy without either. An eager aim is checked with the struct, and
+/// its field is an [`InPlace<T>`](InPlace), a `T` in the layout and in rules, which may name it. No
+/// code makes an `InPlace`, so no safe code makes a value of the struct, and code reads the pointee
+/// of a value without a check. A lazy region is checked when it is read, and its field is of any
+/// type. A pointer is always eager, since nothing but the bytes that hold the struct bounds where
+/// its pointee is, and a reference to the struct does not give them: it takes neither keyword, and
+/// `pointer(eager ..)` and `pointer(lazy ..)` do not compile. A pointer may say `shared` first: its
+/// pointee may be reached by other aims, or lie within the struct, and [`aim_mut`] does not write
+/// it ([Aims](crate::reference::aims)). With a name, a method reads the pointee, as visible as the
+/// field:
 ///
 /// - eager: `fn name(&self) -> &Type`, safe, which reads through the reference to the value, which
 ///   has the provenance of the bytes of the pointee under the tree borrows model of Miri. The
 ///   struct also has a constant `AIMS`, as visible as the struct and hidden from its
 ///   documentation, whose field `name`, as visible as the field of the aim, names the aim for
-///   [`aim`] and [`aim_mut`], which read the pointee from a pointer, to read or to write
-///   ([`AimOf`]).
-/// - lazy, at a pointer: `fn name(&self, bytes: &[u8]) -> Result<&Type, Error>`, which finds the
-///   value in the `bytes` that hold it, and checks the pointee there as [`from_bytes`] checks
-///   bytes.
-/// - lazy, at a region: `fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its
-///   bytes are one, which it checks as [`from_bytes`] checks bytes, with the pointees of its own
-///   aims within the bytes of the struct; and, for a region without a type, `fn name(&self) ->
-///   &[u8]`, its bytes ([a typed region](crate::reference::in_practice#a-region-with-a-type)).
+///   [`aim_mut`], which writes the pointee from a pointer ([`AimOf`]).
+/// - lazy: `fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its bytes are one,
+///   which it checks as [`from_bytes`] checks bytes, with the pointees of its own aims within the
+///   bytes of the struct; and, for a region without a type, `fn name(&self) -> &[u8]`, its bytes
+///   ([a typed region](crate::reference::in_practice#a-region-with-a-type)).
 ///
 /// The derive bounds the type of a pointee by [`Pointee`] where it depends on a type parameter,
 /// so that a `Pair<T>` may point at a `Thin<T, u32>`, which is a `Pointee` exactly when `T` is
@@ -279,8 +280,8 @@ pub use layout::{crc32, sum16};
 ///
 /// The derive compiles an aim only if it meets these conditions:
 ///
-/// - The field of each eager aim, that of an eager `pointer` or of `regions` of which one is eager,
-///   is of the type [`InPlace<T>`](InPlace), by any name.
+/// - The field of each eager aim, that of a `pointer` or of `regions` of which one is eager, is of
+///   the type [`InPlace<T>`](InPlace), by any name.
 /// - The pointee of an aim whose size is what it stores is sized, a [`Thin`], or stores its length
 ///   in its sized fields: a `size` or `len` rule that reads no byte by offset. A pointee whose
 ///   length `len = EXPR` gives is unsized, and a `Thin`, which stores its length, is given neither
@@ -305,9 +306,10 @@ pub use layout::{crc32, sum16};
 /// what it stores says: the size of a sized type, or of an unsized one with the length that a
 /// `Thin` stores, or that its own `size` or `len` rule gives from its sized fields. After it,
 /// `len = EXPR` gives the length of an unsized pointee, `size = EXPR` its size in bytes, and
-/// `size = ..` makes it end where the tail of the struct ends. The name may be left out
-/// (`pointer(Type = EXPR)`), for an aim that no method reads. The derive requires the type of the
-/// field to be `Pun`, as it requires the type of a field, and the pointee to be a `Pointee`.
+/// `size = ..` makes it end where the tail of the struct ends, for a pointee within the struct,
+/// which starts in it too. The name may be left out (`pointer(Type = EXPR)`), for an aim that no
+/// method reads. The derive requires the type of the field to be `Pun`, as it requires the type of
+/// a field, and the pointee to be a `Pointee`.
 ///
 /// ### `regions`
 ///
@@ -395,17 +397,17 @@ pub use layout::{crc32, sum16};
 /// when the bounds that the types declare are enough:
 ///
 /// ```
-/// use puns::Pun;
+/// use puns::{InPlace, Pun};
 ///
 /// // Without `bound()`, `Ping<T>` would be `Pun` if its pointee `Pong<T>` is, which needs its own
-/// // pointee `Ping<T>`, and so `Ping<T>` again (E0275). `T: Pun` is enough.
+/// // pointee `[Ping<T>]`, and so `Ping<T>` again (E0275). `T: Pun` is enough.
 /// #[derive(Pun)]
 /// #[repr(C)]
 /// #[pun(bound())]
 /// struct Ping<T: Pun> {
 ///   value: T,
-///   #[pun(pointer(lazy pong: Pong<T>))]
-///   pong: i32,
+///   #[pun(pointer(pong: Pong<T>))]
+///   pong: InPlace<i32>,
 /// }
 ///
 /// #[derive(Pun)]
@@ -413,17 +415,16 @@ pub use layout::{crc32, sum16};
 /// #[pun(bound())]
 /// struct Pong<T: Pun> {
 ///   value: T,
-///   #[pun(pointer(lazy ping: Ping<T>))]
-///   ping: i32,
+///   count: u32,
+///   #[pun(pointer(pings: [Ping<T>], len = count))]
+///   pings: InPlace<i32>,
 /// }
 ///
-/// // A ping that points 8 bytes ahead, at a pong that points back at it.
-/// let words: [i32; 4] = [7, 8, 9, -8];
-/// let bytes = puns::as_bytes(&words);
-/// let ping = puns::from_head::<Ping<i32>>(bytes).unwrap().0;
-/// let pong = ping.pong(bytes).unwrap();
-/// assert_eq!(pong.value, 9);
-/// assert_eq!(pong.ping(bytes).unwrap().value, 7);
+/// // A ping that points 8 bytes ahead, at a pong that answers no ping, 12 bytes after the pong.
+/// let words: [i32; 5] = [7, 8, 9, 0, 12];
+/// let ping = puns::from_head::<Ping<i32>>(puns::as_bytes(&words)).unwrap().0;
+/// assert_eq!(ping.pong().value, 9);
+/// assert!(ping.pong().pings().is_empty());
 /// ```
 ///
 /// ## `crate`
@@ -571,35 +572,8 @@ pub use layout::{crc32, sum16};
 /// ```
 pub use puns_derive::Pun;
 pub use thin::{Metadata, Pointee, Thin};
-pub use validate::{AIM_PARTS, Pending};
-use validate::{Checks, Input, validate};
-
-/// Where the type `$name` is declared, its name, and `$n`, the number of the derive in its crate,
-/// as its identity (`layout::Id`), for `#[derive(Pun)]`, which names `core` through this crate (a
-/// crate may have another `core`). The place is the outermost macro call that declares the type,
-/// which may declare two (one in each of two functions), and the number tells them apart.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __site {
-  ($name:ident, $n:literal) => {
-    $crate::__core::concat!(
-      $crate::__core::module_path!(),
-      "::",
-      $crate::__core::stringify!($name),
-      "@",
-      $crate::__core::file!(),
-      ":",
-      $crate::__core::line!(),
-      ":",
-      $crate::__core::column!(),
-      "#",
-      $n
-    )
-  };
-}
-
-#[doc(hidden)]
-pub use core as __core;
+pub use validate::AIM_PARTS;
+use validate::{All, Checks, Input, validate};
 
 // -------------------------------------------------------------------------------------------------
 // Traits
@@ -670,7 +644,7 @@ pub use core as __core;
 /// use percent::Percent;
 ///
 /// assert_eq!(puns::from_bytes::<Percent>(&[42]).unwrap().get(), 42);
-/// assert_eq!(puns::from_bytes::<Percent>(&[101]).err(), Some(puns::Error::Validity));
+/// assert_eq!(puns::from_bytes::<Percent>(&[101]).err(), Some(puns::Error::Validity { at: 0 }));
 /// // Proven: every `Percent` is a `u8`.
 /// assert_eq!(puns::pun::<Percent, u8>(Percent::new(7).unwrap()), 7);
 /// ```
@@ -729,11 +703,11 @@ pub unsafe trait Scalar {
 /// - If `Self` is unsized, `PROBE` is `slice_from_raw_parts(null(), PROBE_LEN)` cast to
 ///   `*const Self` with `as` casts only. Nothing reads the `PROBE` of a sized `Self`.
 /// - If the layout has an eager [aim](crate::reference::aims), a reference to a value of `Self`
-///   that safe code can reach meets the requirements of [`aim`] for each eager aim, the reference
-///   itself being the holder: where the aim says, there is a valid pointee, which the reference
-///   has the provenance of, and which is not written while it lives. The derive meets this with
-///   the [`InPlace`] of the aim, which no safe code makes ("Values made by unsafe code" in its
-///   documentation).
+///   that safe code can reach meets the first three requirements of [`aim_mut`] for each eager
+///   aim, the reference itself being the holder: where the aim says, there is a valid pointee,
+///   which the reference has the provenance of. The pointee is not written while the reference
+///   lives. The derive meets this with the [`InPlace`] of the aim, which no safe code makes
+///   ("Values made by unsafe code" in its documentation).
 ///
 /// Unsafe code may assume these of any `T: Pun`, as the functions of `puns` do for their soundness.
 /// It may rely on nothing else, such as how the derive meets them, which may change.
@@ -859,8 +833,8 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 }
 
 /// A `T` that holds where the pointee of an eager [aim](crate::reference::aims) is, the field of a
-/// struct with an eager `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no code but
-/// `puns` makes.
+/// struct with a `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no code but `puns`
+/// makes.
 ///
 /// `puns` makes one only in the samples from which it finds the layout of an enum of the `Rust`
 /// representation that holds one, such as an `Option` of a pointer: values of the enum in
@@ -1076,7 +1050,7 @@ impl<const R: usize, E: Steps, N: Rules, P: ?Sized + Pointee, X: Steps> Rules
 
 /// An item of the list of rules `L`, by where it is in the list ([`First`], [`After`]).
 ///
-/// The reads of a pointee ([`aim`], [`aim_mut`], and those of regions) name the item of its aim by
+/// The reads of a pointee and [`aim_mut`] name the item of its aim by
 /// where it is in the list of the rules of its struct, never by the item itself, so that the
 /// pointee that they read is the one of that struct, which its check found, and not a type that
 /// the caller names. The derive counts the rules for each aim ([`AimOf`]). Sealed.
@@ -1105,8 +1079,7 @@ impl<L: Rules, K: Item<L::Next>> Item<L> for After<K> {
   type Of = K::Of;
 }
 
-/// An eager [aim](crate::reference::aims) of the struct `S`, by its name, for [`aim`] and
-/// [`aim_mut`].
+/// An eager [aim](crate::reference::aims) of the struct `S`, by its name, for [`aim_mut`].
 ///
 /// A struct that derives [`Pun`](macro@Pun) with an eager aim that has a name has a constant
 /// `AIMS`, as visible as the struct and hidden from its documentation, which holds one `AimOf` for
@@ -1129,15 +1102,15 @@ impl<L: Rules, K: Item<L::Next>> Item<L> for After<K> {
 ///   second: InPlace<u8>,
 /// }
 ///
-/// let bytes = [0, 1, 7, 9];
+/// let mut bytes = [0, 1, 7, 9];
+/// assert!(puns::from_head::<Two>(&bytes).is_ok());
+/// let holder = bytes.as_mut_ptr().cast::<Two>();
+/// // SAFETY: `puns` checked the `Two` at the start of `bytes` with its pointees. The pointer has
+/// // the provenance of the bytes, the pointee is accessed only through the result while it is
+/// // used, and a `u8` stays one.
+/// unsafe { *puns::aim_mut(holder, Two::AIMS.right) += 1 };
 /// let two = puns::from_head::<Two>(&bytes).unwrap().0;
-/// let holder = bytes.as_ptr().with_addr(core::ptr::from_ref(two).addr()).cast();
-/// // SAFETY: `puns` checked `two` with its pointees, and the pointer has the provenance of the
-/// // bytes that hold them, which are not written while it is used.
-/// let left = unsafe { puns::aim(holder, Two::AIMS.left) };
-/// // SAFETY: As above.
-/// let right = unsafe { puns::aim(holder, Two::AIMS.right) };
-/// assert_eq!((*left, *right), (7, 9));
+/// assert_eq!((*two.left(), *two.right()), (7, 10));
 /// ```
 pub struct AimOf<S: ?Sized, K>(PhantomData<fn() -> (*const S, K)>);
 
@@ -1827,12 +1800,12 @@ impl_signed_non_zero!(i8 i16 i32 i64 i128 isize);
 /// The reason a value cannot be reinterpreted as another type.
 ///
 /// The `try_` functions and the `from_` functions return it when a check at run time fails, and so
-/// do the methods that read the pointee of a lazy [aim](crate::reference::aims), a [typed
-/// region](macro@Pun#regions) among them, and the functions of a [view](macro@Pun#views), which
-/// `#[derive(Pun)]` generates. It does not say which field or rule failed. Where several checks
-/// would fail, a function returns the error of the first, in the order that its page gives. A view
-/// returns `Validity` whenever no variant fits, even for bytes that are too short or not aligned
-/// for any variant.
+/// do the methods that read a lazy [typed region](macro@Pun#regions) and the functions of a
+/// [view](macro@Pun#views), which `#[derive(Pun)]` generates. `Validity` gives the place in the
+/// bytes where the check failed, but not which field or rule failed. Where several checks would
+/// fail, a function returns the error of the first, in the order that its page gives. A view
+/// returns `Validity` at 0 whenever no variant fits, even for bytes that are too short or not
+/// aligned for any variant.
 ///
 /// # Examples
 ///
@@ -1846,8 +1819,11 @@ impl_signed_non_zero!(i8 i16 i32 i64 i128 isize);
 /// assert_eq!(puns::from_bytes::<u32>(&bytes[..4]), Ok(&0));
 /// assert_eq!(puns::from_bytes::<u32>(&bytes[..3]), Err(Error::Size));
 /// assert_eq!(puns::from_bytes::<u32>(&bytes[1..5]), Err(Error::Alignment));
-/// assert_eq!(puns::from_bytes::<bool>(&[2]), Err(Error::Validity));
-/// assert_eq!(Error::Validity.to_string(), "value is not valid for the target type");
+/// assert_eq!(puns::from_bytes::<[bool; 2]>(&[1, 2]), Err(Error::Validity { at: 1 }));
+/// assert_eq!(
+///   Error::Validity { at: 1 }.to_string(),
+///   "value is not valid for the target type, at byte 1"
+/// );
 /// ```
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -1859,27 +1835,46 @@ pub enum Error {
   Size,
   /// The bytes are not a [valid] target, or do not meet its [requirements]: a scalar holds a value
   /// that the target does not accept, a `str` is not UTF-8, a rule of the target does not hold or
-  /// cannot be computed, the pointee of an aim does not fit, or the pointee of an eager aim is not
-  /// a valid value within the bytes.
+  /// cannot be computed, the pointee of an aim does not fit, the pointee of an eager aim is not a
+  /// valid value within the bytes, or a pointee is not in the [order of a copy] after the ones
+  /// before it: shared with another aim, overlapping a value, or reached by a cycle.
   ///
   /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
   /// [requirements]: crate::reference::how_puns_decides#requirements
-  Validity,
+  /// [order of a copy]: crate::reference::aims#the-order-of-the-pointees
+  Validity {
+    /// Where the check found the bytes not valid, in bytes from the start of what it checks: the
+    /// value of a `try_` function, the bytes of a `from_` function, the value that holds the
+    /// region of a read of a region. It is the start of the first part that the check found not
+    /// valid: a scalar, a pattern such as a `str`, an enum whose tag is the tag of no variant, a
+    /// union none of whose fields fits, a struct one of whose rules does not hold or one of whose
+    /// aims leads to no pointee that fits there, or a pointee whose own pointees end past the
+    /// start of what follows it in the order of a copy. The `size` or `len` rule of a value read
+    /// from the head of bytes is at 0, and so is a view enum that no variant fits. The check
+    /// visits the pointees that wait for a loop after the ones that follow them, so the first
+    /// that it finds is not always the one with the lowest place.
+    at: usize,
+  },
   /// The check of the pointees of eager aims ([`Check::Eager`](layout::Check::Eager)) stopped at
-  /// its limit before it found the bytes valid or not: pointees within one another of more parts
-  /// than [`AIM_PARTS`], pointees of more than twice as many bytes as are checked in all, or, for
-  /// [`check`], a [`Worklist`] that was full and could not grow.
+  /// its limit before it found the bytes valid or not: pointees that its loops cannot take
+  /// ([`AIM_PARTS`]), or pointees that other aims may reach, those of shared aims and those that
+  /// end with the tail of a struct that holds another eager aim, of more bytes than twice those
+  /// checked in all, plus [`AIM_PARTS`], which a cycle through shared aims reaches ([The order of
+  /// the pointees](crate::reference::aims#the-order-of-the-pointees)). A pointee of no byte that
+  /// holds an eager aim counts as 1.
   Limit,
 }
 
 impl core::fmt::Display for Error {
   fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    f.write_str(match self {
-      Error::Alignment => "value is not aligned for the target type",
-      Error::Size => "value has a size that the target type cannot have, or is too short for it",
-      Error::Validity => "value is not valid for the target type",
-      Error::Limit => "the pointees of the value are too deep or too large to check",
-    })
+    match self {
+      Error::Alignment => f.write_str("value is not aligned for the target type"),
+      Error::Size => {
+        f.write_str("value has a size that the target type cannot have, or is too short for it")
+      }
+      Error::Validity { at } => write!(f, "value is not valid for the target type, at byte {at}"),
+      Error::Limit => f.write_str("the pointees of the value are too deep or too large to check"),
+    }
   }
 }
 
@@ -2262,8 +2257,9 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     let layout = const { S::LAYOUT };
     // The size of a value that exists: no overflow.
     let extent = layout.head() + ptr::metadata(source) * layout.stride();
-    // The pointees of eager aims are looked for in the bytes of the source.
-    let mut input = Input::new(source.cast::<u8>(), extent);
+    // The pointees of eager aims are looked for in the bytes of the source, which the target
+    // covers.
+    let mut input = Input::new(source.cast::<u8>(), extent, extent);
     // SAFETY: The requirements of `try_cast_in` are those of this call, and the bytes of `input`
     // are those of `source`, which are valid for reads and initialized where a marked check reads
     // them.
@@ -2315,8 +2311,9 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     // or it is unsized and its extent is rounded up to an alignment that divides that of `S`. So
     // `target` is valid for reads of a `D`, by contract on the caller. Every byte that a marked
     // check reads is initialized, by contract on the caller, and the bytes of `input` hold it.
-    if !unsafe { validate::<C, Root, D>(target, input) } {
-      return Err(if input.limit { Error::Limit } else { Error::Validity });
+    let fault = unsafe { validate::<C, Root, D>(target, input) };
+    if !fault.is_null() {
+      return Err(input.error(fault));
     }
     Ok(target)
   }
@@ -2324,6 +2321,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
 
 impl<S: ?Sized + Pun, D: ?Sized + Pun> Checks for Plan<S, D> {
   const MARKS: Marks = Self::ANALYSIS.relation.marks;
+  type Whole = All;
 }
 
 /// The most bytes of a compile-time error message. The rest of a longer one is cut.
@@ -2565,7 +2563,7 @@ pub const fn tail<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
 ///
 /// ```
 /// assert_eq!(puns::try_pun::<u8, bool>(1), Ok(true));
-/// assert_eq!(puns::try_pun::<u8, bool>(2), Err(puns::Error::Validity));
+/// assert_eq!(puns::try_pun::<u8, bool>(2), Err(puns::Error::Validity { at: 0 }));
 /// ```
 ///
 /// [Reinterpreting a value](crate::reference::api#reinterpreting-a-value) shows a real use: a
@@ -2594,14 +2592,15 @@ pub const fn tail<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
 pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Result<D, Error> {
   const { Plan::<S, D>::TRY };
   // `D` holds no eager aim (`Plan::TRY`), so nothing is looked for in these bytes.
-  let mut input = Input::new((&raw const value).cast(), size_of::<S>());
+  let mut input = Input::new((&raw const value).cast(), size_of::<S>(), 0);
   // SAFETY: `Plan::<S, D>::TRY` compiled, so the analysis meets `Need::TRY`. `S` and `D` are
   // `Copy`, so `Sized`, and the fit is `Exact::Always`: they have the same size. So `value` is
   // valid for reads of a `D`, which `validate` does not need aligned. The relation records no byte
   // that may be padding in `S` and that `D` requires to be initialized, or that a check marked by
   // the analysis reads. So every byte that `validate` reads is initialized.
-  if !unsafe { validate::<Plan<S, D>, Root, D>((&raw const value).cast(), &mut input) } {
-    return Err(Error::Validity);
+  let fault = unsafe { validate::<Plan<S, D>, Root, D>((&raw const value).cast(), &mut input) };
+  if !fault.is_null() {
+    return Err(input.error(fault));
   }
   // SAFETY: `S` and `D` have the same size. `validate` found every part of `D` that the analysis
   // marked to be valid in `value`. Every part that it did not mark is valid in every value of `S`,
@@ -3016,8 +3015,8 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 /// [`Error::Size`] if no `D` has the [extent] of `value` or if that `D` is larger than `value`, and
 /// [`Error::Validity`] if the bytes are not a [valid] `D`, or do not meet a [requirement] of `D`
 /// that `S` does not prove ([Why the pair decides]). The first check that fails gives the error.
-/// It returns [`Error::Limit`] if `D` holds eager [aims] whose pointees, one within another, have
-/// more than [`AIM_PARTS`] parts of their layouts, or more bytes than twice those checked.
+/// It returns [`Error::Limit`] if `D` holds eager [aims] whose pointees have more bytes than twice
+/// those checked, or that its loops cannot take ([`AIM_PARTS`]).
 ///
 /// # Compile-time errors
 ///
@@ -3029,7 +3028,7 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 ///
 /// ```
 /// assert_eq!(puns::try_pun_ref::<[u8], str>(b"caf\xc3\xa9"), Ok("café"));
-/// assert_eq!(puns::try_pun_ref::<[u8], str>(b"caf\xc3"), Err(puns::Error::Validity));
+/// assert_eq!(puns::try_pun_ref::<[u8], str>(b"caf\xc3"), Err(puns::Error::Validity { at: 0 }));
 /// ```
 ///
 /// A byte that may be padding in the source is refused, since no check reads it ([its message and
@@ -3108,7 +3107,7 @@ pub const fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Result<
 /// assert_eq!(byte, 0);
 ///
 /// let mut two = 2u8;
-/// assert_eq!(puns::try_pun_mut::<u8, bool>(&mut two), Err(puns::Error::Validity));
+/// assert_eq!(puns::try_pun_mut::<u8, bool>(&mut two), Err(puns::Error::Validity { at: 0 }));
 /// ```
 ///
 /// A `&mut` through which a value that is not a valid source could be written is refused ([its
@@ -3316,8 +3315,8 @@ pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
 /// 1 and `bytes` is not aligned for it, [`Error::Size`] if no `D` has the length of `bytes` as its
 /// [extent] or if that `D` is larger than `bytes`, [`Error::Validity`] if the bytes are not a
 /// [valid] `D` or do not meet its [requirements], and [`Error::Limit`] if `D` holds eager [aims]
-/// whose pointees, one within another, have more than [`AIM_PARTS`] parts of their layouts, or more
-/// bytes than twice those checked.
+/// whose pointees have more bytes than twice those checked, or that its loops cannot take
+/// ([`AIM_PARTS`]).
 ///
 /// # Compile-time errors
 ///
@@ -3341,7 +3340,7 @@ pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
 /// }
 ///
 /// assert_eq!(puns::from_bytes(&[7, 1]), Ok(&Position { x: 7, visible: true }));
-/// assert_eq!(puns::from_bytes::<Position>(&[7, 2]), Err(Error::Validity));
+/// assert_eq!(puns::from_bytes::<Position>(&[7, 2]), Err(Error::Validity { at: 1 }));
 /// assert_eq!(puns::from_bytes::<Position>(&[7, 1, 0]), Err(Error::Size));
 /// assert_eq!(puns::from_bytes::<str>(b"caf\xc3\xa9"), Ok("caf\u{e9}"));
 /// ```
@@ -3403,7 +3402,10 @@ pub const fn from_bytes<D: ?Sized + Pun>(bytes: &[u8]) -> Result<&D, Error> {
 /// let mut bytes = [0u8, 0, 0, 1];
 /// *puns::from_bytes_mut::<[bool; 2]>(&mut bytes[2..]).unwrap() = [true, false];
 /// assert_eq!(bytes, [0, 0, 1, 0]);
-/// assert_eq!(puns::from_bytes_mut::<[bool; 2]>(&mut [2, 0]), Err(puns::Error::Validity));
+/// assert_eq!(
+///   puns::from_bytes_mut::<[bool; 2]>(&mut [2, 0]),
+///   Err(puns::Error::Validity { at: 0 })
+/// );
 /// ```
 ///
 /// A target with padding is refused, since a write through the `&mut` could leave uninitialized
@@ -3518,7 +3520,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
         // checked above, and the sized fields of `D`, and of the struct in it that has the rule,
         // are in the first `head` bytes. `D` has such a rule: `length_rule` returned it.
         let Some(value) = (unsafe { validate::length::<D>(addr, n) }) else {
-          return Err(Error::Validity);
+          return Err(Error::Validity { at: 0 });
         };
         // From the size of the struct that has the rule, down to a number of elements: in a
         // `usize` (where the value is a field, the optimizer knows that it fits one), else a
@@ -3526,7 +3528,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
         let before = head - rule.base;
         if value > usize::MAX as u128 {
           let whole = rule.elements || (value - before as u128).is_multiple_of(stride as u128);
-          return Err(if whole { Error::Size } else { Error::Validity });
+          return Err(if whole { Error::Size } else { Error::Validity { at: 0 } });
         }
         let value = value as usize;
         let len = match () {
@@ -3534,7 +3536,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
           () if value >= before && (value - before).is_multiple_of(stride) => {
             (value - before) / stride
           }
-          () => return Err(Error::Validity),
+          () => return Err(Error::Validity { at: 0 }),
         };
         if len > (n - head) / stride {
           return Err(Error::Size);
@@ -3544,7 +3546,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
     };
     // At most the `n` bytes: no overflow.
     if extent != usize::MAX && head + len * stride != extent {
-      return Err(Error::Validity);
+      return Err(Error::Validity { at: 0 });
     }
     // With its trailing padding, if any.
     let size = match layout.size_of_val(len) {
@@ -3552,14 +3554,15 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
       _ => return Err(Error::Size),
     };
     let target = ptr::from_raw_parts::<D>(addr, len);
-    // The pointees of eager aims are looked for in the `n` bytes.
-    let mut input = Input::new(addr, n);
+    // The pointees of eager aims are looked for in the `n` bytes, after the target.
+    let mut input = Input::new(addr, n, size);
     // SAFETY: This satisfies the safety contract of `validate`. `target` is at `addr`, and its
     // size, `size`, is at most `n`, which is checked above. So it is valid for reads of a `D`, by
     // contract on the caller. Every one of the `n` bytes is initialized, by contract on the
     // caller, so every byte that a check reads is.
-    if !unsafe { validate::<C, Root, D>(target, &mut input) } {
-      return Err(if input.limit { Error::Limit } else { Error::Validity });
+    let fault = unsafe { validate::<C, Root, D>(target, &mut input) };
+    if !fault.is_null() {
+      return Err(input.error(fault));
     }
     Ok((target, size))
   }
@@ -3576,9 +3579,10 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   #[inline(always)]
   const unsafe fn back(addr: *const u8, n: usize) -> Result<(usize, *const D), Error> {
     let layout = const { D::LAYOUT };
-    // The pointees of eager aims are looked for in the `n` bytes, before the `D` too.
-    let mut input = Input::new(addr, n);
     let Some(start) = n.checked_sub(layout.size()) else { return Err(Error::Size) };
+    // The pointees of eager aims are looked for in the `n` bytes, before the target, where their
+    // claims must end.
+    let mut input = Input::new(addr, n, 0);
     // SAFETY: `start <= n`, and `addr` is valid for reads of `n` bytes, by contract on the
     // caller. So `addr..addr + start` is in bounds of one allocation, as `add` requires.
     let addr = unsafe { addr.add(start) };
@@ -3589,8 +3593,12 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
     // SAFETY: This satisfies the safety contract of `validate`. `D` is `Sized`, by contract on the
     // caller, and `target` is the `size_of::<D>()` bytes from `start`, which end at `n`. So it is
     // valid for reads of a `D`, and its bytes are initialized, by contract on the caller.
-    if !unsafe { validate::<Self, Root, D>(target, &mut input) } {
-      return Err(if input.limit { Error::Limit } else { Error::Validity });
+    let fault = unsafe { validate::<Self, Root, D>(target, &mut input) };
+    // Its pointees end before it: a pointee past its start is not valid, as it would be past its
+    // window in a loop.
+    let fault = if fault.is_null() && input.cursor > start { addr } else { fault };
+    if !fault.is_null() {
+      return Err(input.error(fault));
     }
     Ok((start, target))
   }
@@ -3615,9 +3623,8 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
 ///    that `D` cannot have;
 /// 4. [`Error::Size`] if `bytes` is shorter than what the `D` takes;
 /// 5. [`Error::Validity`] if the bytes taken are not a [valid] `D` or do not meet its
-///    [requirements], and [`Error::Limit`] if `D` holds eager [aims] whose pointees, one within
-///    another, have more than [`AIM_PARTS`] parts of their layouts, or more bytes than twice those
-///    checked.
+///    [requirements], and [`Error::Limit`] if `D` holds eager [aims] whose pointees have more bytes
+///    than twice those checked, or that its loops cannot take ([`AIM_PARTS`]).
 ///
 /// # Compile-time errors
 ///
@@ -3677,274 +3684,6 @@ pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&D, &[u8]), Err
   }
 }
 
-/// Where and why [`check`] or [`check_compact`] found that bytes are not a value.
-///
-/// # Examples
-///
-/// ```
-/// use puns::{Error, Failure, Pun};
-///
-/// #[derive(Pun)]
-/// #[repr(C)]
-/// struct Flags {
-///   a: bool,
-///   b: bool,
-/// }
-///
-/// // The second byte is no `bool`.
-/// let failure = puns::check::<Flags, 1, _>(&[1, 2], &mut []).unwrap_err();
-/// assert_eq!(failure, Failure { error: Error::Validity, at: 1 });
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Failure {
-  /// Why: [`Error::Validity`] if the bytes are not a value, [`Error::Size`] if they are fewer than
-  /// its size, or [`Error::Limit`], which says nothing about the bytes, if the worklist was full
-  /// and could not grow, or the pointees took more than twice the bytes.
-  pub error: Error,
-  /// Where, in bytes from the start of the bytes: for [`Error::Validity`], where the check first
-  /// fails, in the order of [`check`]. That is the innermost scalar, enum or struct whose own check
-  /// fails (its valid values, its tag, its rules), or else the pointee that holds it, from the
-  /// start of what is stored before its value ([`Pointee`]), the struct whose eager aim does not
-  /// lead to a pointee, or, in a compact check, where the bytes should have ended. A pointee whose
-  /// length is not one of its type, such as a negative length, fails where it starts. 0 for another
-  /// error.
-  pub at: usize,
-}
-
-/// Where a [`check`] keeps the pointees that are still to be checked: a slice of [`Pending`]
-/// entries, or a vector that grows.
-///
-/// A check needs at most one entry for each eager aim at a stored place in the bytes, and one for
-/// each slice whose elements hold such aims, `bytes.len() / 4` for pointers of 4 bytes, and usually
-/// as many as wait at once while the check goes down its deepest path.
-///
-/// # Safety
-///
-/// The check keeps entries in the slice that [`Worklist::items`] returns, and reads them back, so
-/// an implementation must ensure that:
-///
-/// - `items` returns the same entries each time it is called, unchanged, unless `grow` was called
-///   in between.
-/// - After a call of `grow`, `items` returns the entries that it returned before, unchanged, as its
-///   first ones, and more entries than before if `grow` returned `true`.
-///
-/// A slice and an array, which cannot grow, meet these. So does a vector that `grow` resizes,
-/// since a resize keeps its elements.
-///
-/// # Examples
-///
-/// ```
-/// use puns::{Pending, Worklist};
-///
-/// /// Entries on the heap, as many as the check needs.
-/// struct Grows(Vec<Pending>);
-///
-/// // SAFETY: `items` is the vector, which only `grow` changes, and `grow` makes it longer, keeping
-/// // its elements.
-/// unsafe impl Worklist for Grows {
-///   fn items(&mut self) -> &mut [Pending] {
-///     &mut self.0
-///   }
-///
-///   fn grow(&mut self) -> bool {
-///     self.0.resize(self.0.len().max(8) * 2, Pending::default());
-///     true
-///   }
-/// }
-/// ```
-pub unsafe trait Worklist {
-  /// Returns the entries, every one of which the check may write.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::{Pending, Worklist};
-  ///
-  /// let mut work = [Pending::default(); 4];
-  /// assert_eq!(work.items().len(), 4);
-  /// ```
-  fn items(&mut self) -> &mut [Pending];
-
-  /// Makes room for more entries, keeping the ones of [`Worklist::items`] at the start, and returns
-  /// whether it did. A slice cannot.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::{Pending, Worklist};
-  ///
-  /// let mut work = [Pending::default(); 4];
-  /// assert!(!work.grow());
-  /// ```
-  fn grow(&mut self) -> bool {
-    false
-  }
-}
-
-// SAFETY: `items` returns the slice, which only the check writes, and `grow` does not grow it.
-unsafe impl Worklist for [Pending] {
-  fn items(&mut self) -> &mut [Pending] {
-    self
-  }
-}
-
-// SAFETY: As for a slice.
-unsafe impl<const N: usize> Worklist for [Pending; N] {
-  fn items(&mut self) -> &mut [Pending] {
-    self
-  }
-}
-
-/// A worklist of [`check`] as a trait object, which it may not be itself (a slice), so that one
-/// driver of the check serves every worklist.
-struct Dyn<'w, W: ?Sized>(&'w mut W);
-
-// SAFETY: The calls are those of `W`, which meets the `# Safety` of `Worklist`.
-unsafe impl<W: Worklist + ?Sized> Worklist for Dyn<'_, W> {
-  fn items(&mut self) -> &mut [Pending] {
-    self.0.items()
-  }
-
-  fn grow(&mut self) -> bool {
-    self.0.grow()
-  }
-}
-
-/// Checks that `bytes` start with a `D`, with the pointees of its eager aims, as they will be at
-/// an address aligned to `ALIGN`.
-///
-/// The check makes no reference to the bytes, which may be at any address, and the pointees may be
-/// nested at any depth.
-///
-/// The bytes are checked as they will be once copied to an address aligned to `ALIGN`: the `D`
-/// and the types of each eager pointee must be aligned to at most `ALIGN`, and each pointee is
-/// aligned by its offset in the bytes, to the alignment of its aim, which may be higher (that of a
-/// [`Thin`] counts the size of its length). The check makes no recursion that grows with the data:
-/// the pointees wait in `work` ([`Worklist`]), so it goes as deep as the data does, with a stack
-/// that the types bound, where [`from_head`] stops at [`AIM_PARTS`].
-///
-/// The order of the check is that of a depth-first walk in which the parts of each value come
-/// before its pointees: the `D`, then the pointees of its eager aims, in the order of the aims,
-/// each with its own pointees before the next. The elements of a slice whose elements hold eager
-/// aims are each a value of its own, so the pointees of one come before the next element. Where
-/// the bytes stop being a `D` is where this order first meets a part that is not valid
-/// ([`Failure`]).
-///
-/// # Errors
-///
-/// Returns a [`Failure`] with [`Error::Size`] if `bytes` is shorter than a `D`,
-/// [`Error::Validity`] if the bytes are not a `D` with its pointees, and [`Error::Limit`] if `work`
-/// was full and could not grow, or the pointees took more than twice the bytes, which says nothing
-/// about the bytes.
-///
-/// # Compile-time errors
-///
-/// A call compiles only under the compile-time conditions of [`from_head`], and if `ALIGN` is a
-/// power of two, at least the alignment of `D`.
-///
-/// # Examples
-///
-/// ```
-/// use core::num::NonZero;
-///
-/// use puns::{Error, Failure, InPlace, Pending, Pun, Thin};
-///
-/// /// A pointer to a text: an `i16` from its own address to an `i16` length, then the bytes.
-/// #[derive(Pun)]
-/// #[repr(transparent)]
-/// struct Text {
-///   #[pun(pointer(Thin<str, i16> = off as u128))]
-///   off: InPlace<NonZero<i16>>,
-/// }
-///
-/// // The pointer, the length, then "hi", at an odd address.
-/// let mut image = [0u8; 7];
-/// image[1..3].copy_from_slice(&2i16.to_ne_bytes());
-/// image[3..5].copy_from_slice(&2i16.to_ne_bytes());
-/// image[5..7].copy_from_slice(b"hi");
-/// let mut work = [Pending::default(); 1];
-/// assert_eq!(puns::check::<Text, 2, _>(&image[1..], &mut work), Ok(()));
-/// // A text that is not UTF-8, refused where its length is.
-/// image[6] = 0xff;
-/// let failure = Failure { error: Error::Validity, at: 2 };
-/// assert_eq!(puns::check::<Text, 2, _>(&image[1..], &mut work), Err(failure));
-/// ```
-pub fn check<D: Pun, const ALIGN: usize, W: Worklist + ?Sized>(
-  bytes: &[u8],
-  work: &mut W,
-) -> Result<(), Failure> {
-  checked::<D, ALIGN>(bytes, false, &mut Dyn(work))
-}
-
-/// Checks that `bytes` are the compact image of a `D` once at an address aligned to `ALIGN`.
-///
-/// It checks what [`check`] checks, and that each pointee at a stored place starts at the first
-/// offset after the one before it, in the order of the check, where it is aligned (after the `D`
-/// for the first), with what is stored before its value ([`Pointee`]) right before it, and that
-/// the last one ends where the bytes end.
-///
-/// Such bytes are what a writer that copies a value depth first, each pointee at the next aligned
-/// place, makes, and no pointee in them is shared: no two aims lead to one, and none leads back.
-///
-/// # Errors
-///
-/// As for [`check`]. A pointee that is not where a compact image has it fails where the struct
-/// whose aim leads to it is, and bytes that go on after the last pointee fail where it ends.
-///
-/// # Compile-time errors
-///
-/// As for [`check`].
-///
-/// # Examples
-///
-/// ```
-/// use core::num::NonZero;
-///
-/// use puns::{Error, Failure, InPlace, Pending, Pun};
-///
-/// /// A pointer to a `u16`, stored as the distance from its own address.
-/// #[derive(Pun)]
-/// #[repr(transparent)]
-/// struct Ptr {
-///   #[pun(pointer(u16 = off as u128))]
-///   off: InPlace<NonZero<i16>>,
-/// }
-///
-/// let mut work = [Pending::default(); 1];
-/// // The pointer, then its pointee right after it.
-/// assert_eq!(puns::check_compact::<Ptr, 2, _>(puns::as_bytes(&[2i16, 7]), &mut work), Ok(()));
-/// // A byte more, past the pointee: no longer the compact image.
-/// let failure = Failure { error: Error::Validity, at: 4 };
-/// let longer = puns::check_compact::<Ptr, 2, _>(puns::as_bytes(&[2i16, 7, 0]), &mut work);
-/// assert_eq!(longer, Err(failure));
-/// ```
-pub fn check_compact<D: Pun, const ALIGN: usize, W: Worklist + ?Sized>(
-  bytes: &[u8],
-  work: &mut W,
-) -> Result<(), Failure> {
-  checked::<D, ALIGN>(bytes, true, &mut Dyn(work))
-}
-
-/// [`check`], or [`check_compact`] if `compact`, with one driver for every worklist.
-fn checked<D: Pun, const ALIGN: usize>(
-  bytes: &[u8],
-  compact: bool,
-  work: &mut dyn Worklist,
-) -> Result<(), Failure> {
-  const {
-    let () = Plan::<[u8], D>::TRY_REF;
-    assert!(ALIGN.is_power_of_two(), "the alignment of the bytes is a power of two");
-    assert!(align_of::<D>() <= ALIGN, "the target needs a greater alignment than the bytes have");
-  };
-  if bytes.len() < size_of::<D>() {
-    return Err(Failure { error: Error::Size, at: 0 });
-  }
-  let root = (size_of::<D>(), validate::root_stage::<D>());
-  // SAFETY: `bytes` is valid for reads of its initialized bytes, at least the size of `D`, and the
-  // root is that of `D`, as `drive` requires.
-  unsafe { validate::drive(bytes.as_ptr(), bytes.len(), (ALIGN, compact), root, work) }
-}
-
 /// Returns `true` if `bytes` can neither be nor start with a `D`, as the first scalar that `D`
 /// restricts tells (an EtherType, a version), in which case [`from_bytes`] and [`from_head`] would
 /// check it, and fail.
@@ -3978,8 +3717,8 @@ pub const fn rejects<D: ?Sized + Pun>(bytes: &[u8]) -> bool {
 /// `size_of::<D>()`, [`Error::Alignment`] if `D` needs an alignment greater than 1 and the last
 /// `size_of::<D>()` bytes are not aligned for it, [`Error::Validity`] if the bytes are not a
 /// [valid] `D` or do not meet its [requirements], and [`Error::Limit`] if `D` holds eager [aims]
-/// whose pointees, one within another, have more than [`AIM_PARTS`] parts of their layouts, or more
-/// bytes than twice those checked.
+/// whose pointees have more bytes than twice those checked, or that its loops cannot take
+/// ([`AIM_PARTS`]).
 ///
 /// # Compile-time errors
 ///
@@ -4066,7 +3805,10 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&[u8], &D), Err
 /// flags[1] = true;
 /// rest[0] = 9;
 /// assert_eq!(bytes, [1, 1, 9, 7]);
-/// assert_eq!(puns::from_head_mut::<[bool; 2]>(&mut [1, 2, 0]).err(), Some(puns::Error::Validity));
+/// assert_eq!(
+///   puns::from_head_mut::<[bool; 2]>(&mut [1, 2, 0]).err(),
+///   Some(puns::Error::Validity { at: 1 })
+/// );
 /// ```
 ///
 /// A target with padding is refused, as by [`from_bytes_mut`] ([its message and fix][write
@@ -4133,7 +3875,10 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
 /// flags[0] = true;
 /// rest[0] = 9;
 /// assert_eq!(bytes, [9, 7, 1, 1]);
-/// assert_eq!(puns::from_tail_mut::<[bool; 2]>(&mut [1, 2]).err(), Some(puns::Error::Validity));
+/// assert_eq!(
+///   puns::from_tail_mut::<[bool; 2]>(&mut [1, 2]).err(),
+///   Some(puns::Error::Validity { at: 1 })
+/// );
 /// ```
 ///
 /// A target with padding is refused, as by [`from_bytes_mut`] ([its message and fix][write
@@ -4195,7 +3940,7 @@ pub const fn region<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &[u8] {
   let head = const {
     assert!(
       matches!(S::LAYOUT.rule(K::Of::RULE), Some(layout::Rule::Aim(aim))
-        if matches!(aim.start, layout::Start::Next) && aim.id.equals(&<[u8] as Pun>::ID)),
+        if matches!(aim.start, layout::Start::Next(_)) && aim.id.equals(&<[u8] as Pun>::ID)),
       "no such region"
     );
     S::LAYOUT.tail_shape().start
@@ -4245,8 +3990,10 @@ pub const fn region<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &[u8] {
 ///
 /// The bytes of the region are found as [`region`] finds them, and checked as [`from_bytes`]
 /// checks bytes, after what the pointee stores before its value, but the pointees of the eager aims
-/// of the region are looked for in the bytes of `value`, so that a pointer in a region may point at
-/// another region of the same struct.
+/// of the region are looked for in the bytes of `value`, after the region, in the order of a copy,
+/// so that a pointer in a region may point at a later region of the same struct, and a shared one
+/// anywhere in them. Each read is a check of its own, which does not know what another one
+/// claimed.
 ///
 /// # Errors
 ///
@@ -4266,7 +4013,7 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
   let head = const {
     assert!(
       matches!(S::LAYOUT.rule(K::Of::RULE), Some(layout::Rule::Aim(aim))
-        if matches!(aim.start, layout::Start::Next)),
+        if matches!(aim.start, layout::Start::Next(_))),
       "no such region"
     );
     S::LAYOUT.tail_shape().start
@@ -4282,7 +4029,8 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
     return Err(Error::Size);
   }
   let (start, n) = (step.value, step.size);
-  let mut input = Input::new(base, size);
+  // The pointees of its eager aims are looked for in the bytes of `value`, after it.
+  let mut input = Input::new(base, size, start + n);
   // SAFETY: `start + n <= size` (`region_at`), and the pointee is the one of the list of `S`, whose
   // step `region_at` took, so if it has a size of its type, what it stores before its value is in
   // the tail, before `start`. So the pointee is within the bytes of `value`, which are valid for
@@ -4342,16 +4090,16 @@ const unsafe fn lazy<P: ?Sized + Pointee>(
 
 /// Returns a pointer to the value of the pointee of the eager aim `L`, an item of the list of the
 /// rules of `S`, for the value of `S` at `holder`, with the length of its tail if it is unsized
-/// ([`aim`]).
+/// ([`aim_mut`]).
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`aim`] but the ones on `'a`, with `L` the item that
-/// `K` names there, and that `L` is an item of the list of the rules of `S` (`S::Rules`).
+/// The caller must ensure the first three requirements of [`aim_mut`], with `L` the item that `K`
+/// names there, and that `L` is an item of the list of the rules of `S` (`S::Rules`).
 ///
 /// # Compile-time errors
 ///
-/// As for [`aim`].
+/// As for [`aim_mut`].
 #[inline(always)]
 const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
   holder: *const S,
@@ -4360,14 +4108,14 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
     let Some(layout::Rule::Aim(aim)) = S::LAYOUT.rule(L::RULE) else {
       panic!("the rule is not an eager aim")
     };
-    assert!(matches!(aim.check, layout::Check::Eager), "the rule is not an eager aim");
+    assert!(matches!(aim.check(), layout::Check::Eager), "the rule is not an eager aim");
     validate::pointee_checked::<S, L>();
     (S::LAYOUT.tail_shape().start, aim.start, aim.extent)
   };
   let (_, tail, size) = validate::tail_of::<S>(holder);
   let base = holder.cast::<u8>();
   let (value, len) = match start {
-    layout::Start::Next => {
+    layout::Start::Next(_) => {
       // SAFETY: `holder` points to a value of `S`, valid for reads, by contract on the caller, so
       // its `size` bytes, the extent of the value (`tail_of`), are valid for reads, and the bytes
       // that its rules read, and of its tail, are initialized. `head` and `tail` are its tail,
@@ -4434,40 +4182,38 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
 /// with a name ([`macro@Pun`]).
 ///
 /// It is safe because `S` is a [`Pun`](trait@Pun) type, whose `# Safety` requires every value of
-/// `S` that safe code reaches to hold the pointee of each of its eager aims, as [`aim`] requires
-/// of its holder, with a reference to the value for its provenance: the tree borrows model of Miri
-/// gives a reference the provenance of the bytes of the pointee, and `puns` relies on it here
-/// ([Aims](crate::reference::aims)). The derive meets that `# Safety` with the [`InPlace`] of the
-/// aim, which no safe code makes, and which no path that `#[pun(crate = ..)]` names replaces ([What
-/// the derive trusts](crate::reference::trust)). The method calls this function with no `unsafe`
-/// block, so a path that names another function there calls safe code.
+/// `S` that safe code reaches to hold the pointee of each of its eager aims, as [`aim_mut`]
+/// requires of its holder, with a reference to the value for its provenance: the tree borrows
+/// model of Miri gives a reference the provenance of the bytes of the pointee, and `puns` relies on
+/// it here ([Aims](crate::reference::aims)). The derive meets that `# Safety` with the [`InPlace`]
+/// of the aim, which no safe code makes, and which no path that `#[pun(crate = ..)]` names replaces
+/// ([What the derive trusts](crate::reference::trust)). The method calls this function with no
+/// `unsafe` block, so a path that names another function there calls safe code.
 ///
 /// # Compile-time errors
 ///
-/// As for [`aim`].
+/// As for [`aim_mut`].
 #[doc(hidden)]
 #[inline(always)]
 #[must_use]
 pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S, K> {
   // SAFETY: `value` is a reference to a value of `S`, a `Pun` type, so by the `# Safety` of `Pun`,
-  // it meets the requirements of `aim` for the eager aims of `S`, one of which `K` names, which
-  // `pointee` asserts. The pointee is not written while `value` lives, which the result borrows.
-  unsafe { aim(value, AimOf::<S, K>::NEW) }
+  // it meets the first three requirements of `aim_mut` for the eager aims of `S`, as `pointee`
+  // requires, with `K::Of` an item of the list of `S` (`Item`), whose rule `pointee` asserts is an
+  // eager aim. The pointee at the address that it returns, with its length, is valid and aligned,
+  // and is not written while `value` lives, which the result borrows.
+  unsafe { &*pointee::<S, K::Of>(value) }
 }
 
 /// Returns the value of the pointee of the eager aim of `S` that the second argument names, for
-/// the value of `S` at `holder`, as a reference.
+/// the value of `S` at `holder`, as a mutable reference, to write it.
 ///
 /// The pointee is where the check of the struct found it: at the address of `holder`, plus the
 /// value of the expression of the aim, an `i128` in two's complement, or at the cursor of the tail
 /// of the struct, with the length that it stores, that the aim gives, or of the size that the aim
 /// gives, or of what remains of the tail of the struct. The aim is named by a field of the
-/// constant `AIMS` that the derive writes ([`AimOf`]).
-///
-/// The method `name(&self)` that the derive writes for the aim reads the same pointee through the
-/// reference to the value, which has the provenance of the bytes of the pointee under the tree
-/// borrows model of Miri, but not under stacked borrows ([Aims](crate::reference::aims)). This
-/// function takes a pointer, so that a caller can give it that provenance under either model.
+/// constant `AIMS` that the derive writes ([`AimOf`]). The method `name(&self)` that the derive
+/// writes for the aim reads the same pointee.
 ///
 /// # Safety
 ///
@@ -4480,72 +4226,41 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///   what it stores and it is unsized, the length before it (a `Thin`), or that its `size` or `len`
 ///   rule gives from its sized fields, is the length of its tail.
 /// - `holder` has the provenance of the bytes of that pointee.
-/// - The bytes of the value and of the pointee are not written for `'a`, except inside an
-///   `UnsafeCell`.
+/// - For `'a`, the bytes of the pointee are accessed only through the result, and the bytes of the
+///   value are not written.
+/// - What is written through the result leaves a valid value at every pointee that a shared aim
+///   reaches, its own and those of the aims within it at any depth, and that overlaps the bytes
+///   written, as its check found one there: a read of these aims, safe too, trusts it without a
+///   check.
 ///
 /// A value that a function of `puns` checked with its eager aims meets the first two, such as one
 /// that a reference that `puns` returned points to, or a value within one. Unsafe code that writes
 /// a value with an eager aim, as `nearest` writes its regions, keeps them for each value that it
 /// writes, since safe code reads its pointees. Rules of the pointee that do not give its length,
-/// such as an `assert`, are not needed: the read relies on none.
+/// such as an `assert`, are not needed: the read relies on none. A check of `puns` claims, in the
+/// [order of a copy](crate::reference::aims#the-order-of-the-pointees), the pointee of each eager
+/// aim at a stored place that is not shared, that no shared aim leads to, and that does not take
+/// the rest of the tail of its struct. So no other such aim that the same check reaches leads to
+/// its bytes, nor does a value that holds one: in bytes that unsafe code owns and that one check
+/// accepted, as `nearest` loads a region, the pointee of such an aim is reached through it only,
+/// unless what a shared aim reaches overlaps it. This function compiles for other aims, whose
+/// pointees nothing tells to be reached once:
+///
+/// - An aim within what a shared aim reaches, even one that is not shared: nothing is claimed
+///   there.
+/// - An aim whose pointee is within its struct, at the cursor or of `size = ..`: its bytes are
+///   bytes of the value, which whatever leads to the value reaches.
+/// - An aim of a lazy region: each read of a region is a check of its own, so the pointers of two
+///   regions may lead to one pointee, or into a later region.
+///
+/// A reference that `puns` returned is shared, so its bytes are not for this function. What is
+/// written through the result is what later reads of the pointee rely on, safe ones included.
 ///
 /// # Compile-time errors
 ///
-/// A call compiles only if the aim is eager, and a pointee whose extent is what it stores is sized,
-/// a `Thin`, or stores the length of its tail in its sized fields, as the check of the aim
-/// requires.
-///
-/// # Examples
-///
-/// ```
-/// use puns::{InPlace, Pun};
-///
-/// #[derive(Pun)]
-/// #[repr(transparent)]
-/// struct Next {
-///   #[pun(pointer(next: u8 = off as u128))]
-///   off: InPlace<u8>,
-/// }
-///
-/// let bytes = [1, 9];
-/// let next = puns::from_head::<Next>(&bytes).unwrap().0;
-/// assert_eq!(*next.next(), 9);
-/// // The same, with the provenance of the bytes that hold both, as stacked borrows requires.
-/// let holder = bytes.as_ptr().with_addr(core::ptr::from_ref(next).addr()).cast();
-/// // SAFETY: `puns` checked `next` with its pointee, and the pointer has the provenance of the
-/// // bytes that hold both, which are not written while it is used.
-/// let pointee = unsafe { puns::aim(holder, Next::AIMS.next) };
-/// assert_eq!(*pointee, 9);
-/// ```
-#[inline(always)]
-#[must_use]
-pub const unsafe fn aim<'a, S: ?Sized + Pun, K: Item<S::Rules>>(
-  holder: *const S,
-  _: AimOf<S, K>,
-) -> &'a ValueOf<S, K> {
-  // SAFETY: The requirements of `pointee` are those of this call, and `K::Of` is an item of the
-  // list of `S` (`Item`). The pointee at the address that it returns, with its length, is valid
-  // and aligned, and is not written for `'a`, by contract on the caller, so it can be borrowed for
-  // `'a`.
-  unsafe { &*pointee::<S, K::Of>(holder) }
-}
-
-/// Returns the value of the pointee of the eager aim of `S` that the second argument names, for
-/// the value of `S` at `holder`, as a mutable reference: what [`aim`] returns, to write.
-///
-/// # Safety
-///
-/// The caller must ensure the requirements of [`aim`] but the last, and that for `'a`, the bytes of
-/// the pointee are accessed only through the result, and the bytes of the value are not written.
-/// The bytes of a value that `puns` checked may hold pointees that several aims share, since a
-/// check that is not compact allows it, and a reference that `puns` returned is shared, so these
-/// bytes are not for this function: it is for the bytes that unsafe code owns, as `nearest` owns a
-/// region, whose pointees it does not share. What is written through the result is what later
-/// reads of the pointee rely on, safe ones included.
-///
-/// # Compile-time errors
-///
-/// As for [`aim`].
+/// A call compiles only if the aim is eager and not shared, and a pointee whose extent is what it
+/// stores is sized, a `Thin`, or stores the length of its tail in its sized fields, as the check of
+/// the aim requires.
 ///
 /// # Examples
 ///
@@ -4574,82 +4289,19 @@ pub const unsafe fn aim_mut<'a, S: ?Sized + Pun, K: Item<S::Rules>>(
   holder: *mut S,
   _: AimOf<S, K>,
 ) -> &'a mut ValueOf<S, K> {
-  // SAFETY: The requirements of `pointee` are those of this call, and `K::Of` is an item of the
-  // list of `S` (`Item`). The pointee at the address that it returns, with its length, is valid
-  // and aligned, and accessed only through the result for `'a`, by contract on the caller, so it
-  // can be borrowed mutably for `'a`. The pointer is made from `holder`, a `*mut S`, so it may
-  // write.
-  unsafe { &mut *pointee::<S, K::Of>(holder.cast_const()).cast_mut() }
-}
-
-/// Returns the pointee of the lazy aim at a stored place that `K` names in the list of the rules of
-/// `S` ([`Item`]), for `value`, which is in `bytes`, as a reference to its value if the bytes where
-/// it is are one.
-///
-/// The pointee is where the check of the struct finds it: at the address of `value` plus the value
-/// of the expression of the aim, an `i128` in two's complement, within `bytes`. Its size is that
-/// of its type, with the length that it stores if it is unsized, the length or the size that the
-/// aim gives, or what remains of the tail of the struct. What it stores before its value is checked
-/// first, then the value, as [`from_bytes`] checks bytes, and the pointees of their own eager aims
-/// are looked for in `bytes`. This is the read that the derive writes for a lazy aim at a stored
-/// place, which takes the bytes, since a reference to the value covers only its own.
-///
-/// # Errors
-///
-/// Returns [`Error::Validity`] if `value` is not within `bytes`, if the pointee does not start
-/// within them, or if an expression of the aim fails, [`Error::Size`] if its size does not fit in
-/// them, or is not one that its type has, and the errors of [`from_bytes`] on its bytes.
-///
-/// # Compile-time errors
-///
-/// A call compiles only if the rule that `K` names is a lazy aim at a stored place, under the
-/// compile-time conditions of [`from_bytes`] for the pointee.
-#[doc(hidden)]
-#[inline]
-pub fn aim_in<'a, S: ?Sized + Pun, K: Item<S::Rules>>(
-  value: &S,
-  bytes: &'a [u8],
-) -> Result<&'a ValueOf<S, K>, Error> {
   const {
-    let Some(layout::Rule::Aim(aim)) = S::LAYOUT.rule(K::Of::RULE) else {
-      panic!("the rule is not a lazy aim at a stored place")
-    };
     assert!(
-      matches!((aim.start, aim.check), (layout::Start::Stored(_), layout::Check::Lazy)),
-      "the rule is not a lazy aim at a stored place"
+      !matches!(
+        S::LAYOUT.rule(K::Of::RULE),
+        Some(layout::Rule::Aim(layout::Aim { shared: true, .. }))
+      ),
+      "the pointee of a shared aim is not written: other aims may reach it"
     );
-    validate::pointee_checked::<S, K::Of>();
   };
-  let (_, _, size) = validate::tail_of::<S>(value);
-  let base = core::ptr::from_ref::<S>(value).cast::<u8>();
-  let from = match base.addr().checked_sub(bytes.as_ptr().addr()) {
-    Some(from) if from <= bytes.len() && size <= bytes.len() - from => from,
-    _ => return Err(Error::Validity),
-  };
-  let mut input = Input::new(bytes.as_ptr(), bytes.len());
-  // SAFETY: The struct is read through `bytes`, at `from` bytes from their start: its `size` bytes
-  // are within `bytes` (checked above), so they are initialized `u8`s, valid for reads, whatever
-  // padding the struct has, in the allocation that `input` spans, and they hold the value. These
-  // are the requirements of `stored_at`.
-  let Some((to, wanted)) =
-    (unsafe { validate::stored_at::<S, K::Of>(bytes.as_ptr().add(from), size, &input) })
-  else {
-    return Err(Error::Validity);
-  };
-  // SAFETY: `prefix <= to <= bytes.len()` (`stored_at`), so `addr` is in `bytes`.
-  let addr = unsafe { bytes.as_ptr().add(to) };
-  // SAFETY: The `bytes.len() - to` bytes at `addr` are the end of `bytes`, valid for reads and
-  // initialized, and the prefix of the pointee is before them, as `measure` requires.
-  let Some((_, n)) =
-    (unsafe { validate::measure::<PointeeOf<S, K>>(wanted, addr, bytes.len() - to) })
-  else {
-    return Err(Error::Size);
-  };
-  // SAFETY: The `n` bytes at `addr`, and the prefix before them, are within `bytes`, valid for
-  // reads and initialized, which `input` spans, as `lazy` requires.
-  match unsafe { lazy::<PointeeOf<S, K>>(addr, n, &mut input) } {
-    // SAFETY: As in `from_bytes`: a valid pointee, aligned, within `bytes`, borrowed for `'a`.
-    Ok(pointee) => Ok(unsafe { &*pointee }),
-    Err(error) => Err(error),
-  }
+  // SAFETY: The first three requirements of this call are those of `pointee`, and `K::Of` is an
+  // item of the list of `S` (`Item`). The pointee at the address that it returns, with its length,
+  // is valid and aligned, and accessed only through the result for `'a`, by contract on the
+  // caller, so it can be borrowed mutably for `'a`. The pointer is made from `holder`, a `*mut S`,
+  // so it may write.
+  unsafe { &mut *pointee::<S, K::Of>(holder.cast_const()).cast_mut() }
 }

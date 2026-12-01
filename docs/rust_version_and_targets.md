@@ -23,9 +23,9 @@ The last row sets the minimum version. `puns` reads the layout of an unsized typ
 ends with a slice or a `str`, in `const` from a raw pointer with an arbitrary length.
 `size_of_val` cannot do this, because it needs a reference, and a reference needs a valid value.
 On 1.98, `puns` does not build, because `layout_for_ptr` and its use in `const` are unstable there.
-CI builds the library and its examples on 1.99, so the constants that make and compare their
-layouts are evaluated by that version too. Const evaluation is also bounded ([Limits of
-Rust][limits#limits-of-rust]).
+CI tests the crate on 1.99, so the constants that make and compare their layouts are evaluated by
+that version too, and builds the library and its examples on 1.100 as well. Const evaluation is
+also bounded ([Limits of Rust][limits#limits-of-rust]).
 
 ## Targets
 

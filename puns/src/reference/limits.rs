@@ -1,8 +1,6 @@
 // The chapter is docs/limits.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
 //! [`AIM_PARTS`]: AIM_PARTS
-//! [`check_compact`]: check_compact
-//! [`check`]: check
 //! [`Error::Limit`]: Error::Limit
 //! [`Error`]: Error
 //! [`from_bytes`]: from_bytes

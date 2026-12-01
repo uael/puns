@@ -1,11 +1,10 @@
 // The chapter is docs/aims.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
+//! [`AIM_PARTS`]: AIM_PARTS
 //! [`AimOf`]: AimOf
 //! [`aim_mut`]: aim_mut
-//! [`aim`]: aim
-//! [`check_compact`]: check_compact
-//! [`check`]: check
-//! [`Failure`]: Failure
+//! [`Error::Limit`]: Error::Limit
+//! [`Error::Validity`]: Error::Validity
 //! [`from_bytes_mut`]: from_bytes_mut
 //! [`from_bytes`]: from_bytes
 //! [`from_head`]: from_head
@@ -23,7 +22,6 @@
 //! [`try_pun_mut`]: try_pun_mut
 //! [`try_pun_ref`]: try_pun_ref
 //! [`try_pun`]: try_pun
-//! [`Worklist`]: Worklist
 //! [`zeroed`]: zeroed
 //! [how_puns_decides#aims]: super::how_puns_decides#aims
 //! [layouts#the-same-type]: super::layouts#the-same-type

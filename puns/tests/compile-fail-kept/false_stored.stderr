@@ -76,18 +76,6 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     const { matches!(T::LAYOUT.kind, Kind::Pattern(_) | Kind::Array(..) | Kind::Slice(_)) };
-  |                      ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     const { matches!(T::LAYOUT.kind, Kind::Pattern(_) | Kind::Array(..) | Kind::Slice(_)) };
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
   |   if const { !C::MARKS.any(P::LEAF, T::LAYOUT.leaves) } {
   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -106,14 +94,14 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       Shape::Enum(layout) if layout.union => validate_union::<C, T, T::Variants>(ptr, input),
+  |       Shape::Enum(layout) if layout.union => {
   |                   ^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |           && (const { !rules_marked::<C, P, T>() } || check_rules::<C, P, T>(ptr, input))
-  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         if !fault.is_null() || const { !rules_marked::<C, P, T>() } {
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -136,14 +124,14 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let valid = (const { !C::MARKS.any(<F::Path<P> as Path>::LEAF, 1) }) || spec.matches(at);
-  |                           ^^^^^^^^
+  |   (const { !C::MARKS.any(<F::Path<P> as Path>::LEAF, 1) })
+  |             ^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let valid = (const { !C::MARKS.any(<F::Path<P> as Path>::LEAF, 1) }) || spec.matches(at);
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   (const { !C::MARKS.any(<F::Path<P> as Path>::LEAF, 1) })
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -208,8 +196,14 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   const { assert!(listed::<T, T::Rules>(0), "not the rules of the struct") };
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   const { RulesOf::<T>::LISTED };
+  |           ^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |   const { RulesOf::<T>::LISTED };
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -284,7 +278,7 @@ note: erroneous constant encountered
   |  _________________________________^
   | |     let before = size_of::<<L::Pointee as Pointee>::Prefix>();
   | |     match T::LAYOUT.rule(L::RULE) {
-  | |       Some(Rule::Aim(Aim { start: Start::Next, extent, align, .. })) => (extent, align, before),
+  | |       Some(Rule::Aim(Aim { start: Start::Next(_), extent, align, .. })) => (extent, align, before),
 ... |
   | |   };
   | |___^
@@ -387,20 +381,72 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
+  |   let Some(Rule::Aim(aim)) = T::LAYOUT.rule(L::RULE) else { return };
+  |                              ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     let () = AimOf::<T, L>::CHECKED;
+  |              ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     let next = const {
+  |  ______________^
+  | |     let () = AimOf::<T, L>::CHECKED;
+  | |     matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
+  | |   };
+  | |___^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
   |     match T::LAYOUT.rule(L::RULE) {
   |           ^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let (eager, next) = const {
-  |  _______________________^
-  | |     pointee_checked::<T, L>();
+  |     let (eager, align) = const {
+  |  ________________________^
   | |     match T::LAYOUT.rule(L::RULE) {
-  | |       Some(Rule::Aim(Aim { check, start, .. })) => {
-... |
+  | |       Some(Rule::Aim(aim)) => (matches!(aim.check(), Check::Eager), aim.align),
+  | |       _ => (false, 1),
+  | |     }
   | |   };
   | |___^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { T::LAYOUT.most_eager_aims() > 1 } {
+  |                  ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     match T::LAYOUT.rule(L::RULE) {
+  |           ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     let (shared, within) = const {
+  |  __________________________^
+  | |     match T::LAYOUT.rule(L::RULE) {
+  | |       Some(Rule::Aim(aim)) => (aim.shared || C::SHARED, matches!(aim.extent, Extent::Rest)),
+  | |       _ => (C::SHARED, false),
+  | |     }
+  | |   };
+  | |___^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { T::LAYOUT.most_eager_aims() > 1 } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -411,13 +457,13 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let (align, before, head) = const {
-  |  _______________________________^
+  |     let (align, head) = const {
+  |  _______________________^
   | |     let align = match T::LAYOUT.rule(L::RULE) {
   | |       Some(Rule::Aim(aim)) => aim.align,
   | |       _ => 1,
-... |
-  | |     (align, size_of::<<L::Pointee as Pointee>::Prefix>(), head)
+  | |     };
+  | |     (align, <<L::Pointee as Pointee>::Value as Pun>::LAYOUT.head())
   | |   };
   | |___^
 
@@ -483,24 +529,6 @@ note: erroneous constant encountered
   | |___^
 
 note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     match T::LAYOUT.rule(L::RULE) {
-  |           ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let (eager, align) = const {
-  |  ________________________^
-  | |     match T::LAYOUT.rule(L::RULE) {
-  | |       Some(Rule::Aim(Aim { check, align, .. })) => (matches!(check, Check::Eager), align),
-  | |       _ => (false, 1),
-  | |     }
-  | |   };
-  | |___^
-
-note: erroneous constant encountered
  --> src/std_enums.rs
   |
   |   E::LAYOUT.variant_tag(index)
@@ -533,7 +561,7 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     (const { inhabited::<V::Fields>() } && validate_variant::<C, T, V::Fields>(ptr, input))
+  |     (const { inhabited::<V::Fields>() }
   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
@@ -575,14 +603,14 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  | /   const {
-  | |     let leaf = match F::FIELD {
-  | |       Some(field) => P::LEAF + field.leaf(),
-  | |       None => P::LEAF,
-  | |     };
-  | |     assert!(<F::Path<P> as Path>::LEAF == leaf, "not where the field is");
-  | |   };
-  | |___^
+  |   const { FieldAt::<P, F>::PLACED };
+  |           ^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |   const { FieldAt::<P, F>::PLACED };
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/lib.rs
@@ -593,8 +621,8 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let valid = (const { !C::MARKS.any(<F::Path<P> as Path>::LEAF, 1) }) || spec.matches(at);
-  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   (const { !C::MARKS.any(<F::Path<P> as Path>::LEAF, 1) })
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -701,5 +729,5 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       (const { inhabited::<V::Fields>() }) && validate_variant::<C, T, V::Fields>(ptr, input)
-  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if const { inhabited::<V::Fields>() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

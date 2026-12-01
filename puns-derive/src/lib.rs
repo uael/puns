@@ -1,6 +1,16 @@
 //! The derive macro `#[derive(Pun)]` of the `puns` crate, which documents it.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+  any::TypeId,
+  ffi::{OsStr, OsString},
+  hash::{DefaultHasher, Hash, Hasher},
+  sync::{
+    OnceLock,
+    atomic::{AtomicUsize, Ordering},
+  },
+};
+
+mod args;
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
@@ -137,9 +147,17 @@ fn find_reserved(tokens: TokenStream) -> Option<Ident> {
 // -------------------------------------------------------------------------------------------------
 // Attributes
 
-/// Returns the identity of the type of `input` (`puns::layout::Id`): where it is declared, its
-/// name, and the identity of each of its type and const parameters, in order. `generics` are the
-/// generics of its implementation of `Pun`.
+/// Returns the identity of the type of `input` (`puns::layout::Id`): the crate being compiled
+/// (`compiled_crate`), the name of the type, the number of this derive in that compilation, this
+/// copy of the derive (`this_derive`), and the identity of each of its type and const parameters,
+/// in order. `generics` are the generics of its implementation of `Pun`.
+///
+/// The name is a literal that the derive writes, passed to `Id::new`, an associated function of the
+/// type that `Layout::PIN` fixes: no path chooses it, neither the crate path nor `::core`, so no
+/// crate can give a type the identity of another. No two crates of a program have one name, each
+/// derive in a compilation takes the next number of its copy, and two copies of the derive have two
+/// names, so two types that derive `Pun` have two identities. A type has none (`Id::NONE`) where
+/// the arguments of the process do not name its crate.
 ///
 /// Two instances of a generic type are other types, which `rustc` may lay out differently, so the
 /// identity of an instance has those of its parameters. The identity of a type parameter is the
@@ -150,9 +168,12 @@ fn find_reserved(tokens: TokenStream) -> Option<Ident> {
 /// read by its name, so a parameter bounded by another trait named `Pun` does not compile. Lifetime
 /// parameters do not count, since `rustc` lays out a type whatever its lifetimes.
 fn identity(input: &DeriveInput, generics: &syn::Generics, root: &TokenStream) -> TokenStream {
-  // One crate is expanded by one process, in which each call takes the next number, so no two
-  // types of a crate have the same one. A derive of an enum with fields calls this twice.
+  // One crate is expanded by one process, in which each call takes the next number of its copy, so
+  // no two types of a crate have the same one. A derive of an enum with fields calls this twice.
   static DERIVES: AtomicUsize = AtomicUsize::new(0);
+  let Some(krate) = compiled_crate() else {
+    return quote!(#root::layout::Id::NONE);
+  };
   let mut args = vec![];
   for param in &input.generics.params {
     match param {
@@ -170,17 +191,270 @@ fn identity(input: &DeriveInput, generics: &syn::Generics, root: &TokenStream) -
       }
     }
   }
-  let ident = &input.ident;
-  let n = proc_macro2::Literal::usize_unsuffixed(DERIVES.fetch_add(1, Ordering::Relaxed));
+  let n = DERIVES.fetch_add(1, Ordering::Relaxed);
+  let name = format!("{krate}::{}#{n}@{:016x}", input.ident, this_derive());
+  let name = proc_macro2::Literal::string(&name);
   // The identities of the parameters are values of the instance, which a `const` block makes
   // `'static`.
   let args = if args.is_empty() { quote!(&[]) } else { quote!(const { &[#(#args),*] }) };
   // Of the type that `Layout::PIN` fixes, and that `Layout::identified`, `Pun::ID` and `Scalar::ID`
-  // take, whatever type the path names.
+  // take, whatever type the path names, so `Id::new` is its function.
   quote!({
-    let id: #root::layout::Id = #root::layout::Id::new(#root::__site!(#ident, #n), #args);
+    let id: #root::layout::Id = #root::layout::Id::new(#name, #args);
     id
   })
+}
+
+/// Returns the crate that the `rustc` process running the derive compiles, named as `rustc` tells
+/// it apart from the other crates of a program (`crate_of`), or `None` where the derive cannot read
+/// the arguments of the process as `rustc` does (`args::process`, `crate_of`).
+fn compiled_crate() -> Option<&'static str> {
+  static CRATE: OnceLock<Option<String>> = OnceLock::new();
+  CRATE
+    .get_or_init(|| {
+      let forced = std::env::var_os("RUSTC_FORCE_RUSTC_VERSION");
+      crate_of(args::process()?.into_iter().skip(1), forced.as_deref())
+    })
+    .as_deref()
+}
+
+/// The options of `rustc` 1.99 and later, as `rustc -Z unstable-options --help -v` lists them: the
+/// short ones that take a value and those that take none, then the long ones of each kind. An
+/// option of no list is an error of `rustc`, unless a later version of `rustc` has it, which the
+/// derive cannot read: either way, it names no crate. An option that only some of these versions
+/// have is in a list all the same, since the `rustc` of a version without it refuses it, whatever
+/// the derive reads; `VERSIONED_OPTIONS` names them, with the versions that have them. The test
+/// `the_options_are_those_of_rustc` compares the lists with what the `rustc` of the build lists.
+const SHORT_WITH_VALUE: &str = "LloAWDFCjZ";
+const SHORT_FLAGS: &str = "hgOVv";
+const LONG_WITH_VALUE: &[&str] = &[
+  "cfg",
+  "check-cfg",
+  "crate-type",
+  "crate-name",
+  "edition",
+  "emit",
+  "print",
+  "out-dir",
+  "explain",
+  "target",
+  "allow",
+  "warn",
+  "force-warn",
+  "deny",
+  "forbid",
+  "cap-lints",
+  "codegen",
+  "jobs",
+  "jobs-frontend",
+  "jobs-backend",
+  "jobs-linker",
+  "extern",
+  "sysroot",
+  "error-format",
+  "json",
+  "color",
+  "diagnostic-width",
+  "remap-path-prefix",
+  "remap-path-scope",
+  "env-set",
+];
+const LONG_FLAGS: &[&str] = &["help", "test", "version", "verbose"];
+
+/// The values of `#![crate_type]` that `rustc` 1.99 and later know, and whether each is an
+/// executable.
+/// `rustc` ignores another value where `unknown_crate_types` is allowed, and refuses it otherwise.
+const CRATE_TYPES: &[(&str, bool)] = &[
+  ("bin", true),
+  ("lib", false),
+  ("rlib", false),
+  ("dylib", false),
+  ("cdylib", false),
+  ("staticlib", false),
+  ("proc-macro", false),
+  ("sdylib", false),
+];
+
+/// Returns the crate that `rustc` compiles with the arguments `args` (without the name of the
+/// program), as the inputs of its `StableCrateId` name it: the name of the crate, whether it is an
+/// executable, the values of `-C metadata`, and `forced`, the value of
+/// `RUSTC_FORCE_RUSTC_VERSION`, which replaces the version of `rustc` there. `rustc` refuses two
+/// crates of one `StableCrateId` in a program (E0519 for the crate it compiles and a dependency,
+/// "colliding `StableCrateId` values" for two dependencies), so two crates of a program that give
+/// one string differ in none of these, and are one crate. Each part is behind its length, so that
+/// two lists of parts give two strings.
+///
+/// The arguments are read as `rustc` reads them: an `@file` is its lines (an `@shell:` file after
+/// `-Z shell-argfiles` is not read), an option takes its value from the same argument or the next
+/// one, `--` ends the options, and the argument that no option takes is the root file of the crate.
+/// A crate is an executable with `--test`, which makes one whatever its types, or with `bin` among
+/// the types of `--crate-type`. Without either option, its types are those of the
+/// `#![crate_type]` attributes of its root file (`attributed_types`), and it is an executable
+/// without them, as Cargo compiles a test or a bench without a harness.
+///
+/// Returns `None` where the derive cannot read the arguments as `rustc` does: not exactly one
+/// `--crate-name`, an argument that is not UTF-8 (which `rustc` refuses), an `@file` that cannot be
+/// read, an `@shell:` file after `-Z shell-argfiles`, an option of no list above, or, for a crate
+/// without `--crate-type` nor `--test`, a root file whose attributes cannot be read
+/// (`attributed_types`) or `-Z crate-attr`, which adds attributes.
+fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Option<String> {
+  // As `rustc_driver_impl::args::Expander`, which sees `-Z shell-argfiles` as it expands.
+  let mut expanded = vec![];
+  let shell = |expanded: &[String]| {
+    let mut options = expanded.iter().map(String::as_str);
+    let mut shell = false;
+    while let Some(arg) = options.next() {
+      let option = if arg == "-Z" { options.next() } else { arg.strip_prefix("-Z") };
+      shell |= option == Some("shell-argfiles");
+    }
+    shell
+  };
+  for arg in args {
+    let arg = arg.into_string().ok()?;
+    match arg.strip_prefix('@') {
+      Some(file) if file.starts_with("shell:") && shell(&expanded) => return None,
+      Some(file) => expanded.extend(std::fs::read_to_string(file).ok()?.lines().map(String::from)),
+      None => expanded.push(arg),
+    }
+  }
+  let (mut names, mut types, mut test, mut metadata) = (vec![], vec![], false, vec![]);
+  let (mut inputs, mut crate_attr) = (vec![], false);
+  let mut args = expanded.iter().map(String::as_str);
+  while let Some(arg) = args.next() {
+    let (option, value) = if arg == "--" {
+      inputs.extend(args.by_ref());
+      break;
+    } else if let Some(long) = arg.strip_prefix("--") {
+      let (option, value) = long.split_once('=').map_or((long, None), |(o, v)| (o, Some(v)));
+      if LONG_FLAGS.contains(&long) {
+        test |= long == "test";
+        continue;
+      }
+      if !LONG_WITH_VALUE.contains(&option) {
+        return None;
+      }
+      (
+        option,
+        match value {
+          Some(value) => value,
+          None => args.next()?,
+        },
+      )
+    } else if let Some(short) = arg.strip_prefix('-').filter(|short| !short.is_empty()) {
+      // Flags, then at most one option that takes the rest, or the next argument, as its value.
+      let Some((at, option)) = short.char_indices().find(|&(_, c)| !SHORT_FLAGS.contains(c)) else {
+        continue;
+      };
+      if !SHORT_WITH_VALUE.contains(option) {
+        return None;
+      }
+      let (option, rest) = short[at..].split_at(option.len_utf8());
+      (option, if rest.is_empty() { args.next()? } else { rest })
+    } else {
+      inputs.push(arg);
+      continue;
+    };
+    match option {
+      "crate-name" => names.push(value),
+      "crate-type" => types.extend(value.split(',')),
+      // A list, which `rustc` splits at white space.
+      "codegen" | "C" => {
+        metadata
+          .extend(value.strip_prefix("metadata=").into_iter().flat_map(str::split_whitespace));
+      }
+      "Z" => crate_attr |= value.starts_with("crate-attr"),
+      _ => {}
+    }
+  }
+  let [name] = names[..] else { return None };
+  let executable = if test {
+    true
+  } else if !types.is_empty() {
+    types.contains(&"bin")
+  } else {
+    // `rustc` reads one root file; with another argument, such as the path of `rustc` that a
+    // driver such as `clippy-driver` is given, the derive cannot tell which.
+    let [input] = inputs[..] else { return None };
+    if crate_attr {
+      return None;
+    }
+    let types = attributed_types(input)?;
+    types.is_empty() || types.contains(&true)
+  };
+  // As `StableCrateId::new`: the values of `-C metadata` in order, each once.
+  metadata.sort_unstable();
+  metadata.dedup();
+  let kind = if executable { "bin" } else { "lib" };
+  let mut parts = vec![format!("{}:{name}", name.len()), kind.to_owned()];
+  parts.extend(metadata.iter().map(|value| format!("{}:{value}", value.len())));
+  if let Some(forced) = forced {
+    let forced = forced.to_str()?;
+    parts.push(format!("version {}:{forced}", forced.len()));
+  }
+  Some(parts.join("/"))
+}
+
+/// Returns whether each `#![crate_type]` attribute of the root file `path` makes an executable, as
+/// `rustc` reads them where the arguments give no type: the inner attributes at the start of the
+/// file, after a byte order mark and a first line `#!` that starts no attribute. `rustc` forbids
+/// `crate_type` in `cfg_attr`, so these are all the attributes that give a type.
+///
+/// Returns `None` where the derive cannot read them as `rustc` does: the file is standard input
+/// (`-`) or cannot be read, its attributes do not parse, or a `crate_type` is not a string of
+/// `CRATE_TYPES`.
+fn attributed_types(path: &str) -> Option<Vec<bool>> {
+  if path == "-" {
+    return None;
+  }
+  let source = std::fs::read_to_string(path).ok()?;
+  let mut source = source.strip_prefix('\u{feff}').unwrap_or(&source);
+  // As `rustc_lexer::strip_shebang`: `#!` starts an attribute if the next token, past white space
+  // and comments, is `[`. A comment there gives `None` rather than a lexer of comments.
+  if let Some(tail) = source.strip_prefix("#!") {
+    let next = tail.trim_start();
+    if next.starts_with("//") || next.starts_with("/*") {
+      return None;
+    }
+    if !next.starts_with('[') {
+      source = tail.find('\n').map_or("", |at| &tail[at..]);
+    }
+  }
+  let inner = |input: ParseStream| {
+    let attrs = input.call(Attribute::parse_inner)?;
+    input.parse::<TokenStream>()?;
+    Ok(attrs)
+  };
+  let mut types = vec![];
+  for attr in syn::parse::Parser::parse_str(inner, source).ok()? {
+    if !attr.path().is_ident("crate_type") {
+      continue;
+    }
+    let syn::Meta::NameValue(syn::MetaNameValue {
+      value: Expr::Lit(ExprLit { lit: Lit::Str(value), .. }),
+      ..
+    }) = &attr.meta
+    else {
+      return None;
+    };
+    let value = value.value();
+    let &(_, executable) = CRATE_TYPES.iter().find(|(name, _)| *name == value)?;
+    types.push(executable);
+  }
+  Some(types)
+}
+
+/// Returns a name of this copy of the derive: a hash of the `TypeId` of a type of it, which names
+/// the crate that `rustc` compiled it as.
+///
+/// Each copy of the derive that a compilation loads counts its own derives, so two copies, such as
+/// a `puns-derive` of the registry and one of a git repository that a crate names both, give the
+/// same numbers. Two copies are two crates of the build, with two `TypeId`s here, and two hashes,
+/// unless the 64 bits of two hashes collide.
+fn this_derive() -> u64 {
+  struct ThisDerive;
+  let mut hasher = DefaultHasher::new();
+  TypeId::of::<ThisDerive>().hash(&mut hasher);
+  hasher.finish()
 }
 
 /// The `repr` of a type, as far as the derive reads it.
@@ -240,8 +514,8 @@ fn parse_repr(attrs: &[Attribute]) -> Result<Repr> {
 /// When the pointee of an aim is checked: what an aim of either option starts with, `eager` or
 /// `lazy`, before its name.
 ///
-/// An aim without `eager` or `lazy` is checked as its option says: a `pointer` with the struct, and
-/// a region when it is read ([`Prefix::is_eager`]).
+/// A region without `eager` or `lazy` is checked when it is read ([`Prefix::is_eager`]). A pointer
+/// is always checked with the struct, and refuses both ([`AimOption`]).
 struct Prefix {
   /// `Some(true)` for `eager`, `Some(false)` for `lazy`, `None` for neither.
   check: Option<bool>,
@@ -305,9 +579,6 @@ impl Parse for Region {
 /// Whether a region is eager unless it says `lazy` or `eager`: no, it is checked when it is read.
 const REGION_EAGER: bool = false;
 
-/// Whether a pointer is eager unless it says `lazy` or `eager`: yes, it is checked with the struct.
-const POINTER_EAGER: bool = true;
-
 impl Region {
   /// Returns whether the region is eager ([`REGION_EAGER`]).
   const fn eager(&self) -> bool {
@@ -329,14 +600,17 @@ impl Parse for TagOption {
   }
 }
 
-/// The aim of `#[pun(pointer(..))]`: `name: Type = EXPR` or `Type = EXPR`, the name of the methods
-/// that read the pointee, if any, its type and where it is, after the [`Prefix`] of its aim, then
+/// The aim of `#[pun(pointer(..))]`: `name: Type = EXPR` or `Type = EXPR`, after `shared` for a
+/// pointee that other aims may reach, the name of the methods that read the pointee, if any, its
+/// type and where it is, then
 /// `, len = EXPR` for an unsized pointee of a given length, `, size = EXPR` for a pointee of a
 /// given size in bytes, or `, size = ..` for one that takes the rest of the tail of the struct.
 /// Without `= EXPR`, the pointee is as far from the start of the struct as the integer of the field
-/// says, as its layout says (`start`).
+/// says, as its layout says (`start`). A pointer is always eager, since a pointee at a stored place
+/// is checked with the struct (`layout::Start::Stored`), so `eager` and `lazy` are refused.
 struct AimOption {
-  prefix: Prefix,
+  /// `shared`: the pointee may be shared, and is not written ([`Aim::shared`] of `puns`).
+  shared: bool,
   name: Option<Ident>,
   pointee: Type,
   start: Option<Expr>,
@@ -344,11 +618,6 @@ struct AimOption {
 }
 
 impl AimOption {
-  /// Returns whether the aim is eager ([`POINTER_EAGER`]).
-  const fn eager(&self) -> bool {
-    self.prefix.is_eager(POINTER_EAGER)
-  }
-
   /// Returns where the pointee is from the start of the struct whose field `member` has the aim:
   /// its expression, or the integer of the field, as its layout says, under a cast that
   /// sign-extends a signed one. The cast has the span of the field, so that a refusal of the cast
@@ -378,7 +647,7 @@ fn is_self(expr: &Expr) -> bool {
 
 /// Returns whether the identifier that `input` starts with is the keyword `word` before what
 /// follows it, rather than a name, which a `:`, a `=`, a `,` or nothing follows, or the start of a
-/// path, which a `::` follows: `lazy [u8] = ..`, `eager mut name: u8` and `lazy <T as X>::P = ..`
+/// path, which a `::` follows: `eager [u8] = ..`, `lazy mut name: u8` and `eager <T as X>::P = ..`
 /// start with a keyword, `lazy: u8 = ..` and `regions(eager, rest)` with a name.
 fn keyword(input: ParseStream, word: &str) -> bool {
   let after = input.fork();
@@ -391,7 +660,18 @@ fn keyword(input: ParseStream, word: &str) -> bool {
 
 impl Parse for AimOption {
   fn parse(input: ParseStream) -> Result<Self> {
-    let prefix = input.parse()?;
+    if keyword(input, "eager") || keyword(input, "lazy") {
+      return Err(Error::new(
+        input.span(),
+        "a `pointer` takes no `eager` or `lazy`: it is always eager, its pointee checked with the \
+         struct, since nothing but the bytes that hold the struct bounds where it is. A region \
+         says either",
+      ));
+    }
+    let shared = keyword(input, "shared");
+    if shared {
+      input.parse::<Ident>()?;
+    }
     // A name is an identifier then one colon, where a type may start with an identifier then two.
     let name = if input.peek(Ident) && input.peek2(Token![:]) && !input.peek2(Token![::]) {
       let name = input.parse()?;
@@ -428,7 +708,7 @@ impl Parse for AimOption {
     } else {
       AimSize::Pointee
     };
-    Ok(Self { prefix, name, pointee, start, size })
+    Ok(Self { shared, name, pointee, start, size })
   }
 }
 
@@ -1864,16 +2144,24 @@ fn in_place(ty: &Type, root: &TokenStream) -> Type {
 }
 
 /// Returns whether a field with `options` holds an eager aim, and is then an `InPlace<T>`: the
-/// field of an eager `pointer`, or the field of regions of which one is eager.
+/// field of a `pointer`, which is eager, or the field of regions of which one is eager.
 fn in_place_field(options: &Options) -> bool {
-  options.pointer.as_ref().is_some_and(AimOption::eager)
-    || options.regions.iter().flatten().any(Region::eager)
+  options.pointer.is_some() || options.regions.iter().flatten().any(Region::eager)
 }
 
-/// Returns the rule of an aim at a `pointee` that a struct declares, at the place that `start`
-/// gives (`Stored(start)`), or at the cursor (`Next`) without one, as large as `size` says, checked
-/// with the struct if `eager`, and the steps of its two expressions, where its pointee is and how
-/// large it is ([`steps`]). `#[pun(pointer(..))]` gives a start, and `#[pun(regions(..))]` none:
+/// Where the pointee of an aim is, as `layout::Start` says: at the place that an expression gives,
+/// checked with the struct, or at the cursor, checked with the struct if `eager`.
+#[derive(Clone, Copy)]
+enum AimStart<'a> {
+  /// `#[pun(pointer(..))]`, and whether it says `shared`.
+  Stored(&'a Expr, bool),
+  /// `#[pun(regions(..))]`.
+  Next { eager: bool },
+}
+
+/// Returns the rule of an aim at a `pointee` that a struct declares, where `start` says, as large
+/// as `size` says, and the steps of its two expressions, where its pointee is and how large it is
+/// ([`steps`]). `#[pun(pointer(..))]` gives a stored start, and `#[pun(regions(..))]` the cursor:
 /// both are one rule, written here.
 ///
 /// The type is written in the rule and in the list of the rules (`Pun::Rules`), in the one
@@ -1884,8 +2172,7 @@ fn in_place_field(options: &Options) -> bool {
 /// Returns an error if an expression does not compile.
 fn aim_rule(
   pointee: &TokenStream,
-  (start, size): (Option<&Expr>, &AimSize),
-  eager: bool,
+  (start, size): (AimStart, &AimSize),
   fields: &[FieldInfo],
   root: &TokenStream,
 ) -> Result<(TokenStream, TokenStream, TokenStream)> {
@@ -1896,12 +2183,14 @@ fn aim_rule(
     let Expression { ops, steps } = expression(expr, Ty::Int, false, fields, root)?;
     Ok((quote!(const { #ops }), steps))
   };
+  let shared = matches!(start, AimStart::Stored(_, true));
   let (start, start_steps) = match start {
-    Some(start) => {
+    AimStart::Stored(start, _) => {
       let (ops, steps) = expression(start)?;
       (quote!(Stored(#ops)), steps)
     }
-    None => (quote!(Next), quote!(())),
+    AimStart::Next { eager: true } => (quote!(Next(#layout::Check::Eager)), quote!(())),
+    AimStart::Next { eager: false } => (quote!(Next(#layout::Check::Lazy)), quote!(())),
   };
   let (extent, extent_steps) = match size {
     AimSize::Pointee => (quote!(Pointee), quote!(())),
@@ -1915,24 +2204,20 @@ fn aim_rule(
       (quote!(Bytes(#ops)), steps)
     }
   };
-  let check = if eager { quote!(Eager) } else { quote!(Lazy) };
-  let rule = quote!(#layout::Rule::Aim(#layout::Aim::new::<#pointee>(
-    #layout::Start::#start,
-    #layout::Extent::#extent,
-    #layout::Check::#check,
-  )));
+  let aim = quote!(#layout::Aim::new::<#pointee>(#layout::Start::#start, #layout::Extent::#extent));
+  let rule = if shared {
+    quote!(#layout::Rule::Aim(#aim.shared()))
+  } else {
+    quote!(#layout::Rule::Aim(#aim))
+  };
   Ok((rule, start_steps, extent_steps))
 }
 
-/// How the pointee of an aim is read, which follows from where it is, when it is checked, and its
-/// type.
+/// How the pointee of an aim is read, which follows from when it is checked, and its type.
 #[derive(Clone, Copy)]
 enum Read {
   /// An eager aim: `name(&self)`, safe.
   Eager,
-  /// A lazy aim at a stored place: `name(&self, bytes)`, which checks the pointee in the bytes
-  /// that it is given, since a reference to the value covers only its own.
-  Stored,
   /// A lazy region with a type: `name(&self)`, which checks the pointee in the bytes of the value.
   Region,
   /// A lazy region without a type: `name(&self)`, its bytes.
@@ -1988,36 +2273,15 @@ fn read_aim(
         }
       }
     }
-    Read::Stored => {
-      let doc = format!(
-        "Returns the pointee of the aim `{name}`, where the value points in `bytes`, which hold \
-         it, checked as `puns::from_bytes` checks bytes, with the pointees of its eager aims in \
-         `bytes`.\n\n# Errors\n\nIf the value is not in `bytes`, if the pointee is not within \
-         them, and the errors of `puns::from_bytes` on its bytes.\n\n# Compile-time errors\n\n\
-         A call compiles only under the compile-time conditions of `puns::from_bytes` for the \
-         pointee.\n\n# Examples\n\nSee [Aims]({DOCS}reference/aims/index.html)."
-      );
-      quote! {
-        #[doc = #doc]
-        #[inline]
-        #vis fn #name<'a>(
-          &self,
-          bytes: &'a [::core::primitive::u8],
-        ) -> ::core::result::Result<&'a #value, #root::Error> {
-          #root::aim_in::<Self, #item>(self, bytes)
-        }
-      }
-    }
     Read::Eager => {
       let doc = format!(
         "Returns the pointee of the aim `{name}`, where the value points, which `puns` checked \
          with the value, or which unsafe code that made the value put there: no safe code makes \
          a value with an eager aim.\n\nThe pointee is read through the reference to the value, \
-         which has the provenance of its bytes under the tree borrows model of Miri, but not \
-         under stacked borrows, where `puns::aim` reads it from a pointer to the bytes that hold \
-         both, with `Self::AIMS.{name}`.\n\n# Compile-time errors\n\nA call compiles only if \
-         the pointee is sized, a `Thin`, or stores the length of its tail in its sized fields, \
-         where its extent is what it stores.\n\n# Examples\n\nSee \
+         which has the provenance of its bytes under the tree borrows model of Miri, the model \
+         that `puns` follows for the reads of pointees.\n\n# Compile-time errors\n\nA call \
+         compiles only if the pointee is sized, a `Thin`, or stores the length of its tail in its \
+         sized fields, where its extent is what it stores.\n\n# Examples\n\nSee \
          [Aims]({DOCS}reference/aims/index.html)."
       );
       // No `unsafe` block: the function that the path names is called as safe code, whatever it
@@ -2035,8 +2299,8 @@ fn read_aim(
 
 /// Returns the constant `AIMS` of a struct whose eager aims `aims` have a name, with the item of
 /// each in the list of the rules of the struct, and the visibility of its field: a value whose
-/// fields, named as the aims, are their `puns::AimOf`, for `puns::aim` and `puns::aim_mut`. Nothing
-/// without such an aim.
+/// fields, named as the aims, are their `puns::AimOf`, for `puns::aim_mut`. Nothing without such an
+/// aim.
 ///
 /// The constant is as visible as the struct, whatever the visibilities of its fields, and hidden
 /// from the documentation, since its type has no name there: the documentation of the derive
@@ -2058,8 +2322,8 @@ fn aims_constant(
   });
   let names = aims.iter().map(|(name, ..)| name);
   let doc = format!(
-    "The eager aims of `{ident}` that have a name, for `puns::aim` and `puns::aim_mut`: the field \
-     `name` is the aim `name`."
+    "The eager aims of `{ident}` that have a name, for `puns::aim_mut`: the field `name` is the aim \
+     `name`."
   );
   Some(quote! {
     #[doc = #doc]
@@ -2327,21 +2591,21 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     let last = i + 1 == count;
     if let Some(pointer) = &field.options.pointer {
       let pointee = pointer.pointee.to_token_stream();
-      let eager = pointer.eager();
       let start = pointer.start(&field.member);
-      let (aim, start, extent) =
-        aim_rule(&pointee, (Some(&start), &pointer.size), eager, &fields, &root)?;
+      let (aim, start, extent) = aim_rule(
+        &pointee,
+        (AimStart::Stored(&start, pointer.shared), &pointer.size),
+        &fields,
+        &root,
+      )?;
       let index = rules.len();
       let read_item = item(listed.len());
       listed.push((index, start, Some(pointee.clone()), extent));
       rules.push(aim);
       has_aims = true;
       if let Some(name) = &pointer.name {
-        let read = if eager { Read::Eager } else { Read::Stored };
-        if eager {
-          named_aims.push((name, read_item.clone(), field.vis));
-        }
-        accessors.push(read_aim((name, &pointee, &read_item), read, field.vis, &root));
+        named_aims.push((name, read_item.clone(), field.vis));
+        accessors.push(read_aim((name, &pointee, &read_item), Read::Eager, field.vis, &root));
       }
     }
     if let Some(len) = &field.options.len {
@@ -2370,7 +2634,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
           None => AimSize::Pointee,
         };
         let eager = region.eager();
-        let (aim, start, extent) = aim_rule(&pointee, (None, &size), eager, &fields, &root)?;
+        let (aim, start, extent) =
+          aim_rule(&pointee, (AimStart::Next { eager }, &size), &fields, &root)?;
         let read_item = item(listed.len());
         listed.push((rules.len(), start, Some(pointee.clone()), extent));
         rules.push(aim);
@@ -2790,7 +3055,8 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         ///
         /// # Errors
         ///
-        /// Returns `Err(Error::Validity)` if `bytes` start with a value of no variant's type.
+        /// Returns `Err(Error::Validity { at: 0 })` if `bytes` start with a value of no variant's
+        /// type.
         ///
         /// # Compile-time errors
         ///
@@ -2800,7 +3066,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         #vis const fn from_head(bytes: #bytes) -> #result<(Self, #bytes), #root::Error> {
           let mut known = #root::view::Known::<Self, #count, true>::new(bytes);
           #(#from_heads)*
-          #result::Err(#root::Error::Validity)
+          #result::Err(#root::Error::Validity { at: 0 })
         }
 
         /// Returns the first variant, in order, such that `bytes` as a whole are a valid value of
@@ -2808,7 +3074,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         ///
         /// # Errors
         ///
-        /// Returns `Err(Error::Validity)` if `bytes` are a value of no variant's type.
+        /// Returns `Err(Error::Validity { at: 0 })` if `bytes` are a value of no variant's type.
         ///
         /// # Compile-time errors
         ///
@@ -2818,7 +3084,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         #vis const fn from_bytes(bytes: #bytes) -> #result<Self, #root::Error> {
           let mut known = #root::view::Known::<Self, #count, false>::new(bytes);
           #(#wholes)*
-          #result::Err(#root::Error::Validity)
+          #result::Err(#root::Error::Validity { at: 0 })
         }
       }
     });
@@ -3878,4 +4144,266 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       }
     };
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use std::ffi::{OsStr, OsString};
+
+  use super::{crate_of, this_derive};
+
+  /// The crate that `rustc` compiles with `args`, without `RUSTC_FORCE_RUSTC_VERSION`.
+  fn compiled(args: &[&str]) -> Option<String> {
+    crate_of(args.iter().map(OsString::from), None)
+  }
+
+  #[test]
+  fn the_library_and_the_executables_of_a_package_are_other_crates() {
+    let lib = compiled(&["--crate-name", "pkg", "--crate-type", "lib", "-C", "metadata=a"]);
+    let bin = compiled(&["--crate-name", "pkg", "--crate-type", "bin", "-C", "metadata=a"]);
+    let test = compiled(&["--crate-name", "pkg", "--test", "-C", "metadata=a"]);
+    let lib_test = compiled(&["--crate-name=pkg", "--crate-type=lib", "--test", "-Cmetadata=a"]);
+    assert_eq!(lib.as_deref(), Some("3:pkg/lib/1:a"));
+    assert_eq!(bin.as_deref(), Some("3:pkg/bin/1:a"));
+    assert_eq!(test, bin);
+    assert_eq!(lib_test, bin);
+  }
+
+  #[test]
+  fn crates_of_one_name_and_other_metadata_are_other_crates() {
+    let one = compiled(&["--crate-name", "pkg", "--crate-type", "lib", "-C", "metadata=a"]);
+    let other = compiled(&["--crate-name", "pkg", "--crate-type", "lib", "-C", "metadata=b"]);
+    let none = compiled(&["--crate-name", "pkg", "--crate-type", "lib"]);
+    assert_ne!(one, other);
+    assert_ne!(one, none);
+    // Each value is behind its length, so two values are not one that holds the separator.
+    let two = compiled(&["--crate-name=x", "--crate-type=lib", "-Cmetadata=a", "-Cmetadata=b"]);
+    let joined = compiled(&["--crate-name=x", "--crate-type=lib", "-Cmetadata=a/1:b"]);
+    assert_eq!(two.as_deref(), Some("1:x/lib/1:a/1:b"));
+    assert_eq!(joined.as_deref(), Some("1:x/lib/5:a/1:b"));
+  }
+
+  #[test]
+  fn metadata_is_a_set_as_rustc_reads_it() {
+    let one = compiled(&["--crate-name=x", "--crate-type=lib", "-Cmetadata=b", "-Cmetadata=a"]);
+    let spaced = compiled(&["--crate-name=x", "--crate-type=lib", "-Cmetadata=a b a"]);
+    assert_eq!(one.as_deref(), Some("1:x/lib/1:a/1:b"));
+    assert_eq!(spaced, one);
+  }
+
+  #[test]
+  fn every_spelling_of_the_options_is_read() {
+    let spelled = [
+      &["--crate-name", "x", "--crate-type", "rlib,bin", "--codegen", "metadata=m"][..],
+      &["--crate-name=x", "--crate-type=rlib,bin", "--codegen=metadata=m"],
+      &["--crate-name", "x", "--crate-type", "bin", "-Cmetadata=m", "-C", "opt-level=3"],
+      &["-gOCmetadata=m", "--crate-type", "bin", "--crate-name", "x"],
+    ];
+    for args in spelled {
+      assert_eq!(compiled(args).as_deref(), Some("1:x/bin/1:m"), "{args:?}");
+    }
+  }
+
+  #[test]
+  fn the_values_of_other_options_are_not_read_as_options() {
+    let args = [
+      "--crate-name",
+      "x",
+      "--crate-type",
+      "lib",
+      "-o",
+      "--test",
+      "--cfg",
+      "--crate-name",
+      "--extern",
+      "--crate-type=bin",
+      "-L",
+      "-Cmetadata=m",
+      "--",
+      "--test",
+    ];
+    assert_eq!(compiled(&args).as_deref(), Some("1:x/lib"));
+  }
+
+  /// Writes `source` to a file of its own, and returns what `rustc` compiles from it with `args`
+  /// before its path.
+  fn compiled_root(source: &str, args: &[&str]) -> Option<String> {
+    static FILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = FILES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("puns-derive-root-{}-{n}.rs", std::process::id()));
+    std::fs::write(&path, source).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let krate = compiled(&[args, &[path.as_str()]].concat());
+    std::fs::remove_file(&path).unwrap();
+    krate
+  }
+
+  #[test]
+  fn a_crate_without_a_type_has_the_types_of_its_attributes() {
+    // As Cargo compiles a test or a bench without a harness.
+    let args = ["--crate-name", "x", "-C", "metadata=a", "--cfg", "test"];
+    assert_eq!(compiled_root("fn main() {}", &args).as_deref(), Some("1:x/bin/1:a"));
+    let lib = compiled_root("//! A library.\n#![crate_type = \"lib\"]\npub fn f() {}", &args);
+    assert_eq!(lib.as_deref(), Some("1:x/lib/1:a"));
+    let both = "#![crate_type = \"rlib\"]\n#![crate_type = \"bin\"]\nfn main() {}";
+    assert_eq!(compiled_root(both, &args).as_deref(), Some("1:x/bin/1:a"));
+    // A byte order mark, and a first line `#!` that is not an attribute, come before attributes.
+    let shebang = "\u{feff}#!/usr/bin/env run\n#![crate_type = \"cdylib\"]\n";
+    assert_eq!(compiled_root(shebang, &args).as_deref(), Some("1:x/lib/1:a"));
+    let spaced = "#! \n [crate_type = \"staticlib\"]\n";
+    assert_eq!(compiled_root(spaced, &args).as_deref(), Some("1:x/lib/1:a"));
+    // A type of `--crate-type`, or `--test`, comes before the attributes.
+    let typed = compiled_root("#![crate_type = \"lib\"]", &["--crate-name=x", "--crate-type=bin"]);
+    assert_eq!(typed.as_deref(), Some("1:x/bin"));
+  }
+
+  #[test]
+  fn a_crate_whose_attributes_the_derive_cannot_read_is_none() {
+    let args = ["--crate-name", "x"];
+    assert_eq!(compiled_root("#![crate_type = \"other\"]", &args), None);
+    assert_eq!(compiled_root("#![crate_type = concat!(\"li\", \"b\")]", &args), None);
+    assert_eq!(compiled_root("#![crate_type]", &args), None);
+    assert_eq!(compiled_root("#! /* a comment */ [crate_type = \"lib\"]", &args), None);
+    assert_eq!(compiled_root("#![crate_type = \"lib\"", &args), None);
+    let added =
+      compiled_root("fn main() {}", &["--crate-name", "x", "-Zcrate-attr=crate_type=\"lib\""]);
+    assert_eq!(added, None);
+    // Two files, such as the path of `rustc` that a driver is given, then the root file.
+    assert_eq!(compiled_root("fn main() {}", &["rustc", "--crate-name", "x"]), None);
+    assert_eq!(compiled(&["--crate-name", "x", "-"]), None);
+    assert_eq!(compiled(&["--crate-name", "x", "/nonexistent/main.rs"]), None);
+  }
+
+  #[test]
+  fn an_option_that_rustc_does_not_have_names_no_crate() {
+    let typed = ["--crate-name", "x", "--crate-type", "lib"];
+    for other in [&["--unknown"][..], &["--unknown=1"], &["--test=1"], &["-Q"]] {
+      assert_eq!(compiled(&[&typed[..], other].concat()), None, "{other:?}");
+    }
+    for known in [&["-j", "4"][..], &["-j4"], &["--jobs=2"], &["--jobs-frontend", "2"], &["-v"]] {
+      assert_eq!(compiled(&[&typed[..], known].concat()).as_deref(), Some("1:x/lib"), "{known:?}");
+    }
+  }
+
+  /// The options of the lists of the derive that only some versions of `rustc` from 1.99 have, and
+  /// the minor versions of `rustc` 1.x that have each: 1.100 removed `--env-set`.
+  const VERSIONED_OPTIONS: &[(&str, std::ops::Range<u32>)] = &[("env-set", 99..100)];
+
+  /// Checks that the options of the derive are those of the `rustc` of the build, as it lists them
+  /// with `-Z unstable-options --help -v`, but for those that `VERSIONED_OPTIONS` gives to other
+  /// versions: each line names an option, short, long or both, then the form of its value, if it
+  /// takes one.
+  #[test]
+  fn the_options_are_those_of_rustc() {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let run = |args: &[&str]| {
+      let output =
+        std::process::Command::new(&rustc).args(args).env("RUSTC_BOOTSTRAP", "1").output().unwrap();
+      assert!(output.status.success(), "{output:?}");
+      String::from_utf8(output.stdout).unwrap()
+    };
+    // `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, or `rustc 1.101.0-nightly (..)`.
+    let version = run(&["-V"]);
+    let minor = version.split(['.', ' ']).nth(2).and_then(|minor| minor.parse::<u32>().ok());
+    let minor = minor.unwrap_or_else(|| panic!("{version}"));
+    assert!(minor >= 99, "{version}");
+    let help = run(&["-Z", "unstable-options", "--help", "-v"]);
+    let (mut short_value, mut short_flags, mut long_value, mut long_flags) =
+      (String::new(), String::new(), vec![], vec![]);
+    for line in help.lines().filter(|line| line.trim_start().starts_with('-')) {
+      let mut words = line.split_whitespace().peekable();
+      let mut names = vec![];
+      while let Some(name) = words.next_if(|word| word.starts_with('-')) {
+        names.push(name.trim_end_matches(','));
+      }
+      let next = words.next().unwrap_or("");
+      // `-C help`, `-W help` and `-Z help` print the options of each.
+      if next == "help" {
+        continue;
+      }
+      let value = next.starts_with('<') || next.starts_with('[');
+      for name in names {
+        match (name.strip_prefix("--"), value) {
+          (Some(long), true) => long_value.push(long.to_owned()),
+          (Some(long), false) => long_flags.push(long.to_owned()),
+          (None, true) => short_value.push_str(&name[1..]),
+          (None, false) => short_flags.push_str(&name[1..]),
+        }
+      }
+    }
+    let sorted = |mut list: Vec<String>| {
+      list.sort();
+      list
+    };
+    // The names of a list of the derive that this version has.
+    let here = |names: Vec<String>| {
+      for name in &names {
+        assert_eq!(names.iter().filter(|other| *other == name).count(), 1, "{name}");
+      }
+      let has = |name: &String| {
+        VERSIONED_OPTIONS
+          .iter()
+          .find(|(versioned, _)| versioned == name)
+          .is_none_or(|(_, versions)| versions.contains(&minor))
+      };
+      sorted(names.into_iter().filter(has).collect())
+    };
+    let chars = |list: &str| list.chars().map(String::from).collect::<Vec<_>>();
+    let listed = |list: &[&str]| list.iter().map(|&name| name.to_owned()).collect::<Vec<_>>();
+    let all = [super::SHORT_WITH_VALUE, super::SHORT_FLAGS].map(chars).concat();
+    let all = [all, listed(super::LONG_WITH_VALUE), listed(super::LONG_FLAGS)].concat();
+    for (name, _) in VERSIONED_OPTIONS {
+      assert!(all.iter().any(|known| known == name), "{name}");
+    }
+    assert_eq!(sorted(chars(&short_value)), here(chars(super::SHORT_WITH_VALUE)));
+    assert_eq!(sorted(chars(&short_flags)), here(chars(super::SHORT_FLAGS)));
+    assert_eq!(sorted(long_value), here(listed(super::LONG_WITH_VALUE)));
+    assert_eq!(sorted(long_flags), here(listed(super::LONG_FLAGS)));
+  }
+
+  #[test]
+  fn the_forced_version_of_rustc_is_part_of_the_crate() {
+    let args = ["--crate-name", "x", "--crate-type", "lib"].map(OsString::from);
+    let forced = crate_of(args.iter().cloned(), Some(OsStr::new("1.0")));
+    assert_eq!(forced.as_deref(), Some("1:x/lib/version 3:1.0"));
+  }
+
+  #[test]
+  fn a_crate_that_the_arguments_do_not_name_is_none() {
+    assert_eq!(compiled(&["--crate-type", "lib", "-C", "metadata=a"]), None);
+    assert_eq!(compiled(&["--crate-name", "x", "--crate-name", "y", "--crate-type", "lib"]), None);
+    assert_eq!(compiled(&["--crate-name", "x", "--crate-type", "lib", "@/nonexistent/args"]), None);
+    // An `@shell:` file after `-Z shell-argfiles`, which the derive does not read; before it, the
+    // file is named `shell:args`.
+    assert_eq!(
+      compiled(&["--crate-name=x", "--crate-type=lib", "-Z", "shell-argfiles", "@shell:a"]),
+      None
+    );
+    assert_eq!(compiled(&["--crate-name", "x", "--crate-type", "lib", "@shell:args"]), None);
+    assert_eq!(compiled(&["--crate-name", "x", "--crate-type", "lib", "-Q"]), None);
+    assert_eq!(compiled(&["--crate-type", "lib", "--crate-name"]), None);
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn an_argument_that_is_not_utf8_names_no_crate() {
+    use std::os::unix::ffi::OsStringExt;
+    let args =
+      [OsString::from("--crate-name"), OsString::from("x"), OsString::from_vec(vec![0xff])];
+    assert_eq!(crate_of(args.into_iter(), None), None);
+  }
+
+  #[test]
+  fn the_arguments_of_a_file_are_its_lines() {
+    let path = std::env::temp_dir().join(format!("puns-derive-args-{}", std::process::id()));
+    std::fs::write(&path, "--crate-name\nx\n--crate-type\nlib\n-C\nmetadata=m\n").unwrap();
+    let krate = compiled(&[&format!("@{}", path.display())]);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(krate.as_deref(), Some("1:x/lib/1:m"));
+  }
+
+  #[test]
+  fn a_copy_of_the_derive_has_one_name() {
+    assert_eq!(this_derive(), this_derive());
+  }
 }

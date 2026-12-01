@@ -242,30 +242,34 @@ others, depending on the crate and the path of the type as well.
 
 Stable Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name`
 cannot be called. So `puns` gives a type an *identity*, a name together with the identities of the
-types it is made of. An identity has two uses, and no other. It tells whether two parts with an
+types it is made of. An identity has three uses, and no other. It tells whether two parts with an
 unspecified layout, proven neither field by field nor by the layout that `puns` assumes, are of the
-same type. And it names a type without its layout, so that the identity of a generic type is made of
-the identities of its parameters, and a type that holds itself through a generic type has one. A
-layout that Rust specifies, or that `puns` assumes, is compared by its parts, never by an identity.
-The primitive types, the types of [`num`], arrays, slices, tuples, `Option`, `Result`, `MaybeUninit`
-and `ManuallyDrop` have identities. A part that is a `ManuallyDrop<T>` is of the same type as a part
-that is a `T`, since `core` gives them one layout. But a type made of a `ManuallyDrop<T>` is not
-made of a `T`: `-Zrandomize-layout` arranges `Wrapper<ManuallyDrop<u8>, u16, u32>` and `Wrapper<u8,
-u16, u32>` differently. A type that derives `Pun` is named by its module, file, line and column, its
-name, and the number of its derive in its crate. An instance of a generic type that derives `Pun` is
-named, in addition, by the identity of each of its type parameters and the value of each of its
-const parameters, in order, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. Its
-lifetimes do not count. The derive can name the identity of a type parameter only if the parameter
-is bounded by `Pun` where it sees it. It sees the bounds of the parameter (`<T: Pun>`), the `where`
-clause, `#[pun(bound(..))]`, and the bound that it adds for a field of type `T`. A generic type with
-a type parameter that is not, such as one that is only in a `PhantomData<T>`, has no identity, nor
-have a `PhantomData` and a [`Scalar`] implemented by hand, nor a type with a parameter that has
-none. A part with an unspecified layout that holds one of them proves itself only with the feature,
-unless it is proven field by field, and the refusal says so. A type whose parts all have the same
-layout in every build, such as a generic `repr(C)` struct of a `u8` and a `PhantomData<T>`, needs no
-identity. A part that holds a scalar of [`Spec::maybe_uninit`] is the same type as nothing, itself
-included. An identity only adds a condition, since the layouts must be the same as well ([The
-identity of a type and the compiler][trust-identity]).
+same type. It tells whether the pointees of two eager aims are of the same type, so that the same
+aim proves itself ([Checking an aim][aims#checking-an-aim]). And it names a type without its layout,
+so that the identity of a generic type is made of the identities of its parameters, and a type that
+holds itself through a generic type has one. A layout that Rust specifies, or that `puns` assumes,
+is compared by its parts, never by an identity. The primitive types, the types of [`num`], arrays,
+slices, tuples, `Option`, `Result`, `MaybeUninit` and `ManuallyDrop` have identities. A part that is
+a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
+But a type made of a `ManuallyDrop<T>` is not made of a `T`: `-Zrandomize-layout` arranges
+`Wrapper<ManuallyDrop<u8>, u16, u32>` and `Wrapper<u8, u16, u32>` differently. A type that derives
+`Pun` is named by its crate, as `rustc` tells the crates of a program apart, by its name, and by the
+number of its derive in that crate, which no path changes ([The identity of a type and the
+compiler][trust-identity]). An instance of a generic type that derives `Pun` is named, in addition,
+by the identity of each of its type parameters and the value of each of its const parameters, in
+order, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. Its lifetimes do not count. The
+derive can name the identity of a type parameter only if the parameter is bounded by `Pun` where it
+sees it. It sees the bounds of the parameter (`<T: Pun>`), the `where` clause, `#[pun(bound(..))]`,
+and the bound that it adds for a field of type `T`. A generic type with a type parameter that is
+not, such as one that is only in a `PhantomData<T>`, has no identity, nor have a `PhantomData` and a
+[`Scalar`] implemented by hand, nor a type with a parameter that has none. A part with an
+unspecified layout that holds one of them proves itself only with the feature, unless it is proven
+field by field, and the refusal says so. A type whose parts all have the same layout in every build,
+such as a generic `repr(C)` struct of a `u8` and a `PhantomData<T>`, needs no identity. A part that
+holds a scalar of [`Spec::maybe_uninit`] is the same type as nothing, itself included. Two parts
+with an unspecified layout are of one type only if their layouts are the same as well. Two pointees
+of eager aims are of one type if their identities are: the analysis reads no layout of a pointee
+there, so two types must never have one identity.
 
 [`-Zrandomize-layout`]: https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/randomize-layout.html
 [`mem::discriminant`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.discriminant.html
@@ -282,6 +286,7 @@ identity of a type and the compiler][trust-identity]).
 [`Scalar`]: https://docs.rs/puns/0.2.4/puns/trait.Scalar.html
 [`Spec::maybe_uninit`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Spec.html#method.maybe_uninit
 [`Spec::stored_as`]: https://docs.rs/puns/0.2.4/puns/layout/struct.Spec.html#method.stored_as
+[aims#checking-an-aim]: aims.md#checking-an-aim
 [errors#unspecified-layouts]: errors.md#unspecified-layouts
 [kinds]: how_puns_decides.md#proven-checked-and-refused
 [rule]: how_puns_decides.md#layouts-and-rules

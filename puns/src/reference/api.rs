@@ -1,8 +1,6 @@
 // The chapter is docs/api.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
 //! [`as_bytes`]: as_bytes
-//! [`check_compact`]: check_compact
-//! [`check`]: check
 //! [`from_bytes_mut`]: from_bytes_mut
 //! [`from_bytes`]: from_bytes
 //! [`from_head_mut`]: from_head_mut
@@ -21,7 +19,6 @@
 //! [`try_pun_mut`]: try_pun_mut
 //! [`try_pun_ref`]: try_pun_ref
 //! [`try_pun`]: try_pun
-//! [`Worklist`]: Worklist
 //! [aims]: super::aims
 //! [how_puns_decides#layouts-and-rules]: super::how_puns_decides#layouts-and-rules
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused

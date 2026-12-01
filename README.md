@@ -66,7 +66,7 @@ assert_eq!(bools, &[true, false, true]);
 
 // A byte is only a `Switch` if it's 0 or 1, so `from_bytes` checks each one.
 assert_eq!(puns::from_bytes::<[Switch; 2]>(&[1, 0]), Ok(&[Switch::On, Switch::Off]));
-assert_eq!(puns::from_bytes::<[Switch; 2]>(&[1, 2]), Err(puns::Error::Validity));
+assert_eq!(puns::from_bytes::<[Switch; 2]>(&[1, 2]), Err(puns::Error::Validity { at: 1 }));
 ```
 
 `pun_ref` returns the same memory with a new type, and `from_bytes` returns a `Result`. `puns` calls
@@ -126,7 +126,7 @@ assert_eq!(rest, [0xff]);
 
 // The same packet with a wrong CRC.
 let wrong = [1, 64, 0, 3, 0, 0, 0, 0, b'a', b'b', b'c'];
-assert_eq!(puns::from_head::<Packet>(&wrong).err(), Some(puns::Error::Validity));
+assert_eq!(puns::from_head::<Packet>(&wrong).err(), Some(puns::Error::Validity { at: 0 }));
 
 // A router lowers the TTL in place. The CRC only covers the payload, so it stays valid.
 let mut buffer = [1, 64, 0, 3, 0x35, 0x24, 0x41, 0xc2, b'a', b'b', b'c'];
@@ -241,11 +241,9 @@ or the back.
 | a typed value, checking          | [`try_pun`][try_pun], [`try_pun_ref`][try_pun_ref], [`try_pun_mut`][try_pun_mut] | | |
 | bytes, checking                  | [`from_bytes`][from_bytes], [`from_bytes_mut`][from_bytes_mut] | [`from_head`][from_head], [`from_head_mut`][from_head_mut] | [`from_tail`][from_tail], [`from_tail_mut`][from_tail_mut] |
 
-Five functions make no pun. [`zeroed`][zeroed] returns a value whose fields and elements are all
-zero bytes. [`check`][check] and [`check_compact`][check_compact] check bytes for a value whose
-pointers lead deeper than `from_bytes` follows, and make no reference: they keep the pointers still
-to follow in a list that you give. [`aim`][aim] and [`aim_mut`][aim_mut] read and write the pointee
-of an eager aim from a pointer to the bytes that hold both ([Aims][aims]).
+Two functions make no pun. [`zeroed`][zeroed] returns a value whose fields and elements are all
+zero bytes. [`aim_mut`][aim_mut] writes the pointee of an eager aim from a pointer to the bytes that
+hold both ([Aims][aims]).
 
 - [`Pun`][trait-pun] is the trait of the types that `puns` works with: numbers and other scalars,
   arrays, slices, `str`, tuples and other types of `core`, and the types that derive it. Its page
@@ -405,8 +403,6 @@ additional terms or conditions.
 [unstable]: https://github.com/uael/puns/blob/v0.2.4/docs/layouts.md
 [num]: https://docs.rs/puns/0.2.4/puns/num/index.html
 [layout]: https://docs.rs/puns/0.2.4/puns/layout/index.html
-[check]: https://docs.rs/puns/0.2.4/puns/fn.check.html
-[check_compact]: https://docs.rs/puns/0.2.4/puns/fn.check_compact.html
 [derive]: https://docs.rs/puns/0.2.4/puns/derive.Pun.html
 [trait-pun]: https://docs.rs/puns/0.2.4/puns/trait.Pun.html
 [Scalar]: https://docs.rs/puns/0.2.4/puns/trait.Scalar.html
@@ -432,7 +428,6 @@ additional terms or conditions.
 [from_tail]: https://docs.rs/puns/0.2.4/puns/fn.from_tail.html
 [from_tail_mut]: https://docs.rs/puns/0.2.4/puns/fn.from_tail_mut.html
 [zeroed]: https://docs.rs/puns/0.2.4/puns/fn.zeroed.html
-[aim]: https://docs.rs/puns/0.2.4/puns/fn.aim.html
 [aim_mut]: https://docs.rs/puns/0.2.4/puns/fn.aim_mut.html
 [changelog]: https://github.com/uael/puns/blob/v0.2.4/CHANGELOG.md
 [examples]: https://github.com/uael/puns/tree/v0.2.4/puns/examples

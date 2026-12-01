@@ -7,6 +7,7 @@
 //! [`Spec::maybe_uninit`]: layout::Spec::maybe_uninit
 //! [`transmute`]: core::mem::transmute
 //! [`Spec::stored_as`]: layout::Spec::stored_as
+//! [aims#checking-an-aim]: super::aims#checking-an-aim
 //! [errors#unspecified-layouts]: super::errors#unspecified-layouts
 //! [kinds]: super::how_puns_decides#proven-checked-and-refused
 //! [rule]: super::how_puns_decides#layouts-and-rules

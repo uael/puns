@@ -4,7 +4,6 @@
 //! [sample]: macro@Pun#enums-with-fields
 //! [`AimOf`]: AimOf
 //! [`aim_mut`]: aim_mut
-//! [`aim`]: aim
 //! [`Check`]: layout::Check
 //! [`Checksum`]: layout::Checksum
 //! [`Crc`]: layout::Crc

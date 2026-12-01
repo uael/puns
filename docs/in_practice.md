@@ -32,11 +32,11 @@ let (record, rest) = puns::from_head::<Record>(&[2, 0, 3, b'a', b'b', b'c', 9]).
 assert_eq!((record.kind, &record.data, rest), (2, &b"abc"[..], &[9][..]));
 
 // A kind that is not one of its values.
-assert_eq!(puns::from_head::<Record>(&[4, 0, 0]).err(), Some(puns::Error::Validity));
+assert_eq!(puns::from_head::<Record>(&[4, 0, 0]).err(), Some(puns::Error::Validity { at: 0 }));
 // A length over 64, though its 65 bytes are there.
 let mut long = [b'x'; 3 + 65];
 long[..3].copy_from_slice(&[1, 0, 65]);
-assert_eq!(puns::from_head::<Record>(&long).err(), Some(puns::Error::Validity));
+assert_eq!(puns::from_head::<Record>(&long).err(), Some(puns::Error::Validity { at: 0 }));
 // Fewer bytes than the length says.
 assert_eq!(puns::from_head::<Record>(&[2, 0, 3, b'a']).err(), Some(puns::Error::Size));
 ```
@@ -142,7 +142,7 @@ let origin = shape.origin().unwrap();
 assert_eq!((origin.x.get(), origin.y.get(), shape.rest()), (2, 3, &[9][..]));
 // The bytes of `origin` are checked when it is read: a `y` over 1000 is not a `Point`.
 let far = puns::from_bytes::<Shape>(&[1, 0, 2, 0xff, 0xff]).unwrap();
-assert_eq!(far.origin().err(), Some(puns::Error::Validity));
+assert_eq!(far.origin().err(), Some(puns::Error::Validity { at: 3 }));
 ```
 
 ## A byte order that the value gives

@@ -25,10 +25,10 @@ the examples other than `ethernet`, and neither does the compile-fail test, sinc
 the compiler. [Commands](#commands) gives the command of each run.
 
 The safe reads of the pointees of [aims], through a reference to a value that holds the aim, give
-access to bytes outside the value. Tree borrows allows this, and stacked borrows does not. So their
-tests, [`aim_reads.rs`][aim-reads], run with tree borrows only, as `.github/tests.sh` lists them:
-on x86-64, and apart on the 32-bit and big-endian targets. The other tests of aims read the same
-pointees from pointers, under both models.
+access to bytes outside the value. Tree borrows allows this, and stacked borrows does not, and
+`puns` follows tree borrows for these reads. So their tests, the module `reads` of
+[`aims.rs`][aims-tests], run with tree borrows only: on x86-64, and apart on the 32-bit and
+big-endian targets, whose runs with stacked borrows skip them.
 
 The model check runs under Miri too, with tree borrows on x86-64 only, on a selection of pairs
 that reaches each of its `unsafe` paths. [`miri_sample.rs`][sample] names the paths of `try_pun`
@@ -62,8 +62,8 @@ and `Result`, and the tests of the layout that `rustc` chose. CI also builds the
 
 ## Compile-fail tests
 
-195 programs in [`puns/tests/`][compile-fail] must fail to compile, each with its expected message:
-the 178 of `compile-fail` with and without the feature, the 9 of `compile-fail-kept` without it, and
+196 programs in [`puns/tests/`][compile-fail] must fail to compile, each with its expected message:
+the 179 of `compile-fail` with and without the feature, the 9 of `compile-fail-kept` without it, and
 the 8 of `compile-fail-unstable` with it. 4 others must compile. `discover_reads_padding`,
 `discover_invalid_tag` and `structure_too_large` check the three [errors of const
 evaluation][what_puns_relies_on#errors-of-const-evaluation] that `puns` relies on.
@@ -82,6 +82,12 @@ these tests check it:
 - `Self`, or a macro, in the type of a field: the compile-fail case `derive_field_type_shadowed`,
   and `self_in_a_field_is_the_type` and `a_macro_in_a_field_names_the_type_of_the_field` in
   `puns/tests/soundness.rs`.
+- The identity of a type, which no path chooses: the compile-fail case `aim_identity_of_another`,
+  whose crate path names other items, and `identities_are_not_made_with_core` in
+  `puns-model/tests/core_shadowed.rs`. The test `puns_model` of `puns-model`
+  (`puns-model/src/identity_test.rs`) checks that a library and an executable that include one
+  file give its type two identities, on Linux with glibc and with musl, and the unit tests of the
+  derive check how it reads the arguments of `rustc`.
 - An attribute below the derive that changes the item after the derive read it: the compile-fail
   cases `derive_item_rewritten` and `derive_enum_tag_rewritten`, and the tests of
   `puns/tests/soundness.rs` that use the attribute of `puns-model/rewrite`.
@@ -95,14 +101,14 @@ cargo test -p puns-model                           # The sample of the model che
 cargo test --profile model -p puns-model --features full   # The full model check
 RUSTFLAGS="-Zrandomize-layout -Zlayout-seed=1" cargo +nightly-2026-11-17 test -p puns --features verdict --test seeds
 MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --tests
-MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --lib $(MIRI=1 STACKED=1 sh .github/tests.sh default) --target i686-unknown-linux-gnu
-MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --lib $(MIRI=1 STACKED=1 sh .github/tests.sh default) --target s390x-unknown-linux-gnu
-MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns $(sh .github/tests.sh tree) --target i686-unknown-linux-gnu
+MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --lib $(MIRI=1 sh .github/tests.sh default) --target i686-unknown-linux-gnu -- --skip reads::
+MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --lib $(MIRI=1 sh .github/tests.sh default) --target s390x-unknown-linux-gnu -- --skip reads::
+MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --test aims --target i686-unknown-linux-gnu -- reads::
 MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns-model
 ```
 
 [Miri]: https://github.com/rust-lang/miri
-[aim-reads]: https://github.com/uael/puns/blob/v0.2.4/puns/tests/aim_reads.rs
+[aims-tests]: https://github.com/uael/puns/blob/v0.2.4/puns/tests/aims.rs
 [compile-fail]: https://github.com/uael/puns/tree/v0.2.4/puns/tests
 [model]: https://github.com/uael/puns/blob/v0.2.4/puns-model/src/lib.rs
 [sample]: https://github.com/uael/puns/blob/v0.2.4/puns-model/tests/miri_sample.rs

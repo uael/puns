@@ -80,11 +80,13 @@ evaluator][rules#limits-of-the-evaluator] and [Functions][rules#functions].
 
 ## Bounds of the checks
 
-- **Pointees within pointees.** The `try_` and `from_` functions check the pointees of eager [aims]
-  in place, one within another. They return [`Error::Limit`] past the bound that it states:
-  [`AIM_PARTS`] parts of the layouts of the pointees, one within another, or pointees of twice as
-  many bytes as the function reads. [`check`] and [`check_compact`] check deeper data, with a stack
-  that does not grow with it.
+- **Pointees that other aims may reach, and deep pointees.** The `try_` and `from_` functions
+  follow the pointees of eager [aims] at any depth. They return [`Error::Limit`] where the
+  pointees that other aims may reach, those of shared aims and those that end with the tail of a
+  struct that holds another eager aim, reach twice as many bytes as the function reads, so that a
+  check of a cycle through shared aims ends. They also return it where their loops cannot take the
+  pointees that wait: a chain of a type without an identity, or a chain each of whose values has
+  several deep pointees of its type ([`AIM_PARTS`]).
 
 ## Not yet
 
@@ -201,8 +203,6 @@ What could be done, where whether to do it is not decided.
 [`UnsafeCell`]: https://doc.rust-lang.org/1.99.0/core/cell/struct.UnsafeCell.html#memory-layout
 
 [`AIM_PARTS`]: https://docs.rs/puns/0.2.4/puns/constant.AIM_PARTS.html
-[`check_compact`]: https://docs.rs/puns/0.2.4/puns/fn.check_compact.html
-[`check`]: https://docs.rs/puns/0.2.4/puns/fn.check.html
 [`Error::Limit`]: https://docs.rs/puns/0.2.4/puns/enum.Error.html#variant.Limit
 [`Error`]: https://docs.rs/puns/0.2.4/puns/enum.Error.html
 [`from_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html

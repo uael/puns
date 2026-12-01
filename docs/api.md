@@ -18,7 +18,7 @@ are not valid targets, its `try_` form does the same, and checks those values at
 // Reinterpret an `f32` as its bits. A `u32` is a `char` only if it is a Unicode scalar value.
 assert_eq!(puns::pun::<f32, u32>(1.0), 0x3f80_0000);
 assert_eq!(puns::try_pun::<u32, char>(0xe9), Ok('é'));
-assert_eq!(puns::try_pun::<u32, char>(0xd800), Err(puns::Error::Validity));
+assert_eq!(puns::try_pun::<u32, char>(0xd800), Err(puns::Error::Validity { at: 0 }));
 ```
 
 ## Reading bytes
@@ -76,11 +76,9 @@ The `from_` functions check the address only if the target needs an alignment gr
 address, then the extent that its rules give. [`from_tail`] and [`from_tail_mut`] check the size
 first, since it decides where the last bytes start, then the address. All of them then check the
 values of the target that the bytes do not prove, requirements included, and the pointees of its
-eager [aims][aims] in the same bytes, up to a bound ([Bounds of the
-checks][limits#bounds-of-the-checks]). [`check`] and [`check_compact`] check data
-whose pointees lead deeper, with a list of the pointees still to check that you give. A view has a
-`from_bytes` and a `from_head` of its own ([Reading one of several
-types][crate#reading-one-of-several-types]).
+eager [aims][aims] in the same bytes, at any depth, up to a bound ([Bounds of the
+checks][limits#bounds-of-the-checks]). A view has a `from_bytes` and a `from_head` of its own
+([Reading one of several types][crate#reading-one-of-several-types]).
 
 ## Taking the front or the back
 
@@ -159,10 +157,8 @@ assert_eq!((note.urgent, &note.text), (true, b"ABC"));
 
 ## In a constant
 
-Every function of `puns` is a `const fn` except [`check`] and [`check_compact`], which call the
-methods of a [`Worklist`]. So is every function that the derive generates, except the method that
-reads the pointee of a lazy aim at a stored place from the bytes that you give it ([Aims][aims]).
-You can therefore check bytes in a constant while the program compiles. The implementations of
+Every function of `puns` is a `const fn`, and so is every function that the derive generates. You
+can therefore check bytes in a constant while the program compiles. The implementations of
 standard traits, such as `From` and `Display`, are not `const` either ([Limits of
 Rust][limits#limits-of-rust]). `unwrap` is not `const`: match on the result instead.
 
@@ -314,8 +310,6 @@ If `D` holds an eager [aim][aims], every byte of every value of `S` is initializ
 check looks for its pointee in the bytes of the source.
 
 [`as_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.as_bytes.html
-[`check_compact`]: https://docs.rs/puns/0.2.4/puns/fn.check_compact.html
-[`check`]: https://docs.rs/puns/0.2.4/puns/fn.check.html
 [`from_bytes_mut`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes_mut.html
 [`from_bytes`]: https://docs.rs/puns/0.2.4/puns/fn.from_bytes.html
 [`from_head_mut`]: https://docs.rs/puns/0.2.4/puns/fn.from_head_mut.html
@@ -334,7 +328,6 @@ check looks for its pointee in the bytes of the source.
 [`try_pun_mut`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_mut.html
 [`try_pun_ref`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun_ref.html
 [`try_pun`]: https://docs.rs/puns/0.2.4/puns/fn.try_pun.html
-[`Worklist`]: https://docs.rs/puns/0.2.4/puns/trait.Worklist.html
 [aims]: aims.md
 [how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused

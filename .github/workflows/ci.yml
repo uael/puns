@@ -23,11 +23,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The unit tests, the doc tests (README included).
+          # The unit tests (those of the derive read the arguments of `rustc`), the doc tests
+          # (README included).
           - name: library, docs
             id: library
             run: |
               cargo test -p puns --lib
+              cargo test -p puns-derive --lib
               cargo test --workspace --exclude puns-model --doc
           # Apart: trybuild builds each program, about twenty seconds of each half (the two tests
           # of `compile_fail.rs`). The cases of `compile-fail-kept`: the refusals and their
@@ -67,7 +69,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.100.0
+          toolchain: 1.99.1
       - uses: Swatinem/rust-cache@v2
         with:
           # A cache for each job of the matrix: they do not build the same binaries. Not the
@@ -90,8 +92,8 @@ jobs:
   # as long to build as everything else, so jobs of its own. Each pair is an instance of the
   # analysis: the native samples of every pair of a few types of each size, and of their parts,
   # are each in two files (`sample_by_size_*`, `parts_by_size_*`) of about ten seconds of build,
-  # a job each with the selections for Miri; the shapes are a job each way too; the other files
-  # together are less. Together they are `cargo test -p puns-model`, without the `unstable`
+  # a job each with the selections for Miri; the shapes are a job each way too, with the order
+  # of a copy; the other files together are less. Together they are `cargo test -p puns-model`, without the `unstable`
   # feature, then with it (`puns` takes the layout that `rustc` chose: other verdicts, of other
   # code).
   model:
@@ -111,10 +113,10 @@ jobs:
             id: model-rules
             tests: >-
               --lib --test core_shadowed --test regressions --test rules --test dst --test views
-              --test aims
+              --test aims --test puns_model
           - name: shapes
             id: model-shapes
-            tests: --test shapes
+            tests: --test shapes --test order
           - name: parts
             id: model-parts
             tests: --test parts --test parts_by_size_1
@@ -131,10 +133,10 @@ jobs:
             id: model-unstable-rules
             tests: >-
               --features unstable --lib --test core_shadowed --test regressions --test rules
-              --test dst --test views --test aims
+              --test dst --test views --test aims --test puns_model
           - name: unstable, shapes
             id: model-unstable-shapes
-            tests: --features unstable --test shapes
+            tests: --features unstable --test shapes --test order
           - name: unstable, parts
             id: model-unstable-parts
             tests: --features unstable --test parts --test parts_by_size_1
@@ -145,7 +147,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.100.0
+          toolchain: 1.99.1
       - uses: Swatinem/rust-cache@v2
         with:
           # Not the name: a key of a cache has no comma.
@@ -170,7 +172,7 @@ jobs:
         include:
           - name: record
             id: stable
-            toolchain: 1.100.0
+            toolchain: 1.99.1
             run: cargo test -p puns --features verdict --test seeds
           - name: seed 1
             id: seed-1
@@ -207,7 +209,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.100.0
+          toolchain: 1.99.1
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --tests --examples --benches -- -D warnings
@@ -223,23 +225,47 @@ jobs:
       # there, the sections of the documentation just built included.
       - run: cargo xtask links --check
 
-  # The `rust-version` of the crates (1.99, the first stable release with `size_of_val_raw` and
-  # `align_of_val_raw` in `const`): the library and its examples, which a build evaluates, refusals
-  # included. `RUSTUP_TOOLCHAIN` takes precedence over `rust-toolchain`.
-  msrv:
-    name: Minimum Rust version
+  # The other jobs run on the pinned toolchain, the `rust-version` of the crates (1.99, the first
+  # stable release with `size_of_val_raw` and `align_of_val_raw` in `const`). `nearest` builds
+  # `puns` and `puns-derive` on 1.100, so this job runs there what depends on the version of
+  # `rustc`: the options of `rustc` that the derive reads (its unit tests), the identities that it
+  # writes from them (`puns_model`), and the library and its examples, which a build evaluates,
+  # refusals included. `RUSTUP_TOOLCHAIN` takes precedence over `rust-toolchain`.
+  rust_1_100:
+    name: Rust 1.100
     runs-on: ubuntu-latest
     env:
-      RUSTUP_TOOLCHAIN: 1.99.0
+      RUSTUP_TOOLCHAIN: 1.100.0
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.0
       - uses: Swatinem/rust-cache@v2
         with:
-          key: msrv
+          key: rust-1.100
+      - run: cargo test -p puns-derive --lib
+      - run: cargo test -p puns-model --test puns_model
       - run: cargo build -p puns --examples
+
+  # A host whose C library gives no arguments to the `std` of a library: musl. The derive, a library
+  # in `rustc`, reads them from `/proc/self/cmdline` there. The toolchain of the image is the musl
+  # one. `puns_model` needs identities: each type with an eager aim proves itself. (The unit tests
+  # of `puns` do not build there: const evaluation fails to allocate their types of 2^40 elements,
+  # which it does with the `rustc` of glibc.)
+  musl:
+    name: Linux with musl
+    runs-on: ubuntu-latest
+    container: rust:1.99.1-alpine
+    steps:
+      # What the checkout and the cache actions need, which Alpine does not have.
+      - run: apk add --no-cache bash git tar zstd
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: musl
+      - run: cargo test -p puns-derive --lib
+      - run: cargo test -p puns-model --test puns_model
 
   no_std:
     name: No std
@@ -248,7 +274,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.100.0
+          toolchain: 1.99.1
           targets: thumbv7em-none-eabihf
       - uses: Swatinem/rust-cache@v2
       # A target without `std`: nothing may need it.
@@ -301,28 +327,48 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Of the tests of `puns`, the ones that Miri runs, for each run: four parts of about the
-          # same time under Miri without the `unstable` feature, and the files about it, with it, in
-          # two parts (see the step that selects them).
-          - name: tree borrows, 1 of 4
+          # Of the tests of `puns`, the ones that Miri runs, for each run: eight parts without the
+          # `unstable` feature, none above twenty seconds of Miri, and the files about it, with it,
+          # in two parts (see the step that selects them).
+          - name: tree borrows, 1 of 8
             id: tree
             args: -p puns
             part: 1
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
-          - name: tree borrows, 2 of 4
+          - name: tree borrows, 2 of 8
             id: tree
             args: -p puns
             part: 2
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
-          - name: tree borrows, 3 of 4
+          - name: tree borrows, 3 of 8
             id: tree
             args: -p puns
             part: 3
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
-          - name: tree borrows, 4 of 4
+          - name: tree borrows, 4 of 8
             id: tree
             args: -p puns
             part: 4
+            flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
+          - name: tree borrows, 5 of 8
+            id: tree
+            args: -p puns
+            part: 5
+            flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
+          - name: tree borrows, 6 of 8
+            id: tree
+            args: -p puns
+            part: 6
+            flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
+          - name: tree borrows, 7 of 8
+            id: tree
+            args: -p puns
+            part: 7
+            flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
+          - name: tree borrows, 8 of 8
+            id: tree
+            args: -p puns
+            part: 8
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
           - name: tree borrows, unstable, 1 of 2
             id: tree-unstable-1
@@ -337,29 +383,53 @@ jobs:
           # Stacked borrows, on a big-endian target: what loads integers, sums and CRCs several
           # bytes at a time must not depend on the byte order of the target, and the rules of
           # stacked borrows do not depend on the target (x86-64 has the jobs above).
-          - name: stacked borrows, big-endian, 1 of 4
+          - name: stacked borrows, big-endian, 1 of 8
             id: stacked-s390x
             args: -p puns
             target: s390x-unknown-linux-gnu
             part: 1
             flags: -Zmiri-strict-provenance
-          - name: stacked borrows, big-endian, 2 of 4
+          - name: stacked borrows, big-endian, 2 of 8
             id: stacked-s390x
             args: -p puns
             target: s390x-unknown-linux-gnu
             part: 2
             flags: -Zmiri-strict-provenance
-          - name: stacked borrows, big-endian, 3 of 4
+          - name: stacked borrows, big-endian, 3 of 8
             id: stacked-s390x
             args: -p puns
             target: s390x-unknown-linux-gnu
             part: 3
             flags: -Zmiri-strict-provenance
-          - name: stacked borrows, big-endian, 4 of 4
+          - name: stacked borrows, big-endian, 4 of 8
             id: stacked-s390x
             args: -p puns
             target: s390x-unknown-linux-gnu
             part: 4
+            flags: -Zmiri-strict-provenance
+          - name: stacked borrows, big-endian, 5 of 8
+            id: stacked-s390x
+            args: -p puns
+            target: s390x-unknown-linux-gnu
+            part: 5
+            flags: -Zmiri-strict-provenance
+          - name: stacked borrows, big-endian, 6 of 8
+            id: stacked-s390x
+            args: -p puns
+            target: s390x-unknown-linux-gnu
+            part: 6
+            flags: -Zmiri-strict-provenance
+          - name: stacked borrows, big-endian, 7 of 8
+            id: stacked-s390x
+            args: -p puns
+            target: s390x-unknown-linux-gnu
+            part: 7
+            flags: -Zmiri-strict-provenance
+          - name: stacked borrows, big-endian, 8 of 8
+            id: stacked-s390x
+            args: -p puns
+            target: s390x-unknown-linux-gnu
+            part: 8
             flags: -Zmiri-strict-provenance
           - name: stacked borrows, big-endian, unstable, 1 of 2
             id: stacked-s390x-unstable-1
@@ -374,29 +444,53 @@ jobs:
             part: unstable-2
             flags: -Zmiri-strict-provenance
           # 32 bits: a smaller `usize`, a `u64` aligned to 4.
-          - name: 32 bits, 1 of 4
+          - name: 32 bits, 1 of 8
             id: i686
             args: -p puns
             target: i686-unknown-linux-gnu
             part: 1
             flags: -Zmiri-strict-provenance
-          - name: 32 bits, 2 of 4
+          - name: 32 bits, 2 of 8
             id: i686
             args: -p puns
             target: i686-unknown-linux-gnu
             part: 2
             flags: -Zmiri-strict-provenance
-          - name: 32 bits, 3 of 4
+          - name: 32 bits, 3 of 8
             id: i686
             args: -p puns
             target: i686-unknown-linux-gnu
             part: 3
             flags: -Zmiri-strict-provenance
-          - name: 32 bits, 4 of 4
+          - name: 32 bits, 4 of 8
             id: i686
             args: -p puns
             target: i686-unknown-linux-gnu
             part: 4
+            flags: -Zmiri-strict-provenance
+          - name: 32 bits, 5 of 8
+            id: i686
+            args: -p puns
+            target: i686-unknown-linux-gnu
+            part: 5
+            flags: -Zmiri-strict-provenance
+          - name: 32 bits, 6 of 8
+            id: i686
+            args: -p puns
+            target: i686-unknown-linux-gnu
+            part: 6
+            flags: -Zmiri-strict-provenance
+          - name: 32 bits, 7 of 8
+            id: i686
+            args: -p puns
+            target: i686-unknown-linux-gnu
+            part: 7
+            flags: -Zmiri-strict-provenance
+          - name: 32 bits, 8 of 8
+            id: i686
+            args: -p puns
+            target: i686-unknown-linux-gnu
+            part: 8
             flags: -Zmiri-strict-provenance
           - name: 32 bits, unstable, 1 of 2
             id: i686-unstable-1
@@ -413,26 +507,37 @@ jobs:
           # The model check under Miri: a selection of pairs that runs every unsafe path it
           # reaches (see `puns-model/tests/miri_sample.rs`); the verdicts of every pair are the
           # job of the full native run, in `model.yml`.
-          # In seven jobs: each of the two tests of the selection (told apart by name), the unit
-          # tests with the regressions and the view enums, the parts with the unsized types, and the
+          # In nine jobs: each of the three tests of the selection (told apart by name), the unit
+          # tests with the regressions and the view enums, the parts, the unsized types, and the
           # shapes, for what a check of them reads, in three parts of about the same time.
           - name: model, puns
             id: model
             args: -p puns-model --test miri_sample
-            filter: -- --skip sample_layouts
+            filter: -- --skip sample_padding --skip sample_widened
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
           - name: model, library, regressions, views
             id: model
-            args: -p puns-model --lib --test core_shadowed --test regressions --test views
+            args: >-
+              -p puns-model --lib --test core_shadowed --test regressions --test views
+              --test puns_model
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
-          - name: model, layouts
+          - name: model, padding
             id: model
             args: -p puns-model --test miri_sample
-            filter: -- sample_layouts
+            filter: -- --exact sample_padding
+            flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
+          - name: model, widened tag
+            id: model
+            args: -p puns-model --test miri_sample
+            filter: -- --exact sample_widened
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
           - name: model, parts
             id: model
-            args: -p puns-model --test parts --test dst
+            args: -p puns-model --test parts
+            flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
+          - name: model, unsized types
+            id: model
+            args: -p puns-model --test dst
             flags: -Zmiri-tree-borrows -Zmiri-strict-provenance
           - name: model, shapes, array under an enum
             id: model
@@ -472,54 +577,87 @@ jobs:
       - run: cargo miri setup ${{ matrix.target && format('--target {0}', matrix.target) }}
       # A test file that is not for Miri says so (`#![cfg(not(miri))]`: the examples other than
       # `ethernet`, the trybuild test, what is about the derive and not the unsafe code). With
-      # `--tests`, each would still be a binary that Miri starts to run nothing, a second each.
-      # The first three parts are named, at most twenty seconds of Miri each on x86-64 with tree
-      # borrows, as the times of the test binaries in the logs of the jobs say; the fourth is every
-      # other file that Miri runs without the feature, so that a new file runs. A named file that
-      # is not there fails the job: `aim_reads`, which stacked borrows does not run, is in the
-      # fourth, and the fourth of a target with stacked borrows runs it with tree borrows, in the
-      # step after. The files about the feature run with it, every other one each. Under Miri, the
-      # unit tests run without the feature only: with it, fourteen seconds more.
+      # `--tests`, each would still be a binary that Miri starts to run nothing, a second each. The
+      # first seven parts are named, at most twenty seconds of Miri each on x86-64 with tree
+      # borrows, as the times of the test binaries in the logs of the jobs say. `aims`, which
+      # follows deep data with loops, is four of them: the fifth runs its tests whose names have the
+      # word `deep`, the ones that take the loops with the most data, the sixth those whose names
+      # have one of the words of `orders` and not `deep`, the seventh those with one of the words of
+      # `places` and none of these, and the fourth skips them all, so that a test of any name runs
+      # in one of the four. The eighth is every other file that Miri runs without the feature, so
+      # that a new file runs. A named file that is not there fails the job. Stacked borrows skips
+      # the module `reads` of `aims`, the reads of pointees through references, which follow tree
+      # borrows, and the fourth part of a target with stacked borrows runs it with tree borrows, in
+      # the step after. The files about the feature run with it, every other one each. Under Miri,
+      # the unit tests run without the feature only: with it, fourteen seconds more.
       - name: Select the tests that Miri runs
         if: matrix.part
         env:
           # The targets other than the host run with stacked borrows.
           STACKED: ${{ matrix.target && '1' || '0' }}
         run: |
-          one="--lib --test core_shadowed --test str"
+          one="--lib"
           two="--test ethernet --test checksums --test bytes --test patterns"
-          three="--test aims --test api --test assumed --test enums"
+          three="--test api --test assumed --test enums --test core_shadowed --test str"
+          four="--test aims"
+          orders="windows order_of_a_copy"
+          places="place loop"
+          filter=""
           case "${{ matrix.part }}" in
             1) tests=$one ;;
             2) tests=$two ;;
             3) tests=$three ;;
             4)
+              tests=$four
+              for word in deep $orders $places; do filter="$filter --skip $word"; done
+              ;;
+            5)
+              tests=$four
+              filter=deep
+              ;;
+            6)
+              tests=$four
+              filter="$orders --skip deep"
+              ;;
+            7)
+              tests=$four
+              filter=$places
+              for word in deep $orders; do filter="$filter --skip $word"; done
+              ;;
+            8)
               tests=""
-              files=$(MIRI=1 STACKED=$STACKED sh .github/tests.sh default | sed 's/^--test //')
+              files=$(MIRI=1 sh .github/tests.sh default | sed 's/^--test //')
               for test in $files; do
-                case " $one $two $three " in
+                case " $one $two $three $four " in
                   *" --test $test "*) ;;
                   *) tests="$tests --test $test" ;;
                 esac
               done
               ;;
             unstable-*)
-              tests=$(MIRI=1 STACKED=$STACKED sh .github/tests.sh unstable)
+              tests=$(MIRI=1 sh .github/tests.sh unstable)
               half="${{ matrix.part }}"
               tests=$(echo "$tests" | awk -v half="${half#unstable-}" 'NR % 2 == half % 2')
               tests="--features unstable $tests"
               ;;
           esac
+          if [ "$STACKED" = 1 ]; then
+            filter="$filter --skip reads::"
+          fi
+          if [ -n "$filter" ]; then
+            tests="$tests -- $filter"
+          fi
           echo "TESTS=$(echo $tests)" >> "$GITHUB_ENV"
       - run: >-
           cargo miri test ${{ matrix.args }}
           ${{ matrix.target && format('--target {0}', matrix.target) }} $TESTS ${{ matrix.filter }}
         env:
           MIRIFLAGS: ${{ matrix.flags }}
-      # The reads of pointees through references, which only tree borrows allows (`tree` in
-      # `.github/tests.sh`), on 32 bits and on a big-endian target too: a few seconds.
+      # The reads of pointees through references, which only tree borrows allows (the module
+      # `reads` of `aims`), on 32 bits and on a big-endian target too: a few seconds.
       - if: matrix.target && matrix.part == 4
-        run: cargo miri test -p puns --target ${{ matrix.target }} $(sh .github/tests.sh tree)
+        run: >-
+          cargo miri test -p puns --target ${{ matrix.target }} --test aims -- reads::
         env:
           MIRIFLAGS: -Zmiri-tree-borrows -Zmiri-strict-provenance
 

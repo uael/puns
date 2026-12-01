@@ -122,14 +122,15 @@ pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<Result<D,
     return None;
   }
   // `D` holds no eager aim (`Plan::check`), so nothing is looked for in these bytes.
-  let mut input = Input::new((&raw const value).cast(), size_of::<S>());
+  let mut input = Input::new((&raw const value).cast(), size_of::<S>(), 0);
   // SAFETY: `verdict::<S, D>().try_pun` is `true`, so `check(Need::TRY)` is `None`, and the
   // analysis meets `Need::TRY`, as when `Plan::<S, D>::TRY` compiles. The rest is the proof of the
   // same call in `crate::try_pun`.
-  if !unsafe { validate::<Plan<S, D>, Root, D>((&raw const value).cast(), &mut input) } {
-    return Some(Err(Error::Validity));
+  let fault = unsafe { validate::<Plan<S, D>, Root, D>((&raw const value).cast(), &mut input) };
+  if !fault.is_null() {
+    return Some(Err(input.error(fault)));
   }
-  // SAFETY: `validate` returned `true`. The rest is the proof of the same call in `crate::try_pun`.
+  // SAFETY: `validate` found no fault. The rest is the proof of the same call in `crate::try_pun`.
   Some(Ok(unsafe { pun_unchecked(value) }))
 }
 

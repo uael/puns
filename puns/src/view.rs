@@ -39,8 +39,8 @@
 //! `try_pun_ref` checks exactly what the variant requires beyond it. What it leaves unchecked is
 //! implied by the requirements of the source, which the model check checks of every pair. A base is
 //! a later variant. It is decided before its turn only as a step of an earlier variant, and it is
-//! returned only in its turn. The error is `Error::Validity`. A view does not tell why no variant
-//! fits.
+//! returned only in its turn. The error is `Error::Validity` at 0. A view does not tell why no
+//! variant fits, nor where.
 //!
 //! # Soundness
 //!
@@ -74,7 +74,7 @@ use crate::{
   analysis::{Exact, Marks, analyze},
   layout::{Kind, Layout, Spec, Valid},
   ptr, rejects,
-  validate::Checks,
+  validate::{All, Checks},
 };
 
 mod sealed {
@@ -252,6 +252,7 @@ where
     let head = if head.0 == NONE { all } else { head.1 };
     whole.union(&head)
   };
+  type Whole = All;
 }
 
 /// Returns the index of the first base of the variant at `index` of a list, among the variants

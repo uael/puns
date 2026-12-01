@@ -24,11 +24,14 @@ before changing the library. Keep them, the reference and the README consistent 
 
 ## Toolchain
 
-The crates build on **stable** Rust 1.100.0, pinned in `rust-toolchain`. Their `rust-version` is
-1.99, for the reason that [Minimum Rust
-version](docs/rust_version_and_targets.md#minimum-rust-version) gives, and the CI job "Minimum Rust
-version" builds on it. A change that needs a newer feature raises `rust-version`, and gives the
-reason in that section. A pinned nightly (`nightly-2026-11-17`) is used by `cargo xtask fmt`
+The crates build on **stable** Rust 1.99.1, pinned in `rust-toolchain`: the latest release of
+1.99, their `rust-version`, for the reason that [Minimum Rust
+version](docs/rust_version_and_targets.md#minimum-rust-version) gives. The pin is the minimum
+version, so every check runs on the oldest `rustc` that the crates support. `nearest` builds `puns`
+and `puns-derive` on 1.100, so the CI job "Rust 1.100" runs there what depends on the version of
+`rustc`: the options of `rustc` that the derive reads, the identities that it writes, and a build
+of the examples. A change that needs a newer feature raises `rust-version` and the pin, and gives
+the reason in that section. A pinned nightly (`nightly-2026-11-17`) is used by `cargo xtask fmt`
 (`rustfmt.toml` uses unstable options) and by Miri.
 
 ## Commands
@@ -72,15 +75,15 @@ two files each, `sample_by_size_*` and `parts_by_size_*`).
 
 Under Miri, a test that loops runs a fraction of its iterations (`cfg!(miri)`), since Miri is there
 for each unsafe path, not each value. A test file that is not for Miri starts with
-`#![cfg(not(miri))]` and says why. One that Miri runs with tree borrows only, since it reads
-through a reference what stacked borrows gives no access to (the safe reads of pointees outside
-their values), is in `tree_borrows_only` of `.github/tests.sh`, and the Miri jobs of 32 bits and
-big-endian run it with tree borrows apart (`tests.sh tree`). CI gives Miri the other ones by name,
-since Miri takes a second to start each test binary, even one that runs nothing. Balance the parts
-of a Miri run by the time that passes for each test binary in the log of the job, since the time
-that Miri reports for a test is not that one. The Miri jobs cache the standard library that Miri
-builds and the sources it builds it from, since Miri builds it again when the modification time of
-a source changes, which a fresh install of the toolchain does.
+`#![cfg(not(miri))]` and says why. The reads of pointees outside their values through a reference
+follow tree borrows, which gives that access and stacked borrows does not. Their tests are the
+module `reads` of `puns/tests/aims.rs`, which the Miri jobs of 32 bits and big-endian skip
+(`--skip reads::`) and run with tree borrows apart. CI gives Miri the other files by name, since
+Miri takes a second to start each test binary, even one that runs nothing. Balance the parts of a
+Miri run by the time that passes for each test binary in the log of the job, since the time that
+Miri reports for a test is not that one. The Miri jobs cache the standard library that Miri builds
+and the sources it builds it from, since Miri builds it again when the modification time of a
+source changes, which a fresh install of the toolchain does.
 
 A target that is only built finds no undefined behavior, and a sentence of the design is not a
 check: `nearest` 0.7.1 was released with "memory is `u64` words, so 8-aligned", which no test ever
