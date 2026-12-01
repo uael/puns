@@ -118,14 +118,15 @@ const fn fields_bytes(depth: usize) -> Bytes {
 
 shape!(fields, fields_padded, Fields, fields_bytes);
 
-/// A value whose list is in its first variant of four.
+/// A value whose list is in its last variant of four, which the check finds after the others, in
+/// the order of `Pun::Variants`.
 #[derive(Pun)]
 #[repr(u8)]
 pub enum Variants {
-  Kids(Kids<Variants>),
   A(u8),
   B(u8, u8),
   C,
+  Kids(Kids<Variants>),
 }
 
 /// Values of 3 bytes: the tag of `Kids`, then its list 2 bytes after it.
@@ -133,7 +134,7 @@ const fn variants_bytes(depth: usize) -> Bytes {
   let mut bytes = [0; 256];
   let mut i = 0;
   while i <= depth {
-    (bytes[3 * i + 1], bytes[3 * i + 2]) = (2, (i < depth) as u8);
+    (bytes[3 * i], bytes[3 * i + 1], bytes[3 * i + 2]) = (3, 2, (i < depth) as u8);
     i += 1;
   }
   bytes

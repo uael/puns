@@ -266,6 +266,13 @@ fn every_small_tree_is_checked_as_the_oracle_walks_it() {
 #[test]
 fn every_small_tree_of_alignment_1_is_checked_as_the_oracle_walks_it() {
   // Chains of each length from none to past the depth where a check takes its first loop.
+  for nested in [
+    puns::hook::frames::<Thin<narrow::Red, i32>>().nested,
+    puns::hook::frames::<Thin<narrow::Green, i32>>().nested,
+    puns::hook::frames::<Thin<narrow::Blue, i32>>().nested,
+  ] {
+    assert!(nested < 6, "{nested} values in place");
+  }
   let values = if cfg!(feature = "full") { 6 } else { 3 };
   let (mut words, mut ordered) = (vec![], 0);
   for kind in [Kind::Red, Kind::Green, Kind::Blue] {
