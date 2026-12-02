@@ -97,15 +97,15 @@ The other invariants that cross modules are in the chapters that the first secti
   the aim meets, and on the provenance of the reference ([The provenance of a reference to a value
   with an eager
   aim](../docs/what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
-  The one safe read of a pointee is `name(&self)`, over `aim_of`. `Thin::get` is the `unsafe` read
-  from a pointer, for code that owns the bytes. The tests of the safe read are the module `reads` of
-  `tests/aims.rs` ([Miri](../docs/testing.md#miri)). `aim_mut` writes a pointee from a pointer to
-  the bytes that unsafe code owns, and names an aim by its name, a field of the constant `AIMS` that
-  the derive writes (`AimOf`). The derive writes no method that writes a pointee: such a method
-  would be `unsafe`, and would call a function that the crate path names. The length of a pointee
-  that stores it is read from its sized fields or before its value only, by the check and by the
-  read (`Layout::stores_length`, `validate::own_length`), so the read
-  never meets a length that the check accepted and it cannot read.
+  It is the one safe read of that pointee. `Thin::get` is the `unsafe` read from a pointer, for code
+  that owns the bytes. The tests of the safe read are the module `reads` of `tests/aims.rs`
+  ([Miri](../docs/testing.md#miri)). `aim_mut` writes a pointee from a pointer to the bytes that
+  unsafe code owns, and names an aim by its name, a field of the constant `AIMS` that the derive
+  writes (`AimOf`). The derive writes no method that writes a pointee: such a method would be
+  `unsafe`, and would call a function that the crate path names. The length of a pointee that stores
+  it is read from its sized fields or before its value only, by the check and by the read
+  (`Layout::stores_length`, `validate::own_length`), so the read never meets a length that the check
+  accepted and it cannot read.
 - A layout cannot hold itself, so an aim holds the size, the alignment and the identity of its
   pointee, and the pointee is reached through `Pun::Rules` (`Rules::Pointee`), so that the type of a
   pointee is written in one place of the derive. A read names the item of its aim by where it is in

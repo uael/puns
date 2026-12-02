@@ -65,10 +65,11 @@ assert_eq!(bytes[..4], [1, 0, 0, 0]);
 
 The message of a refused pun starts with `cannot pun:` and says why. When the cause is at one byte,
 the message names that byte of the target. A message names only the first cause that `puns` finds.
-It looks for them in this order: an [eager aim](#eager-aims) that the function cannot keep, the
-sizes, an unspecified layout, padding, no value of the source valid for the target, a check that the
-function cannot make, then the alignment. For a `&mut`, an eager aim of the source or the target,
-then what a write leaves, come after these. Fixing one cause may therefore reveal the next.
+It looks for them in this order: an [eager aim][aims] that the function cannot keep ([Eager
+aims](#eager-aims)), the sizes, an unspecified layout, padding, no value of the source valid for the
+target, a check that the function cannot make, then the alignment. For a `&mut`, an eager aim of the
+source or the target, then what a write leaves, come after these. Fixing one cause may therefore
+reveal the next.
 
 ### Sizes
 
@@ -576,6 +577,27 @@ let _: &mut [[u8; 2]] = puns::head_mut(text);
 ```text
 cannot pun: a string of the source is only partly covered by the `&mut`: what is written must be valid with what follows it.
 ```
+
+A `&mut` to a part of a union is refused too:
+
+```rust,compile_fail,E0080
+use core::mem::MaybeUninit;
+
+#[derive(puns::Pun, Clone, Copy)]
+#[repr(C)]
+union Word {
+  whole: u16,
+  bytes: [u8; 2],
+}
+
+let _: &mut MaybeUninit<u8> = puns::head_mut(&mut Word { whole: 1 });
+```
+
+```text
+cannot pun: a union of the source is only partly covered by the `&mut`: the field that its bytes hold depends on the bytes on both sides.
+```
+
+To fix it, take the union whole.
 
 ### Eager aims
 

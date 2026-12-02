@@ -179,9 +179,9 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
   instead ([A byte order that the value gives][in_practice#a-byte-order-that-the-value-gives]).
   Planned: a type whose fields take the byte order that a value gives, so that one type reads both
   byte orders.
-- **A value from what its type fixes.** No function builds a value of a struct whose fields of a
-  constant type of [`num`], such as `u8c<7>`, hold their value, and whose fields that a `size` or
-  `len` rule reads hold the length of the value. Each field is written by hand, as
+- **A value from what its type fixes.** No function builds a value from what its type fixes: the
+  value of each field of a constant type of [`num`], such as `u8c<7>`, and the length that a `size`
+  or `len` rule reads from its fields. Each field is written by hand, as
   `Default::default()` for a field of a constant type. Planned: a function that builds such a value
   from its other fields.
 - **Fields of fields, and floating-point fields, in rules.** A rule reads them with `le` or `be` at

@@ -347,10 +347,11 @@ pub use layout::{crc32, sum16};
 ///   for the type"). So `..` is refused on a `bool`, whose values are only 0 and 1.
 /// - The type of the field must have the layout of a scalar of 1 to 16 bytes that are always
 ///   initialized, since `puns` reads the value of the field as an unsigned integer of at most 128
-///   bits ("a constrained scalar must be 1 to 16 bytes wide"). Integers, floating-point numbers,
-///   `bool`, `char`, `NonZero`, enums without fields, the types of [`num`], every other [`Scalar`]
-///   of 1 to 16 bytes that are always initialized, and `ManuallyDrop` of one of these have this
-///   layout. `()` and `PhantomData`, which have no byte, do not.
+///   bits ("a constrained scalar must be 1 to 16 bytes wide", and "only initialized scalars can be
+///   restricted" for a [`Scalar`] whose bytes may be uninitialized). Integers, floating-point
+///   numbers, `bool`, `char`, `NonZero`, enums without fields, the types of [`num`], every other
+///   [`Scalar`] of 1 to 16 bytes that are always initialized, and `ManuallyDrop` of one of these
+///   have this layout. `()` and `PhantomData`, which have no byte, do not.
 /// - Or the type of the field must be a struct that is one integer and requires nothing: its
 ///   layout is one that Rust specifies, it has no rule and no restricted value, and it is that
 ///   integer and fields of size 0, the integer at offset 0 with the size of the struct, such as a
@@ -784,7 +785,9 @@ pub unsafe trait Pun {
   /// ("Representation" in the documentation of `core::option`). The layout of `Option<Self>` is
   /// then the same from one compiler version to the next, and so is the layout of `Result<Self, E>`
   /// and `Result<E, Self>` where `E` has size 0 and alignment 1 ("Representation" in
-  /// `core::result`). For any other `Self`, they need the `unstable` feature.
+  /// `core::result`). For any other `Self`, their layouts are those that `puns` assumes of an enum
+  /// of the `Rust` representation, where that assumption applies. Elsewhere, they need the
+  /// `unstable` feature (the module `std_enums`).
   #[doc(hidden)]
   const NULL_OPTIMIZED: bool = false;
 }
@@ -887,7 +890,7 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// assert!(puns::from_bytes::<Near16>(&puns::as_bytes(&words)[2..]).is_err());
 /// ```
 ///
-/// Only `puns` could make one:
+/// Safe code cannot make one:
 ///
 /// ```compile_fail,E0423
 /// let _ = puns::InPlace(-2i16);
@@ -4169,11 +4172,11 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// Returns a mutable reference to the pointee of an eager aim of the value at `holder`.
 ///
 /// The aim is the one of `S` that the second argument names, a field of the constant `AIMS` that
-/// the derive writes ([`AimOf`]). The pointee is where the check of the struct found it: at the
-/// address of `holder`, plus the value of the expression of the aim, an `i128` in two's complement,
-/// or at the cursor of the tail of the struct, with the length that it stores, that the aim gives,
-/// or of the size that the aim gives, or of what remains of the tail of the struct. The method
-/// `name(&self)` that the derive writes for the aim reads the same pointee.
+/// the derive writes ([`AimOf`]). The pointee is where the check of the struct found it. A pointee
+/// at a stored place is at the address of `holder` plus the value of the expression of the aim, an
+/// `i128` in two's complement. A pointee at the cursor is in the tail of the struct. The aim says
+/// how large the pointee is ([`Extent`](layout::Extent)). The method `name(&self)` that the derive
+/// writes for the aim reads the same pointee.
 ///
 /// # Safety
 ///
