@@ -84,9 +84,10 @@
 //! ordered pair of types of the same size, and every value of the source over an alphabet, which is
 //! every value up to 2 bytes. The types of the shapes below are not in that product, which would
 //! grow by half: each is paired with the sources and the controls that matter for it, in
-//! `tests/shapes.rs`. It checks slices and structs that end with a slice on every pattern of up to 6
-//! bytes, among them a slice of elements without values, a struct that ends with a struct without
-//! values, and a string type whose automaton refuses the empty string, alone and after a field.
+//! `tests/shapes.rs`. It checks slices and structs that end with a slice on every pattern of up to
+//! 6 bytes, among them a slice of elements without values, a struct that ends with a struct
+//! without values, and a string type whose automaton refuses the empty string, alone and after a
+//! field.
 //!
 //! Nothing of the test of the library (the same rules, the same extent) is in the oracle. So a rule
 //! of the target wrongly taken as proven by another rule is reported. The types include the same
@@ -162,7 +163,7 @@
 //! every source once. `model.yml` builds the files in groups, a job for each group and each feature
 //! set (`.github/model-tests.sh`).
 //!
-//! [valid]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html#r-undefined.validity
+//! [valid]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity
 
 // First, so that the derives of `identity` take the numbers that they take in the test
 // `puns_model`, which includes it.

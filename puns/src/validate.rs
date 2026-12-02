@@ -4,10 +4,12 @@
 //! associated types: the element of an array, the list of the fields of a struct. Each call is an
 //! instance of its own, in which the layout of the type and the marks of the analysis are
 //! constants. Each check sits behind an `if const { .. }` on the marks. A check that is not marked
-//! is not compiled, so what the analysis proved never reaches code generation. A marked check of a
-//! scalar is a load and a comparison. A marked check of a pattern, an enum or a rule runs the
-//! automaton, reads the tag, or computes the rule, with its checksums and walks.
-//! `examples/codegen.rs` records the machine code that this gives.
+//! is not compiled, so a part that the analysis proved reaches code generation only where it
+//! shares a check with a part that it did not prove ([What a check
+//! reads](crate::analysis#what-a-check-reads)). A marked check of a scalar is a load and a
+//! comparison. A marked check of a pattern, an enum or a rule runs the automaton, reads the tag, or
+//! computes the rule, with its checksums and walks. `examples/codegen.rs` records the machine code
+//! that this gives.
 //!
 //! `from_head` turns the value of a `size` or `len` rule into a number of elements in a `usize`.
 //! There, the optimizer knows that the value of a field fits a `usize`.
@@ -114,20 +116,21 @@
 //! loop of each walk, never a `match` on operations at run time.
 //!
 //! The derive writes the rules of a struct that have an expression or are aims as a list at the
-//! type level (`Pun::Rules`, `RuleAt<RULE, STEPS, NEXT, POINTEE>`, where `POINTEE` is the type of
-//! the pointee of an aim). It writes the operations of each rule as a balanced tree
-//! (`steps::One<I>`, `steps::Two<A, B>`), and a walk as `steps::Walk<I, COND, NEXT>`, whose two
-//! expressions are trees of their own at any depth. The recursions down a tree are as deep as the
-//! logarithm of the number of operations. Because the list is a type, a struct without rules costs
-//! nothing more to compile.
+//! type level (`Pun::Rules`, `RuleAt<RULE, EXPR, NEXT, POINTEE, EXTENT>`, where `POINTEE` is the
+//! type of the pointee of an aim, and `EXTENT` the length or the size of that pointee where the aim
+//! gives one). It writes the operations of each rule as a balanced tree (`steps::One<I>`,
+//! `steps::Two<A, B>`), and a walk as `steps::Walk<I, COND, NEXT>`, whose two expressions are trees
+//! of their own at any depth. The recursions down a tree are as deep as the logarithm of the number
+//! of operations. Because the list is a type, a struct without rules costs nothing more to compile.
 //!
 //! Nothing that a list says is trusted. Where a list is used, it is checked against the layout
 //! ([`listed`], [`covers`]). Every rule with an expression must be listed once and in order, with
 //! every operation of each, and with a walk exactly where the expression has one. The functions
 //! name every part of the tree whatever its kind. Where a part is not a walk, they name the
 //! expression that it is in again, which adds nothing new.
-//! [`Machine::apply`](layout::Machine::apply) never sees a walk. `from_head` also finds a `size`
-//! rule of the last field through the types (`Fields::Last`), and checks that it is the layout's.
+//! [`Machine::apply`](layout::Machine::apply) never sees a walk. `from_head` also finds a `size` or
+//! `len` rule of the last field through the types (`Fields::Last`), and checks that it is the
+//! layout's.
 //!
 //! # The machine
 //!
@@ -264,9 +267,11 @@ pub const VALID: Fault = core::ptr::null();
 ///
 /// - `ptr` is valid for reads of a `T`. It need not be aligned.
 /// - Every byte that a check marked by `C` reads is initialized. A marked scalar reads its own
-///   bytes. A marked pattern reads its tail. An enum or a union with a marked
-///   leaf reads its tag and what the checks of its variants read, which check every part. Nothing
-///   is read of a variant, or of a field of a union, that has no value. A struct whose rules are
+///   bytes. A marked pattern reads its tail. An enum with a marked leaf reads its tag and what the
+///   checks of the fields of the variant of that tag read, which check every part. A union with a
+///   marked leaf reads what the checks of its fields read, which check every part, for each field
+///   in order up to the first that accepts the value. Nothing is read of a variant, or of a field
+///   of a union, that has no value. A struct whose rules are
 ///   marked reads the fields that its rules load and, if one of its rules reads bytes by offset
 ///   ([`Layout::rules_read_bytes`]), all of its bytes, padding included.
 ///
@@ -298,10 +303,11 @@ pub const unsafe fn validate<C: Checks, P: Path, T: ?Sized + Pun>(
   //   initialized, as `check_rules` requires.
   // - A pattern is its tail of `ptr::metadata(ptr)` bytes, which are marked, so initialized, as
   //   `Dfa::matches_utf8` and `Dfa::matches` require.
-  // - An enum or a union has a marked leaf, so its tag and what the checks of its variants read
-  //   are initialized, by contract on the caller. These are the requirements of `validate_enum`,
-  //   with `layout` the layout of `T`, and of `validate_union`, with `T::Variants` the list of
-  //   its variants.
+  // - An enum or a union has a marked leaf, so what its check reads is initialized, by contract on
+  //   the caller: for an enum, its tag and what the checks of the fields of its variant read, and
+  //   for a union, what the checks of its fields read up to the first that accepts the value.
+  //   These are the requirements of `validate_enum`, and of `validate_union`, with `T::Variants`
+  //   the list of its variants.
   //
   // The shapes whose checks hold the layout, a scalar, a pattern and an enum, are checked in
   // functions of their own, which take it from `T`: a value of it would be a local of this
@@ -395,7 +401,8 @@ const unsafe fn validate_pattern<T: ?Sized + Pun>(ptr: *const T) -> bool {
 ///
 /// # Panics
 ///
-/// Panics if the tag of `layout` is not a scalar. No layout made by this crate has such a tag.
+/// Panics if the tag of the layout of `T` is not a scalar, as [`tag_of`] does. No layout made by
+/// this crate has such a tag.
 ///
 /// # Safety
 ///
@@ -442,10 +449,12 @@ const unsafe fn tag_of<T: ?Sized + Pun>(ptr: *const T) -> u128 {
   }) else {
     return 0;
   };
-  // SAFETY: `Layout::enumeration` asserts that the tag is a scalar that `Spec::is_integer`
-  // accepts, so of at most 16 bytes, at `offset` within the size of `T`. So `add` stays within the
-  // `T` at `ptr`, and the tag is valid for reads, and initialized, by contract on the caller. These
-  // are the requirements of `load`.
+  // SAFETY: `T` is an enum, not a union, so `Layout::enumeration` or `Layout::uninhabited` made
+  // its layout. `Layout::enumeration` asserts that the tag is a scalar that `Spec::is_integer`
+  // accepts, so of at most 16 bytes, at `offset` within the size of `T`. `Layout::uninhabited`
+  // gives `Enum::NEVER`, whose tag is a scalar of size 0 at offset 0, which `Spec::is_integer`
+  // accepts. So `add` stays within the `T` at `ptr`, and the tag is valid for reads, and
+  // initialized, by contract on the caller. These are the requirements of `load`.
   unsafe { load(ptr.cast::<u8>().add(offset), size, endian) }
 }
 
@@ -541,9 +550,11 @@ const fn inhabited<F: Fields>() -> bool {
 ///
 /// - `ptr` is valid for reads of a `T`. It need not be aligned.
 /// - `V` is `T::Variants`, or a list that `Variants::Next` reaches from it.
-/// - Every byte that the checks of `V` or of a field after it read, which check every part, is
-///   initialized, for the fields that have values. The analysis refuses a union of which such a
-///   field would read a byte that may be padding in the source.
+/// - Every byte that the checks of `V` and of the fields after it read, which check every part,
+///   is initialized, for the fields that have values, up to the first field that accepts the
+///   value at `ptr`. The analysis establishes it for the fields up to the first that the source
+///   proves whatever safe code writes, which accepts every value of the source, or for every field
+///   if none does ([Enums and unions](crate::analysis#enums-and-unions)).
 const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   input: &mut Input,
@@ -553,9 +564,10 @@ const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
   }
   // SAFETY: `V` is in the list of the variants of `T`, by contract on the caller, so `V::Fields` is
   // the one field of a variant in the layout of the union, at offset 0 (`Variants`, section
-  // Safety). Every byte that its checks read is initialized, by contract on the caller, as
-  // `validate_fields` requires. The requirements of the call for the next fields are those of this
-  // call. Nothing is read of a field that has no value, which no bytes are, as in
+  // Safety). No field before `V` accepted the value, so every byte that the checks of `V` read is
+  // initialized, by contract on the caller, as `validate_fields` requires. The next fields are
+  // checked only if `V` does not accept the value, so the requirements of that call are those of
+  // this call. Nothing is read of a field that has no value, which no bytes are, as in
   // `validate_variants`.
   unsafe {
     (const { inhabited::<V::Fields>() }
@@ -566,9 +578,10 @@ const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
 
 /// Returns where a part that `C` marks of the `len` elements at `ptr` is not valid ([`Fault`]).
 ///
-/// Elements whose checks are a few comparisons are checked in blocks of about 64 bytes, without a
-/// branch within a block, and a block that fails is checked again one element at a time, to find
-/// where. The result is the same as one element at a time.
+/// Elements whose checks are a few comparisons are checked in blocks of as many elements as fit in
+/// 64 bytes ([`Layout::block`](layout::Layout::block)), without a branch within a block, and a
+/// block that fails is checked again one element at a time, to find where. The result is the same
+/// as one element at a time.
 ///
 /// # Safety
 ///
@@ -784,10 +797,11 @@ pub const unsafe fn check_rules<C: Checks, P: Path, T: ?Sized + Pun>(
   const { RulesOf::<T>::LISTED };
   let (len, tail, size) = tail_of(ptr);
   let head = const { T::LAYOUT.tail_shape().start };
-  // SAFETY: `tail_of` returns `size`, the size of the `T` at `ptr`, and the tail of `tail` bytes
-  // starts at `head`, so `head + tail <= size`. That `T` is valid for reads, the bytes that its
-  // rules read are initialized, and it is within `input` if it has an aim at a stored place, by
-  // contract on the caller, as `check_listed` requires.
+  // SAFETY: `tail_of` returns `size`, the extent of the `T` at `ptr`, which is at most its size,
+  // and the tail of `tail` bytes starts at `head`, so `head + tail <= size`. That `T` is valid for
+  // reads, so its first `size` bytes are, the bytes that its rules read are initialized, and it is
+  // within `input` if it has an aim at a stored place, by contract on the caller, as
+  // `check_listed` requires.
   unsafe { check_listed::<C, P, T, T::Rules>(ptr.cast(), size, (head, tail), len, 0, input) }
 }
 
@@ -1247,8 +1261,8 @@ const fn loops<P: ?Sized + Pointee>() -> bool {
   holds_aims::<P>() && P::POINTEE_ID.known()
 }
 
-/// Returns whether the pointee `P`, checked in place with `C`, is nested in a value of its type that
-/// leads to one pointee at most: a link of a chain, which a loop checks with no entry.
+/// Returns whether the pointee `P`, checked in place with `C`, is nested in a value of its type
+/// that leads to one pointee at most: a link of a chain, which a loop checks with no entry.
 const fn chained<C: Checks, P: ?Sized + Pointee>() -> bool {
   C::MARK.is(&Looped::<P>::LOOP) && links::<P>()
 }
@@ -2521,46 +2535,38 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// at most: in place, and again in each of its loops.
 ///
 /// It is the bound of the stack of [`from_head`](crate::from_head) and the other functions that
-/// check bytes in place.
+/// check bytes in place. A pointee of a type that holds an eager aim and has an identity, where it
+/// would nest past this many parts, waits for a loop of its type instead, so the stack grows with
+/// the types on the path, not with the data ([Checking an
+/// aim](crate::reference::aims#checking-an-aim)).
 ///
-/// The check of a pointee in place nests the check of its parts in the one of the struct whose aim
-/// leads to it, and the check of each part nests a few calls of the validation, whose frames depend
-/// on the code of `puns` and on how it is compiled, not on the type. So the check counts the parts
-/// of the layouts of the values that it nests, one within another (`Layout::parts`). A pointee that
-/// holds no eager aim, or an empty slice, nests no other pointee, so it takes no parts: its check is
-/// as deep as its own parts, a constant of its type, as the check of a value at the top of the
-/// bytes is. Where a pointee of a type that holds an eager aim and has an identity would nest past
-/// this many, it waits for a loop of its type instead, which nests a frame for each type on the
-/// path, not for each value, and each loop counts its parts again from this many: the loops that
-/// run at once are of different types, so the types bound them. The pointee of a shared aim, in
-/// place or in a loop, is checked in a check of its own, which nests in place with the parts that
-/// are left, then takes loops of its own, of any type. What a shared aim reaches stays in that
-/// check, so a check nests at most one other. What nests in a loop is the value that it checks,
-/// the pointees of a type without an identity, which a loop cannot tell from another type, and
-/// those for which none of the 64 entries of the loops is left. The check returns
-/// [`Error::Limit`](crate::Error::Limit) where these nest past this many parts, whatever the bytes:
-/// a chain of a type without an identity, or values of a type that have, in all, more than 64
-/// pointees of their type that wait at once, each deeper than this many parts. The second is a
-/// bound of a check without memory but its stack: a value is checked whole before its pointees, so
-/// all of them wait at once, in any order of the visit, and the entries of a fixed stack are
-/// finite.
+/// The check returns [`Error::Limit`](crate::Error::Limit) where parts nest past this many,
+/// whatever the bytes:
 ///
-/// A check that reaches no shared aim takes at most 36.7 KiB of stack in a build without
-/// optimizations on x86-64, and 38.1 KiB on aarch64, and at most 2.9 KiB and 3.0 KiB with them,
-/// whatever the depth of the data, and one that reaches a shared aim at most twice that, and, for
-/// each loop of another type that runs within a loop and for one pointee without eager aims, what
-/// its parts nest (Rust 1.99 on Linux: the stack of a thread filled with a pattern below the frame
-/// that calls the check, then the deepest byte that the check changed, on data of the shapes of
-/// `tests/aims.rs`, a list, a pair, trees, an object of a JSON document, a cycle of three types,
+/// - In a chain of a type without an identity, which a loop cannot tell from another type.
+/// - In values of a type that have, in all, more than 64 pointees of their type that wait at once,
+///   each deeper than this many parts. A value is checked whole before its pointees, so all of them
+///   wait at once, and the 64 entries of the loops are a fixed stack.
+///
+/// A check that reaches no shared aim takes at most 36.7 KiB of stack on x86-64 and 38.1 KiB on
+/// aarch64 in a build without optimizations, and 2.9 KiB and 3.0 KiB with them, whatever the depth
+/// of the data. One that reaches a shared aim takes at most twice that, and, for each loop of
+/// another type that runs within a loop and for one pointee without eager aims, what its parts
+/// nest.
+///
+/// These figures are the deepest byte that the check changed in the stack of a thread, filled with
+/// a pattern below the frame that calls the check, on data of the shapes of `tests/aims.rs`, 3 to
+/// 100,000 deep: a list, a pair, trees, an object of a JSON document, a cycle of three types,
 /// expressions, combs, a list behind a shared pointer, and a list whose value in a loop lends
-/// another through a shared pointer, 3 to 100,000 deep, and a cycle of three types whose last value
-/// lends another such cycle, which takes the most of these, 49.2 KiB and 51.3 KiB, 5.2 KiB and
-/// 5.4 KiB). A check that takes no loop takes what a check without loops takes, at most 30 KiB and
-/// 1.2 KiB: the entries of the loops, 1.6 KiB on a target of 64 bits, are in the frame of the first
-/// loop (`start`), which is never inlined. The frames of the validation are about half as large on
-/// `thumbv7em-none-eabihf`, in its assembly without optimizations, so about 19 KiB there, which is
-/// not measured. `tests/aims.rs` checks data of each of its shapes, past this many parts, on a
-/// thread of 64 KiB.
+/// another through a shared pointer. A cycle of three types whose last value lends another such
+/// cycle takes the most: 49.2 KiB on x86-64 and 51.3 KiB on aarch64 without optimizations, and
+/// 5.2 KiB and 5.4 KiB with them. They were measured on 2026-12-01, on the code of commit
+/// `4afca0d`, with Rust 1.99.1 on the Linux runners of GitHub.
+///
+/// A check that takes no loop takes what a check without loops takes, at most 30 KiB and 1.2 KiB.
+/// The frames of the validation are about half as large on `thumbv7em-none-eabihf`, in its
+/// assembly without optimizations, so about 19 KiB there, which is not measured. `tests/aims.rs`
+/// checks data of each of its shapes, past this many parts, on a thread of 64 KiB.
 pub const AIM_PARTS: usize = 64;
 
 /// How many parts of the layouts of a chain the check nests in place before a link of the chain
@@ -3193,9 +3199,9 @@ const unsafe fn walk<X: Ops, W: Steps>(
 /// Returns the length of the tail of the struct at `ptr`, the size of that tail in bytes, and the
 /// extent of the struct.
 ///
-/// The tail of a `Sized` struct is its last field, and its extent is its size. The extent of an
-/// unsized struct ends with its slice, without the padding that may follow it, which
-/// `size_of_val` counts.
+/// The tail of a `Sized` struct is its last field, and its
+/// [extent](crate::reference::how_puns_decides#layouts-and-rules) is its size. The extent of an
+/// unsized struct is the offset of its slice plus the size of that slice.
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn tail_of<T: ?Sized + Pun>(ptr: *const T) -> (usize, usize, usize) {
   let (layout, shape) = const { (T::LAYOUT, T::LAYOUT.tail_shape()) };

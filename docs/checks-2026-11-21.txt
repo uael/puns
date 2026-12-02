@@ -1,6 +1,6 @@
-Five runs of `cargo bench -p puns --features unstable --bench checks`, at commit 4176671,
-rustc 1.100.0, Apple M4 Max (14 cores, 36 GiB), macOS 26.7.2. Each run starts with its date
-and the output of `uptime`.
+Five runs of `cargo bench -p puns --features unstable --bench checks`, at commit 4176671 of
+https://github.com/uael/puns/pull/25, which `main` does not hold, rustc 1.100.0, Apple M4 Max (14
+cores, 36 GiB), macOS 26.7.2. Each run starts with its date and the output of `uptime`.
 
 == run 1
 2026-11-21 02:23:22

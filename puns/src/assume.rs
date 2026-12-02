@@ -2,15 +2,15 @@
 //! compile time against what the experiments find.
 //!
 //! Rust does not specify the layout of an enum of the `Rust` representation, but `rustc` lays it
-//! out by one algorithm, from the layouts of the fields of its variants, and that algorithm has not
-//! changed since Rust 1.65. Without the `unstable` feature, `puns` assumes that layout where the
-//! algorithm gives the same bytes in every layout that Rust allows for the fields, and nothing
-//! depends on an order that `-Zrandomize-layout` draws. Where the assumption applies, the layout
-//! that it gives is computed here, from the layouts of the fields and the alignments of the
-//! integers of the target, and compared with the layout that [`discover`](crate::discover) finds
-//! by experiments. If they differ, the build fails: a compiler that lays the enum out otherwise
-//! does not change a verdict, it refuses to compile. Elsewhere the layout stays one that Rust
-//! leaves to the compiler ([`Layout::unspecified`]), proven only by the same type.
+//! out by one algorithm, from the layouts of the fields of its variants. Without the `unstable`
+//! feature, `puns` assumes that layout where the algorithm gives the same bytes in every layout
+//! that Rust allows for the fields, and nothing depends on an order that `-Zrandomize-layout`
+//! draws. Where the assumption applies, the layout that it gives is computed here, from the layouts
+//! of the fields and the alignments of the integers of the target, and compared with the layout
+//! that [`discover`](crate::discover) finds by experiments. If they differ, the build fails: a
+//! compiler that lays the enum out otherwise does not change a verdict, it refuses to compile.
+//! Elsewhere the layout stays one that Rust leaves to the compiler ([`Layout::unspecified`]),
+//! proven only by the same type.
 //!
 //! `Option<T>` and `Result<T, E>` are such enums, and go through the same code
 //! ([`std_enums`](crate::std_enums)). An enum without fields is a scalar, whose assumption is
@@ -18,64 +18,14 @@
 //!
 //! # The assumption
 //!
-//! A variant is *absent* if its fields have no values and each of them has size 0 and alignment 1:
-//! `rustc` does not lay it out, and it takes no value of the tag. Every other variant is *present*.
-//!
-//! - **One present variant.** The enum is a struct of its fields, from offset 0, with no tag.
-//! - **A tag.** The tag is at offset 0. Its width is the alignment of the first field of a present
-//!   variant that is not of size 0 and alignment 1, the least such alignment over the variants, if
-//!   an unsigned integer of that size has that alignment on the target. It is at least the width
-//!   of the least integer that holds the index of every variant. Each variant is its index there.
-//!   The fields of a variant start at the first offset after the tag that their alignment allows.
-//! - **A niche.** The *largest* variant is the present variant whose fields take the most bytes,
-//!   the last one if several do. If it has exactly one scalar whose values Rust restricts (the
-//!   *niche*, [`Niche`]), and that scalar has enough values outside the *valid range* of `rustc`
-//!   for every other present variant from the first to the last, these variants take consecutive
-//!   values there ([`reserve`]). Each other variant then starts at 0 if it ends before the niche,
-//!   or else at the first offset after the niche that its alignment allows, and the niche layout
-//!   exists only if every variant fits within the size of the largest one.
-//! - **Which one.** The niche layout is used if it is smaller than the tagged one, or of the same
-//!   size with more values left outside the valid range of its niche than the tag of the tagged
-//!   one has. Otherwise the tag is.
-//!
-//! On stable Rust, only `core` and `std` make niches (`rustc_layout_scalar_valid_range_start` and
-//! its kin are reserved to them): `bool`, `char`, `NonZero`, references and other pointers that are
-//! never null, the tags of enums, and a few types of `std`. Any other type has the niches of its
-//! fields. So `puns` takes a niche from a closed list of types whose `Spec` is exactly what Rust
-//! allows (`Spec::validity`), and from the tags of enums, never from what a scalar declared by hand
-//! accepts. Such a scalar gives a niche only by declaring which type its bytes are
-//! (`Spec::stored_as`), and then the niche is that type's.
-//!
-//! The *valid range* of a scalar is the shortest range of values, wrapping past the greatest value
-//! to 0, that holds every value that Rust allows for it ([`arc`]). For a `char`, it is 0 to
-//! `0x10FFFF`, surrogates included, and for an enum with the tags 0 and 255, it is 255 to 0.
-//!
-//! # Where it applies
-//!
-//! - Every variant has at most one field, or several fields of the same alignment, fixed at any
-//!   depth, whose every order gives the same bytes: all fields bytes of any value with no rules, or
-//!   all the same layout (as [`Layout::rust`] requires of a struct). Such a variant has no field of
-//!   size 0. `-Zrandomize-layout` draws the order of the fields of such a variant, but
-//!   neither its size nor where it starts, and its layout records that its bytes are not ordered.
-//! - No present variant has a field without values that has a size, which `rustc` lays out with
-//!   no value of the tag.
-//! - The niche of the largest variant is known ([`Niche`]): its scalar is one whose values Rust
-//!   restricts and that `puns` knows (`bool`, `char`, `NonZero`, an enum without fields that
-//!   derives `Pun`, a scalar whose `Spec` declares that its bytes are one of these, the tag of an
-//!   enum of a specified layout or of an enum this assumption gives), at the same place in
-//!   every layout that Rust allows, and it has more free values than any other such scalar of the
-//!   variant. Where two have as many, `rustc` chooses one by where it is, which is not assumed. So
-//!   a variant of several fields that hold such a scalar is not assumed either.
-//! - The tagged layout needs a tag of the width of the first fields, as above. A tag narrower than
-//!   the alignment of the fields after it would leave padding before them, which the experiments
-//!   refuse already.
-//!
-//! The layouts measured to build this rule, under `-Zrandomize-layout` with many seeds and on
-//! 32-bit and big-endian targets, varied only where a variant has several fields, and there only
-//! as this section allows: the order of the fields, and the tag between `u8` and `u16` when the
-//! fields have different alignments, which is out of the scope. The value that a niche takes for
-//! one variant is the one exception to a single rule that the measurements show, and it is
-//! written as such in [`reserve`].
+//! The rule, and the enums that it applies to, are stated once, in [What `puns`
+//! assumes](crate::reference::layouts#what-puns-assumes). This module computes it in the words of
+//! that section: whether a variant is *absent* and what the rule takes from its fields is
+//! [`Shape`], the niche of a layout is [`Niche`], the *valid range* of a scalar is [`arc`], and the
+//! values that the other variants take outside it are [`reserve`]. [`shape`] and
+//! [`Niche::Unknown`] say where the rule does not apply. The value that a niche takes for one
+//! variant is the one exception to a single rule that the measurements show, and [`reserve`]
+//! writes it as such.
 
 use crate::{
   discover::Desc,
@@ -424,7 +374,8 @@ impl Shape {
 }
 
 /// Returns what the assumption takes from the `fields` of a variant, or `None` where it does not
-/// apply ("Where it applies", above).
+/// apply: several fields of different alignments, of size 0, or whose orders give different bytes,
+/// or a variant without values that is not absent.
 const fn shape(fields: &[Field]) -> Option<Shape> {
   let (mut inhabited, mut unit, mut i) = (true, true, 0);
   while i < fields.len() {
@@ -669,9 +620,9 @@ pub const fn holds<E, const V: usize>(desc: &Desc<V>, fields: &[&[Field]; V]) ->
   assert!(
     agrees,
     "an enum of the `Rust` representation is not laid out as `puns` assumes (see \"What `puns` \
-     assumes\" in the crate documentation): `rustc` lays out enums otherwise, or the `Spec` of a \
-     scalar in it declares a type that its bytes are not (`Spec::stored_as`); enable the \
-     `unstable` feature, which uses the layout that `rustc` chose"
+     assumes\" in the reference, `puns::reference::layouts`): `rustc` lays out enums otherwise, \
+     or the `Spec` of a scalar in it declares a type that its bytes are not (`Spec::stored_as`); \
+     enable the `unstable` feature, which uses the layout that `rustc` chose"
   );
   true
 }
@@ -727,8 +678,9 @@ pub const fn fieldless<E>(discriminants: &[i128], bits: &[u128]) -> bool {
   assert!(
     agrees,
     "an enum without fields of the `Rust` representation is not laid out as `puns` assumes (see \
-     \"What `puns` assumes\" in the crate documentation): `rustc` has changed how it lays out \
-     enums; enable the `unstable` feature, which uses the layout that `rustc` chose"
+     \"What `puns` assumes\" in the reference, `puns::reference::layouts`): `rustc` has changed \
+     how it lays out enums; enable the `unstable` feature, which uses the layout that `rustc` \
+     chose"
   );
   true
 }

@@ -12,7 +12,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # `cargo test --workspace --exclude puns-model`, in six jobs: what it builds (every test file
+  # `cargo test --workspace --exclude puns-model`, in nine jobs: what it builds (every test file
   # is a binary, eleven of which hold an example) is most of its minute. With the jobs of the
   # model check below, this is `cargo test --all`. Without the `unstable` feature, the default:
   # every test that builds without it. With it, apart: what is about it (`.github/tests.sh`).
@@ -40,15 +40,20 @@ jobs:
           - name: compile-fail, 2 of 2
             id: compile-fail-2
             run: cargo test -p puns --test compile_fail -- --exact the_others
-          # The other test files, every other one each. Each example is run through its test
+          # The other test files: the first two parts name theirs, so that the three take about the
+          # same time, and the third takes the rest. Each example is run through its test
           # (`tests/ethernet.rs`...), which asserts its results.
-          - name: integration, 1 of 2
+          - name: integration, 1 of 3
             id: integration-1
             part: 1
             run: cargo test -p puns $TESTS
-          - name: integration, 2 of 2
+          - name: integration, 2 of 3
             id: integration-2
             part: 2
+            run: cargo test -p puns $TESTS
+          - name: integration, 3 of 3
+            id: integration-3
+            part: 3
             run: cargo test -p puns $TESTS
           # With the feature: the targets that require it, the tests under it, the cases of
           # `compile-fail-unstable`. `codegen` has no test, and is built.
@@ -81,8 +86,14 @@ jobs:
           case "${{ matrix.part }}" in
             unstable) tests=$(sh .github/tests.sh unstable) ;;
             *)
-              tests=$(sh .github/tests.sh default)
-              tests=$(echo "$tests" | awk -v part="${{ matrix.part }}" 'NR % 2 == part % 2')
+              first="aims assumed core_shadowed ethernet images media"
+              second="api bytes encodings executables ip_services parts rules_are_rust storage uninit"
+              tests=$(sh .github/tests.sh default | while read -r flag name; do
+                case " $first " in *" $name "*) part=1 ;; *)
+                  case " $second " in *" $name "*) part=2 ;; *) part=3 ;; esac ;;
+                esac
+                if [ "$part" = "${{ matrix.part }}" ]; then echo "$flag $name"; fi
+              done)
               ;;
           esac
           echo "TESTS=$(echo $tests)" >> "$GITHUB_ENV"
@@ -158,7 +169,8 @@ jobs:
       - run: cargo test -p puns-model ${{ matrix.tests }}
 
   # Without the `unstable` feature, nothing that `puns` does depends on what Rust lets `rustc`
-  # lay out otherwise ("The `unstable` feature" in the crate docs, `puns/src/lib.rs`).
+  # lay out otherwise (the chapter "Unspecified layouts and the `unstable` feature" of the
+  # reference, `docs/layouts.md`).
   # `tests/seeds.rs` records the verdict of every function on pairs of types, and which bytes each
   # accepts: the record must be `tests/seeds.txt` without `-Zrandomize-layout`, and with it, of
   # each seed (one job each: a seed is other flags, which build everything again).
@@ -222,6 +234,13 @@ jobs:
       # The links of the README and of `docs/` name the version of `puns`, and their targets are
       # there, the sections of the documentation just built included.
       - run: cargo xtask links --check
+      # The package of `puns` holds the chapters that `puns/src/reference` includes, through the
+      # symbolic link `puns/docs`. Listing the package builds nothing.
+      - run: |
+          files=$(cargo package -p puns --list)
+          for chapter in docs/*.md; do
+            grep -qx "$chapter" <<< "$files" || { echo "$chapter is not packaged"; exit 1; }
+          done
 
   # With the `unstable` feature: the targets that require it, the code under it. A job of its own,
   # since both runs of Clippy in one job took about 45 seconds.
@@ -299,8 +318,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # A target without `std`: nothing may need it.
       - run: cargo build -p puns --target thumbv7em-none-eabihf
-      # A 16-bit target (a `usize` of 16 bits, `isize::MAX` of 32 KiB, see "Portability" in the
-      # crate docs, `puns/src/lib.rs`), whose `core` is built from source on the pinned nightly.
+      # A 16-bit target (a `usize` of 16 bits, `isize::MAX` of 32 KiB, see the chapter "Rust version
+      # and targets" of the reference, `docs/rust_version_and_targets.md`), whose `core` is built
+      # from source on the pinned nightly.
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-11-17
