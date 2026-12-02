@@ -482,15 +482,15 @@ impl Spec {
   ///
   /// This is what a scalar declared by hand says when it is a `repr(transparent)` struct around a
   /// type of `core` that `rustc` gives a niche, as a stored integer that is never zero is a
-  /// `NonZero`. A type has the niches that the language and `core` give it, or those of its fields
-  /// ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)), so the niche of the
-  /// scalar is the niche of `T`, in the bytes and the byte order of `T`, whatever the scalar
-  /// accepts. Without the
-  /// `unstable` feature, `puns` assumes the layout of an enum of the `Rust` representation only
-  /// where it knows its niche ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)),
-  /// so an `Option` of a scalar declared by hand is a layout that Rust leaves to the compiler
-  /// unless its `Spec` says what its bytes are. A struct around a `u8` whose constructor keeps it
-  /// from 1 to 5 is a `u8`, which has no niche, and its `Option` has a tag.
+  /// `NonZero`. A type has the niches that the language and the standard library give it, or those
+  /// of its fields ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)), so the
+  /// niche of the scalar is the niche of `T`, in the bytes and the byte order of `T`, whatever the
+  /// scalar accepts. Without the `unstable` feature, `puns` assumes the layout of an enum of the
+  /// `Rust` representation only where it knows its niche ([What `puns`
+  /// assumes](crate::reference::layouts#what-puns-assumes)), so an `Option` of a scalar declared by
+  /// hand is a layout that Rust leaves to the compiler unless its `Spec` says what its bytes are. A
+  /// struct around a `u8` whose constructor keeps it from 1 to 5 is a `u8`, which has no niche, and
+  /// its `Option` has a tag.
   ///
   /// The alignment of `T` does not matter: a niche is a set of values, which `rustc` keeps through
   /// `repr(packed)` and `repr(transparent)`, so a `repr(C, packed)` struct around a `NonZero<i32>`

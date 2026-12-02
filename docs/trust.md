@@ -143,8 +143,7 @@ only refuses, where the derive cannot read the arguments as `rustc` does:
   known type, a comment follows a first `#!`, `-Z crate-attr` adds attributes, or the arguments
   have another file, such as the path of `rustc` that `clippy-driver` is given.
 
-`Pun` must not be implemented by hand (the `# Safety` of [`Pun`]), and an implementation of
-`Scalar` by hand leaves its identity at none.
+`Pun` must not be implemented by hand (the `# Safety` of [`Pun`]).
 
 The derive names no other item of `::core` than these:
 

@@ -1,5 +1,5 @@
-//! No code but `puns` makes an `InPlace`, and `puns` makes none, so no safe code makes a value of a
-//! struct with an eager aim: neither a constructor, `Clone`, `Default`, nor a pun.
+//! No safe code makes an `InPlace`, so no safe code makes a value of a struct with an eager aim:
+//! neither a constructor, `Clone`, `Default`, nor a pun.
 
 use puns::InPlace;
 

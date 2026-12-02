@@ -201,9 +201,9 @@ all: that of UDP and TCP covers the addresses of the IP header, so it is one of 
 
 A rule that reads bytes by offset (`le`, `be`, a variable-length integer, a checksum, a CRC,
 `matches`, or a `walk` whose expressions do) may read the padding of its struct too. Such a rule is
-checked when the source does not prove it. A proven one is checked too where its struct shares a
-check with a part that is not proven, in the places that [Not yet][limits#not-yet] lists. Wherever
-the rule is checked, the pun is refused if its struct has a byte that may be padding in the source.
+checked when the source does not prove it. A proven one is checked too where its struct [shares a
+check][how_puns_decides#proven-checked-and-refused] with a part that is not proven. Wherever the
+rule is checked, the pun is refused if its struct has a byte that may be padding in the source.
 
 ## Functions
 
@@ -363,10 +363,10 @@ numbers. The steps of a walk are bounded too ([Walks](#walks)).
 [fn@sum16]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/fn.sum16.html
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [in_practice]: in_practice.md
-[limits#not-yet]: limits.md#not-yet
 [limits#limits-of-rust]: limits.md#limits-of-rust
 [macro@Pun#assert]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#assert
 [macro@Pun#len]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#len
 [macro@Pun#pointer]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#pointer
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions
 [macro@Pun#size]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#size
+[how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused

@@ -29,6 +29,7 @@
 //! [uninhabited]: super::how_puns_decides#uninhabited-types
 //! [unspecified layout]: super::how_puns_decides#unspecified-layouts
 //! [msrv]: super::rust_version_and_targets#minimum-rust-version
+//! [macro@Pun#structs]: macro@Pun#structs
 #![doc = include_str!("../../docs/errors.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

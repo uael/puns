@@ -11,7 +11,7 @@
 //! [api#no-eager-aim]: super::api#no-eager-aim
 //! [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 //! [`zeroed`]: zeroed
-//! [bytes]: super::rules#reading-the-bytes-of-the-value
+//! [kinds]: super::how_puns_decides#proven-checked-and-refused
 //! [limits#not-yet]: super::limits#not-yet
 //! [padding]: super::how_puns_decides#layouts-and-rules
 //! [pair]: super::how_puns_decides#why-the-pair-decides

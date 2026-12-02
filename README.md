@@ -317,10 +317,10 @@ Rust's own Safe Transmute project compares the two types as well, inside the com
   invariant ([details][deriving]).
 - Without a `repr`, the compiler is free to change the layout of a type, and `puns` refuses anything
   that depends on it unless you turn on the [`unstable` feature][unstable]. For enums without
-  fields, and enums whose variants each hold one field or fields of one alignment (`Option` and
-  `Result` included), `puns` [assumes the layout][assumed] that `rustc` gives them, and fails to
-  compile if `rustc` ever lays one out otherwise. For data that leaves the program, use the integers
-  of [`puns::num`][num], like `u32be`, whose byte order is the same on every target.
+  fields, and for many enums with fields, `Option` and `Result` included, `puns` [assumes the
+  layout][assumed] that `rustc` gives them, under conditions that page states, and fails to compile
+  if `rustc` ever lays one out otherwise. For data that leaves the program, use the integers of
+  [`puns::num`][num], like `u32be`, whose byte order is the same on every target.
 
 [Limits, and what is not done yet][limits] lists the other limits, and [Compile-time
 errors] what to expect of the messages.

@@ -2834,9 +2834,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   that of `T`. Rules other than eager aims are requirements of `puns`, never of the
       //   language.
       // - An eager aim says that every value holds a valid pointee where its expression says. No
-      //   code but `puns` makes an `InPlace`, and `puns` makes one only in the samples that it
-      //   reads at compile time, so no safe code makes a value of the struct, which exists only
-      //   where `puns` checked its pointee, or where unsafe code put it.
+      //   safe code makes an `InPlace`: `puns` makes one only in the samples that it reads at
+      //   compile time, and unsafe code that makes one takes the obligation stated on `InPlace`.
+      //   So a value of the struct exists only where `puns` checked its pointee, or where unsafe
+      //   code put it.
       // - `Fields` lists the fields in order (see the markers above). `Rules` lists the rules that
       //   have an expression or are aims (the regions, whose pointee is `[u8]`, and the eager
       //   aims), which `validate::check_rules` asserts against the layout. `Metadata` is that of

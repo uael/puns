@@ -2,10 +2,10 @@
 
 A pun gives a value of a type only from bytes that are a [valid] value of that type. The analysis
 proves it at compile time, or a check proves it at run time. A check reads only bytes that are
-initialized in the source: those that the analysis leaves to it, and the proven parts that share a
-check with them ([Reading the bytes of the value][bytes]). `puns` relies on one [rule] for memory
-safety, an eager aim, which its type enforces ([Eager aims](#eager-aims)). Any other rule that no
-longer holds gives wrong values or a panic, never undefined behavior.
+initialized in the source: those that the analysis leaves to it, and the proven parts that [share a
+check][kinds] with them. `puns` relies on one [rule] for memory safety, an eager aim, which its type
+enforces ([Eager aims](#eager-aims)). Any other rule that no longer holds gives wrong values or a
+panic, never undefined behavior.
 
 The analysis compares the layouts that the implementations of [`Pun`] give: those of `puns` for the
 types of `core` that it supports, and those of the derive for other types ([What the derive
@@ -19,11 +19,11 @@ Unsafe code may rely on what a type guarantees, but never on what it [requires][
 a value that the unsafe code did not check itself. `puns` proves or checks the requirements of a
 type whenever it makes a value of that type, except that [`zeroed`] checks no rule.
 
-A requirement of the target is proven only by the source ([Why the pair decides][pair]), and is
-not checked again. So if the source does not meet its own requirements, because safe code wrote
-its fields or `zeroed` made it, the target does not meet them either. A part proven this way is
-still read where it shares a check with another part ([Reading the bytes of the value][bytes]),
-and that check fails on a source whose requirement safe code broke.
+A requirement of the target is proven only by the source ([Why the pair decides][pair]), and is not
+checked again. So if the source does not meet its own requirements, because safe code wrote its
+fields or `zeroed` made it, the target does not meet them either. A part proven this way is still
+read where it [shares a check][kinds] with another part, and that check fails on a source whose
+requirement safe code broke.
 
 ## Eager aims
 
@@ -32,7 +32,7 @@ follows it without a check. So an eager aim is not a requirement but a guarantee
 holds for these reasons:
 
 - No safe code makes a value that holds an eager aim. The field of the aim is an [`InPlace`], which
-  no code but `puns` makes ([`InPlace`] says why safe code cannot).
+  no safe code makes ([`InPlace`] says why).
 - No function of `puns` returns such a value, which would not be at the place where its pointee was
   checked, nor gives a `&mut` to or from one, since a write could move it away from its pointee ([No
   eager aim][api#no-eager-aim]).
@@ -107,14 +107,13 @@ A target union that no field proves is checked field by field only if no field r
 be initialized that may be padding in the source. Otherwise the pun is refused ([Not
 yet][limits#not-yet] says what would lift this).
 
-A proven union is not read, except where it shares a check with other parts, as the elements of
-an array or the fields of a variant of an enum checked as a whole. The bytes that a field *reads*
-are those that it checks, those that a rule of a struct in it loads, and every byte of a struct
-whose rule reads bytes by offset. The check tries the fields in order, and stops at the first one
-that the source proves whatever safe code writes. A field that only a requirement of the source
-proves fails where safe code broke that requirement, so the check may go on past it, and the bytes
-that the later fields read count too. The pun is refused if the check would read a byte that may
-be padding in the source, or a byte of the same union.
+A proven union is not read, except where it [shares a check][kinds] with other parts. The bytes that
+a field *reads* are those that it checks, those that a rule of a struct in it loads, and every byte
+of a struct whose rule reads bytes by offset. The check tries the fields in order, and stops at the
+first one that the source proves whatever safe code writes. A field that only a requirement of the
+source proves fails where safe code broke that requirement, so the check may go on past it, and the
+bytes that the later fields read count too. The pun is refused if the check would read a byte that
+may be padding in the source, or a byte of the same union.
 
 ## Uninhabited types
 
@@ -212,7 +211,7 @@ assert_eq!(odd.get(), 3);
 [api#no-eager-aim]: api.md#no-eager-aim
 [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 [`zeroed`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.zeroed.html
-[bytes]: rules.md#reading-the-bytes-of-the-value
+[kinds]: how_puns_decides.md#proven-checked-and-refused
 [padding]: how_puns_decides.md#layouts-and-rules
 [limits#not-yet]: limits.md#not-yet
 [pair]: how_puns_decides.md#why-the-pair-decides

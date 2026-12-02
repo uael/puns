@@ -731,6 +731,10 @@ expression that is not a rule is refused at the part that is not one, with what 
   `Rust` representation in the layout that `rustc` chose ([its
   conditions][macro@Pun#enums-with-fields]). Give the enum a primitive representation, such as
   `#[repr(u8)]`, whose layout RFC 2195 specifies.
+- A message that starts with "unsupported layout: the trailing padding of this unsized struct": a
+  `packed` struct ends with an unsized field whose alignment is greater than the packing
+  ([Structs][macro@Pun#structs]). Remove the packing, or pack to at least that alignment
+  (`packed(N)`).
 - A message that starts with "unsupported compiler", or says that the discriminant of an enum is not
   what `puns` takes it to be: `rustc` does not behave as [What `puns` relies
   on][what_puns_relies_on] says. No change of the type fixes it, and the version of `rustc` is the
@@ -808,3 +812,4 @@ assert!(level.negative());
 [uninhabited]: how_puns_decides.md#uninhabited-types
 [unspecified layout]: how_puns_decides.md#unspecified-layouts
 [msrv]: rust_version_and_targets.md#minimum-rust-version
+[macro@Pun#structs]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#structs

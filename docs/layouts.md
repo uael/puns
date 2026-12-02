@@ -126,9 +126,9 @@ Only the bytes that a check reads count:
 - The check of an enum reads its tag, then the fields of the variant that the tag selects. Where
   the source has an enum whose tag is at the same place, with the same size and byte order, a
   byte under a variant counts only for the values of the source whose tag is that variant's.
-- The elements of an array share their check. Where the source has elements of the same size at
-  the same places, each element's check reads the same bytes of its element as the first one's.
-  Otherwise, every byte under the array counts.
+- The elements of an array [share their check][kinds]. Where the source has elements of the same
+  size at the same places, each element's check reads the same bytes of its element as the first
+  one's. Otherwise, every byte under the array counts.
 - A checked [rule] may read any byte of its struct, so every byte of that struct counts.
 
 ## How a part with an unspecified layout is proven
@@ -183,12 +183,13 @@ one other variant, or no value.
   take consecutive values outside it:
 
   - One other variant takes the value next to the range that is nearest to zero as a signed
-    integer, or the one before the range on a tie. After the range 0 to 1 of a `bool`, it takes 2.
-    So `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in
-    `Option<char>`.
-  - Several other variants take the values after the range. They take the values before it,
-    nearer to zero, if the range does not wrap and they fit there, or if the values after it would
-    wrap into it.
+    integer, or the one before the range on a tie. The exception is the range 0 to 1 of a `bool`,
+    where it takes 2. So `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and
+    `0xFFFF_FFFF` in `Option<char>`.
+  - Several other variants take the values after the range, except in two cases where the range
+    does not wrap. If its start is no farther from zero than its end is from the greatest value,
+    they take the values before it when they fit there. Otherwise, they take the values before it
+    when the values after it would wrap past zero into it.
 
   Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
   alignment allows. All must fit in the size of the largest variant. The niche of a type is the
@@ -212,12 +213,12 @@ The assumption applies to an enum that meets all of these conditions:
 Every other enum of the `Rust` representation has an unspecified layout.
 
 On stable Rust, a crate cannot declare that the values of a type are restricted. So the niches of a
-type are those that the language and `core` give: `bool`, `char`, `NonZero`, references and other
-pointers that are never null, the tags of enums, and a few types of `std`. A struct has the niches
-of its fields. So the values that a scalar declared by hand ([`Scalar`]) accepts never
-give a niche. Its `Spec` may declare the type that its bytes are ([`Spec::stored_as`]), such as the
-`NonZero` that a `repr(transparent)` struct holds. The niche is then that type's, in its own bytes.
-Otherwise the enum that would hold it there is not assumed.
+type are those that the language and the standard library give: `bool`, `char`, `NonZero`,
+references and other pointers that are never null, the tags of enums, and a few types of `std`. A
+struct has the niches of its fields. So the values that a scalar declared by hand ([`Scalar`])
+accepts never give a niche. Its `Spec` may declare the type that its bytes are
+([`Spec::stored_as`]), such as the `NonZero` that a `repr(transparent)` struct holds. The niche is
+then that type's, in its own bytes. Otherwise the enum that would hold it there is not assumed.
 
 Where the assumption applies, `puns` computes the layout of the enum from the layouts of its fields
 and the alignments of the integers of the target. A `const` compares it with the layout that the
@@ -275,11 +276,10 @@ These types have an identity:
   generic one has an identity only where its type parameters are bounded as [Generic
   types][macro@Pun#generic-types] says.
 
-The identity of a generic type is made of the identities of its parameters, never of their
-layouts, so that a type that holds itself through a generic type has one. A `PhantomData`, a
-[`Scalar`] implemented by hand, and a type with a parameter that has none, have no identity. A part
-with an unspecified layout that holds one of them proves itself only with the feature, unless it is
-proven field by field, and the refusal says so. A part that holds a scalar of
+An identity holds no layout, so that a type that holds itself through a generic type has one. A
+`PhantomData`, a [`Scalar`] implemented by hand, and a type with a parameter that has none, have no
+identity. A part with an unspecified layout that holds one of them proves itself only with the
+feature, unless it is proven field by field, and the refusal says so. A part that holds a scalar of
 [`Spec::maybe_uninit`] is the same type as nothing, itself included.
 
 A part that is a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives

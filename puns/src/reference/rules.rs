@@ -13,13 +13,13 @@
 //! [fn@sum16]: fn@layout::sum16
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
 //! [in_practice]: super::in_practice
-//! [limits#not-yet]: super::limits#not-yet
 //! [limits#limits-of-rust]: super::limits#limits-of-rust
 //! [macro@Pun#assert]: macro@Pun#assert
 //! [macro@Pun#len]: macro@Pun#len
 //! [macro@Pun#pointer]: macro@Pun#pointer
 //! [macro@Pun#regions]: macro@Pun#regions
 //! [macro@Pun#size]: macro@Pun#size
+//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
 #![doc = include_str!("../../docs/rules.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

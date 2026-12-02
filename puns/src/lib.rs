@@ -842,8 +842,9 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 }
 
 /// A `T` that holds where the pointee of an eager [aim](crate::reference::aims) is, the field of a
-/// struct with a `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no code but `puns`
-/// makes.
+/// struct with a `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no safe code makes.
+/// Unsafe code that makes one takes the obligation that [Values made by unsafe
+/// code](#values-made-by-unsafe-code) states.
 ///
 /// Without it, safe code could make a value whose aim leads nowhere, and `pun_ref` would make it a
 /// reference to a type with the same aim, which the same aim proves, and whose read would then
@@ -911,8 +912,8 @@ impl<T: ?Sized + core::fmt::Debug> core::fmt::Debug for InPlace<T> {
 #[diagnostic::on_unimplemented(
   message = "the field of an eager aim is an `InPlace<T>`, not `{Self}`",
   label = "not an `InPlace<T>`",
-  note = "an `InPlace<T>` is a `T` that only `puns` makes, so that no safe code makes a value of a \
-          struct whose pointee `puns` did not check"
+  note = "an `InPlace<T>` is a `T` that no safe code makes, so that no safe code makes a value of \
+          a struct whose pointee `puns` did not check"
 )]
 pub trait InPlaceOf: sealed::InPlace {
   /// The `T`.

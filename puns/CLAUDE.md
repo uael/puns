@@ -47,33 +47,33 @@ The library: `#![no_std]`, no dependency but the derive.
 
 The other invariants that cross modules are in the chapters that the first section names.
 
-- The layout of an enum of the `Rust` representation that `assume` gives counts as the same in
-  every layout that Rust allows (`layout::Stable`), because it is a function of the layouts of the
-  fields, and a `const` assertion compares it with what `rustc` chose. The scope of the assumption
-  admits only enums whose layout that function gives the same way in every layout of their
-  fields, and nothing outside it is assumed. Where `Spec::validity` is false, a scalar gives no
-  niche that `assume` knows from its own values. It is set only for the closed list of types whose
-  `Spec` is what Rust allows (`bool`, `char`, `NonZero`, derived enums without fields), since a
-  type has only the niches that the language and `core` give it ([What `puns`
+- The layout of an enum of the `Rust` representation that `assume` gives counts as the same in every
+  layout that Rust allows (`layout::Stable`), because it is a function of the layouts of the fields,
+  and a `const` assertion compares it with what `rustc` chose. The scope of the assumption admits
+  only enums whose layout that function gives the same way in every layout of their fields, and
+  nothing outside it is assumed. Where `Spec::validity` is false, a scalar gives no niche that
+  `assume` knows from its own values. It is set only for the closed list of types whose `Spec` is
+  what Rust allows (`bool`, `char`, `NonZero`, derived enums without fields), since a type has only
+  the niches that the language and the standard library give it ([What `puns`
   assumes](../docs/layouts.md#what-puns-assumes)). A scalar declared by hand gives the niche of the
-  type that its bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed`
-  returns the layout that the experiments found, never the predicted one.
+  type that its bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed` returns
+  the layout that the experiments found, never the predicted one.
 - Each rule of a struct is a leaf of its own (`Layout::rule_leaf`), proven by the same rule of a
   struct of the same extent at the same place, after the same aims at the cursor if it is one, and
   checked on its own otherwise.
-- An identity (`layout::Id`, `Pun::ID`): [The same type](../docs/layouts.md#the-same-type) says
-  what it is and its two uses, and [The identity of a type and the
+- An identity (`layout::Id`, `Pun::ID`): [The same type](../docs/layouts.md#the-same-type) says what
+  it is, its two uses and which types have one, and [The identity of a type and the
   compiler](../docs/trust.md#the-identity-of-a-type-and-the-compiler) what the derive makes it of
-  and where a type has none. The derive writes it as a literal passed to the pinned `Id::new`, never
-  through a path, from `crate_of` in `puns-derive` (`args.rs` reads the arguments of `rustc` where
-  the `std` of the derive does not have them) and `this_derive`. Its option tables are those of
-  every `rustc` from 1.99 (`the_options_are_those_of_rustc`, which CI runs on 1.99 and 1.100), so a
-  new toolchain may need them updated. It is pinned by `compile-fail/aim_identity_of_another.rs`
-  (crate path), and by `core_shadowed` and `puns_model` (`src/identity_test.rs`) in `puns-model`.
-  The CI job "Linux with musl" runs `puns_model` where `std` does not have the arguments.
-  `Aim::equals` compares identities and reads no layout of the pointee, `Id::equals` takes off the
-  `ManuallyDrop`s that wrap a whole part, and `identity` in `puns-derive` gives a generic type one
-  only where each type parameter is bounded by `Pun`.
+  and where the derive cannot make one. The derive writes it as a literal passed to the pinned
+  `Id::new`, never through a path, from `crate_of` in `puns-derive` (`args.rs` reads the arguments
+  of `rustc` where the `std` of the derive does not have them) and `this_derive`. Its option tables
+  are those of every `rustc` from 1.99 (`the_options_are_those_of_rustc`, which CI runs on 1.99 and
+  1.100), so a new toolchain may need them updated. It is pinned by
+  `compile-fail/aim_identity_of_another.rs` (crate path), and by `core_shadowed` and `puns_model`
+  (`src/identity_test.rs`) in `puns-model`. The CI job "Linux with musl" runs `puns_model` where
+  `std` does not have the arguments. `Aim::equals` compares identities and reads no layout of the
+  pointee, `Id::equals` takes off the `ManuallyDrop`s that wrap a whole part, and `identity` in
+  `puns-derive` gives a generic type one only where each type parameter is bounded by `Pun`.
 - An aim (`layout::Aim`: `Start`, `Extent`, and `Check` in `Start::Next`) is the model that
   [Aims](../docs/aims.md) states. The pointee of an eager aim is found within the bytes that the
   check reads (`validate::Input`). `Plan::eager` refuses a value that holds one, `Plan::eager_mut`
@@ -190,13 +190,12 @@ between the `const` and the function of `puns` that it calls, and 8 to calls tha
 The `from_head` and `from_bytes` that the derive writes for a view enum reach the check through 4
 more calls, and one more for each base of the variant, which take frames of the 9.
 
-So a check stays within the 128 frames whatever the depth of the data, if the pointees that hold
-eager aims are of one type, if two such values fit, and if the value at the top is no deeper. What
-the loops do not take nests in place: the pointees past the 64 entries of the loops, those of a
-type without an identity, and those that never wait, at the cursor of their struct. These nest up
-to `AIM_PARTS` parts in place, and again in each loop. Each part takes at most 3 frames. Each loop
-of another type adds the frames of one of its values. A shared aim adds the frames of a check of its
-own. [Bounds of the checks](../docs/limits.md#bounds-of-the-checks) states what this gives a user.
+So a check stays within the 128 frames whatever the depth of the data under the three conditions of
+[Bounds of the checks](../docs/limits.md#bounds-of-the-checks). What the loops do not take nests in
+place: the pointees past the 64 entries of the loops, those of a type without an identity, and those
+that never wait, at the cursor of their struct. These nest up to `AIM_PARTS` parts in place, and
+again in each loop. Each part takes at most 3 frames. Each loop of another type adds the frames of
+one of its values. A shared aim adds the frames of a check of its own.
 
 In the value of a loop, every such pointee waits for a loop. The first waits in a register, the
 others in 64 entries in the frame of the first loop, one above another. One whose type has a loop
@@ -313,8 +312,7 @@ order there.
   walks of `Font` in `examples/images.rs` show the case: their states are a power of two and its
   exponent, bounded only by their conditions.
 - **Rules implied by other rules.** A prover of arithmetic over the operations of rules, which is
-  unbounded in general. Checking such a rule is sound, and the model check does not count it as
-  imprecise.
+  unbounded in general.
 - **A checked pun from an enum to a type that is not an enum.** One relation of the target for each
   variant of the source whose tag it may accept, so the analysis grows with the variants.
 - **Checking only what is not proven.** Marks that tell the validation which elements, fields and
