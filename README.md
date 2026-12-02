@@ -38,7 +38,7 @@ of bytes.
   - [Rust version and targets][target]
 - [About](#about)
   - [History](#history)
-  - [How `puns` is written](#how-puns-is-written) (using AI)
+  - [How `puns` is written](#how-puns-is-written)
   - [License](#license)
 
 ## Overview

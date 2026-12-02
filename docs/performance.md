@@ -139,7 +139,7 @@ pair of types.
 | 100 | 0.42 | 2.13 | 0.43 | 1.17 |
 | 200 | 0.75 | 4.19 | 0.77 | 2.24 |
 
-A view enum compares its variants with each other. Where each variant starts with a different
+A view compares its variants with each other. Where each variant starts with a different
 constant, it tells most of them apart by that constant, and its build grows about in proportion to
 its number of variants. Where the values of each variant are also values of the next one, the
 analysis compares more pairs, and the build grows as the square of the number of variants, or

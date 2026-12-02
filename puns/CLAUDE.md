@@ -34,7 +34,7 @@ The library: `#![no_std]`, no dependency but the derive.
   own, applied to `layout::Machine`, so no interpreter chooses operations at run time.
 - [`narrow`](src/narrow.rs) computes the range of every value of a rule, so that each operation
   runs in a register where it fits, with the same results as on `u128`.
-- [`view`](src/view.rs) decides each variant of a view enum once, from its base: the first later
+- [`view`](src/view.rs) decides each variant of a view once, from its base: the first later
   variant to which `pun_ref` of the variant is proven, and from which `try_pun_ref` to it compiles.
 - [`discover`](src/discover.rs) finds the layouts of enums of the `Rust` representation by
   experiments, and names the facts of the compiler that they rely on.
@@ -187,7 +187,7 @@ checks since it cannot read an address. A check nests values in place only while
 leave room for the loop of a type and for the deepest calls of the check of one of its values, the
 evaluation of its rules included. Of the 128, it leaves 9 to the `const` and to the functions
 between the `const` and the function of `puns` that it calls, and 8 to calls that it does not count.
-The `from_head` and `from_bytes` that the derive writes for a view enum reach the check through 4
+The `from_head` and `from_bytes` that the derive writes for a view reach the check through 4
 more calls, and one more for each base of the variant, which take frames of the 9.
 
 So a check stays within the 128 frames whatever the depth of the data under the three conditions of
@@ -296,12 +296,12 @@ instructions per check that a loaded machine does not change.
 
 ## Not done yet
 
-How each item of [Not yet](../docs/limits.md#not-yet) would be done, and what it would cost, in its
-order there.
+How each item of [Not yet](../docs/limits.md#not-yet) would be done, and what it would cost, under
+the title of the item there.
 
-- **`Vec`, `String` and maps.** Their contents are behind a pointer to memory that the source does
-  not hold, which no aim reaches, and `puns` is `no_std` without `alloc`. It would take a part that
-  leads out of the checked bytes, and `alloc` behind a feature.
+- **`Vec`, `String` and maps, through their contents.** Their contents are behind a pointer to
+  memory that the source does not hold, which no aim reaches, and `puns` is `no_std` without
+  `alloc`. It would take a part that leads out of the checked bytes, and `alloc` behind a feature.
 - **Precise `head_mut` and `tail_mut`.** The operations of a rule show which fields and bytes it
   reads, so `analysis::cut` could allow a rule over other fields only, and an enum all of whose
   variants accept what is written. A `pun_mut` of a whole value does not require this of rules, so
@@ -327,10 +327,11 @@ order there.
   integer.
 - **`repr(transparent)` enums with fields.** The derive would read the representation and give the
   enum the layout of its field, as it does for a `repr(transparent)` struct.
-- **A rule that two variants of a view share.** The later variants with a rule that failed, over the
-  same extent at the same place (`Layout::same_extent`, `Layout::has_rule`), could be skipped at
-  once, and the validation would then report which rule failed. Every check would carry that
-  report, where it is now a `bool` that the optimizer folds.
+- **A rule that two variants of a view share, where neither accepts every value of the other.** The
+  later variants with a rule that failed, over the same extent at the same place
+  (`Layout::same_extent`, `Layout::has_rule`), could be skipped at once, and the validation would
+  then report which rule failed. Every check would carry that report, where it is now a `bool` that
+  the optimizer folds.
 - **Checked front and back of a typed value.** Four public functions, over the check that
   `from_head` and `from_tail` make.
 - **A byte order that a value gives.** A scalar whose byte order is read at run time, which every

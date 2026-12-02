@@ -170,7 +170,8 @@ one other variant, or no value.
   that holds every discriminant, signed if one is negative, in the byte order of the target. It
   has no byte if it has one variant or none.
 - A variant is *absent* if its fields have no values and each has size 0 and alignment 1. It
-  takes no byte and no value of the tag. If one variant is not absent, the enum is its fields.
+  takes no byte and no value of the tag. If only one variant is not absent, the enum is the fields
+  of that variant.
 - A direct tag is at offset 0. It is an unsigned integer as wide as the least alignment of the first
   field of each variant, among the fields that do not have both size 0 and alignment 1, if an
   integer of that width has that alignment on the target. It is at least wide enough for the index

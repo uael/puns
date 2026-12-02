@@ -98,7 +98,7 @@ Otherwise the check nests values in place, up to [`AIM_PARTS`] parts, which may 
 ## Not yet
 
 What is planned, each with what it would allow. How each item would be done, and what it would
-cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
+cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
 
 - **`Vec`, `String` and maps, through their contents.** Today, reinterpret what they hold:
   [`pun_ref`] of `v.as_slice()`. The bytes of a `Vec` itself are a pointer and lengths, so reading
@@ -107,7 +107,7 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
 - **Precise `head_mut` and `tail_mut`.** [`head_mut`] and [`tail_mut`] refuse a struct that has a
   rule even if the rule reads other fields, and an enum that they cover only partly even if all its
   variants accept what is written ([Writes leave a valid source][api#writes-leave-a-valid-source]).
-  Planned: reading which fields and bytes a rule reads, from its operations, to allow both.
+  Planned: allowing both.
 - **Ranges from conditions.** A comparison that held does not narrow the range of a value
   ([Walks][rules#walks]). So a counter that only a comparison bounds, such as `i` in the walk
   condition `|i| i < count`, is computed on 128 bits, unless the expression also reads the value at
@@ -124,8 +124,7 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
   only by the bytes that every variant initializes, not variant by variant. So `try_pun` from the
   `Shape` of [Values and padding][errors#values-and-padding] to a struct that requires an
   initialized byte where one variant has padding is refused, even if the check of the tag would
-  exclude that variant. Planned: relating the target to each variant whose tag it may accept, so
-  that the pun is checked.
+  exclude that variant. Planned: checking such a pun.
 - **Checking only what is not proven.** Some parts of a target are checked together, so a proven
   part among them is checked with the others:
 
@@ -154,23 +153,22 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
   - An enum whose niche ties with another, since `rustc` chooses by where the niches are.
   - An enum whose niche is in a part whose fields `rustc` may reorder.
 
-  Planned: measuring the choice of `rustc` in these cases and stating it as part of the assumption,
-  so that a pun of such an enum does not need the `unstable` feature.
+  Planned: puns of these enums without the `unstable` feature.
 - **`Wrapping` and `Saturating`.** They are `repr(transparent)` around their integer, and `puns`
-  does not implement `Pun` for them. Planned: implementing it, so that a pun reinterprets them as
+  does not implement `Pun` for them. Planned: `Pun` for both, so that a pun reinterprets them as
   their integer.
 - **`repr(transparent)` enums with fields.** Rust gives such an enum the layout of its only field of
   nonzero size ([`r-layout.repr.transparent.layout-abi`]), but the derive reads it as an enum of the
   `Rust` representation ([Enums with fields][macro@Pun#enums-with-fields]). So without the
   `unstable` feature, a pun that reads its field compiles only where `puns`
   [assumes][layouts#what-puns-assumes] the layout of the enum, as it does for a variant of one
-  field, and is refused for an unspecified layout otherwise. Planned: reading such an enum as its
-  field, so that it does not depend on the assumption.
+  field, and is refused for an unspecified layout otherwise. Planned: such a pun without the
+  assumption.
 - **A rule that two variants of a [view][macro@Pun#views] share, where neither accepts every value
   of the other.** For bytes that fail the rule, each variant computes it, unless a later variant
   computes it once for both ([What the view functions
-  check][macro@Pun#what-the-view-functions-check]). Planned: skipping the later variants whose same
-  rule failed, over the same extent at the same place, so that a view computes each such rule once.
+  check][macro@Pun#what-the-view-functions-check]). Planned: a view that computes each such rule
+  once.
 - **Checked front and back of a typed value** (`try_head` and so on). [`head`], [`tail`] and their
   forms prove or are refused. For bytes, [`from_head`] and [`from_tail`] check. Planned: forms of
   `head` and `tail` that check what they cannot prove.
@@ -186,9 +184,8 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
   from its other fields.
 - **Fields of fields, and floating-point fields, in rules.** A rule reads them with `le` or `be` at
   their offsets, and a signed field under a cast ([Fields in a rule][rules#fields-in-a-rule]).
-  Naming a field of a field (`header.length`) or an element of an array (`magic[0]`) is sound if its
-  offset is checked against the layout of the field, as a scalar of that size there, as it is for
-  the fields of the struct. Planned: naming them in rules, with that check.
+  Planned: naming a field of a field (`header.length`) or an element of an array (`magic[0]`) in
+  rules.
 - **The functions of rules in getters.** A getter has none of the functions of rules, so a value
   that only the bytes hold, such as a variable-length integer, is decoded by a `const fn` of the
   user. A rule reads one ([`leb128`][rules#functions] and others), but only to check a value or to
