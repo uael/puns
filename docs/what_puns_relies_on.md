@@ -9,8 +9,7 @@ valid is valid, and behaviors of `rustc`. Each of these facts is below, with wha
 
 Each row is a guarantee that `puns` relies on, and where Rust states it: "R" is the [Rust
 Reference][rust-reference] and "C" the documentation of [`core`], both of Rust 1.99, the minimum
-version of `puns`, since the guarantee must hold there. One guarantee is only in the nightly Rust
-Reference, and one only from 1.100, as marked.
+version of `puns`, since the guarantee must hold there.
 
 | Guarantee | Where |
 |---|---|
@@ -21,7 +20,7 @@ Reference, and one only from 1.100, as marked.
 | `bool` is one byte, 0 or 1 | R [`r-type.bool.layout`][bool layout], [`r-type.bool.repr`][bool repr] |
 | `char` is a `u32` that is a Unicode scalar value | R [`r-type.char.value`][char value], [`r-type.char.layout`][char layout] |
 | `[T; N]` is `N` elements one after the other, `[T]` is laid out as the array, and `str` as `[u8]` | R [`r-layout.array`][array], [`r-layout.slice`][slice], [`r-layout.str`][str] |
-| `()` has size 0 and alignment 1. `!` has the same, and no value | R [`r-layout.tuple.unit`][unit], [`r-undefined.validity.never`][validity never], nightly [`r-type.never.layout`][never layout] |
+| `()` has size 0 and alignment 1 | R [`r-layout.tuple.unit`][unit] |
 | A struct, a tuple and an array require their fields or elements to be valid, and padding may be uninitialized | R [`r-undefined.validity.struct`][validity struct], [`r-undefined.validity.undef`][validity undef] |
 | An enum requires a valid discriminant, and valid fields of the variant that it indicates | R [`r-undefined.validity.enum`][validity enum] |
 | A `repr(C)` struct has its fields in order, each at the next offset that its alignment allows | R [`r-layout.repr.c.struct`][c struct] |
@@ -33,7 +32,7 @@ Reference, and one only from 1.100, as marked.
 | `packed(N)` lowers the alignment of each field to at most `N`, and `align(N)` raises the alignment of the type to at least `N` | R [`r-layout.repr.alignment`][alignment] |
 | The `Rust` representation puts each field at a multiple of its alignment, and the type is at least as aligned as its fields | R [`r-layout.repr.rust.layout`][rust layout] |
 | The fields of a struct of the `Rust` representation do not overlap, in an order that is not specified | R [`r-layout.repr.rust.layout.struct`][rust struct] |
-| A struct of the `Rust` representation whose fields have size 0 has size 0, as does an enum without variants or of one such variant | R [`r-layout.repr.rust.struct-zst`][struct zst], [`r-layout.repr.rust.enum-struct-like-zst`][enum struct-like], 1.100 [`r-layout.repr.rust.enum-empty-zst`][enum empty] |
+| A struct of the `Rust` representation whose fields have size 0 has size 0, as does an enum of one such variant | R [`r-layout.repr.rust.struct-zst`][struct zst], [`r-layout.repr.rust.enum-struct-like-zst`][enum struct-like] |
 | The `Rust` representation guarantees nothing else | R [`r-layout.repr.rust.unspecified`][rust unspecified] |
 | A tuple has the `Rust` representation | R [`r-layout.tuple.def`][tuple] |
 | The representation of a type does not change the layout of its fields | R [`r-layout.repr.inter-field`][inter-field] |
@@ -122,6 +121,14 @@ Without the `unstable` feature, `puns` assumes how `rustc` lays out the enums of
 representation that meet the conditions of [What `puns` assumes][layouts#what-puns-assumes],
 `Option` and `Result` included, which no documentation states. That section also says why a wrong
 assumption fails to compile.
+
+### The size of an enum without variants
+
+An enum without variants, such as `Infallible`, has size 0. The Rust Reference states it from Rust
+1.100 ([`r-layout.repr.rust.enum-empty-zst`][enum empty]), not in Rust 1.99, and `rustc` 1.99 gives
+it. `puns` relies on it to count the size of such an enum as the same in every layout that Rust
+allows. It takes the size from `size_of`, and asserts that it is 0, so another size fails the
+build.
 
 ### The discriminant of an enum of the `Rust` representation
 
@@ -237,8 +244,6 @@ future.
 [slice]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.slice
 [str]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.str
 [unit]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.tuple.unit
-[validity never]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.never
-[never layout]: https://doc.rust-lang.org/nightly/reference/types/never.html#r-type.never.layout
 [validity struct]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.struct
 [validity undef]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.undef
 [validity enum]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.enum

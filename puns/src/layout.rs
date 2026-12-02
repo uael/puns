@@ -3626,6 +3626,12 @@ impl Layout {
   ///
   /// [uninhabited]: crate::reference::how_puns_decides#uninhabited-types
   ///
+  /// # Panics
+  ///
+  /// Panics if `T` does not have size 0, which Rust guarantees of an enum without variants only
+  /// from Rust 1.100 ([The size of an enum without
+  /// variants](crate::reference::what_puns_relies_on#the-size-of-an-enum-without-variants)).
+  ///
   /// # Examples
   ///
   /// ```
@@ -3639,6 +3645,7 @@ impl Layout {
   /// ```
   #[must_use]
   pub const fn uninhabited<T>() -> Self {
+    assert!(size_of::<T>() == 0, "an enum without variants must have size 0");
     Self {
       kind: Kind::Enum(&Enum::NEVER),
       size: size_of::<T>(),
