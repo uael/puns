@@ -274,6 +274,12 @@ of `D`. A pair where no value of `S` is a valid `D` is refused rather than check
 inhabited if `S` is. The analysis does not solve rules, so a pair whose rules no value meets, such
 as `assert(a > 255)` on a `u8`, compiles, and its check always fails.
 
+### Inhabited target
+
+`D` is [inhabited][how_puns_decides#uninhabited-types], and the elements of its trailing slice, if
+any, have a value or have size 0. An empty slice of elements without a value is a value of `D`, but
+no bytes are such an element, so the pun is refused.
+
 ### Writes leave a valid source
 
 Any `D` may be written through a `&mut D`, so what is written must leave a valid source that
@@ -337,3 +343,4 @@ check looks for its pointee in the bytes of the source.
 [in_practice#reading-again-after-a-write]: in_practice.md#reading-again-after-a-write
 [soundness#eager-aims]: soundness.md#eager-aims
 [what_puns_relies_on#the-address-read-as-an-integer]: what_puns_relies_on.md#the-address-read-as-an-integer
+[how_puns_decides#uninhabited-types]: how_puns_decides.md#uninhabited-types

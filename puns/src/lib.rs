@@ -843,16 +843,15 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
   type Tag = K;
 }
 
-/// A `T` that holds where the pointee of an eager [aim](crate::reference::aims) is, the field of a
-/// struct with a `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no safe code makes.
+/// The field of an eager [aim](crate::reference::aims): a `T` that no safe code makes.
 ///
-/// Unsafe code that makes one takes the obligation that [Values made by unsafe
+/// It holds where the pointee is, in a struct with a `#[pun(pointer(..))]` or eager regions
+/// ([`macro@Pun`]). Unsafe code that makes one takes the obligation that [Values made by unsafe
 /// code](#values-made-by-unsafe-code) states.
 ///
-/// Without it, safe code could make a value whose aim leads nowhere, and `pun_ref` would make it a
-/// reference to a type with the same aim, which the same aim proves, and whose read would then
-/// follow it. With it, no safe code makes a value of a struct that holds one, so the safe read of
-/// a pointee needs no check ([Eager aims](crate::reference::soundness#eager-aims)).
+/// Without it, safe code could make a value whose aim leads nowhere, and a safe read would follow
+/// that aim. With it, no safe code makes a value of a struct that holds one, so the safe read of a
+/// pointee needs no check ([Eager aims](crate::reference::soundness#eager-aims)).
 ///
 /// It is `repr(transparent)` over `T`, which a struct reads with [`InPlace::get`], and whose layout
 /// and values are those of the field in the layout of the struct. Its field is private, it is not a
@@ -1370,6 +1369,18 @@ unsafe impl Fields for () {
   const FIELD: Option<Field> = None;
 }
 
+// The implementations of `Pun` of `puns`, those that the derive writes included, meet three
+// conditions of its `# Safety` alike. Their `SAFETY` comments call these the conditions common to
+// every implementation:
+// - A sized type has `()` as `Metadata`, and a null `PROBE`, which nothing reads. An unsized one
+//   says what it has.
+// - A layout whose `Rules` are `()` has no eager aim of its own, and one without parts has none.
+//   The eager aims of a layout with parts include those of its parts: its elements, its fields,
+//   the fields of its variants. The field of each of these aims is an `InPlace`, which no safe
+//   code makes, so no safe code makes a value that holds one. Such a value exists only where a
+//   function of `puns` checked it with the pointees of its eager aims, or where unsafe code put it,
+//   under the obligation that `InPlace` states.
+
 // SAFETY: The layout is `Layout::scalar::<T>(T::SPEC)`. `identified` and `unspecified` change
 // neither its size, its alignment, nor its values. It meets the `# Safety` of `Pun`:
 // - Its size is the size of `T::SPEC`, which `Layout::scalar` asserts is `size_of::<T>()`. Its
@@ -1381,6 +1392,8 @@ unsafe impl Fields for () {
 //   the `# Safety` of `Scalar`.
 // - A scalar has no element, field, variant or rule, and each of these lists is `()`.
 // - No byte of `T` is inside an `UnsafeCell`, by the `# Safety` of `Scalar`.
+// - `T` is sized, since `Scalar` has no `?Sized` bound, and a scalar has no part and no rule. So
+//   `Metadata`, `PROBE` and the eager aims meet the conditions common to every implementation.
 unsafe impl<T: Scalar> Pun for T {
   type Elem = ();
   type Fields = ();
@@ -1402,7 +1415,8 @@ unsafe impl<T: Scalar> Pun for T {
 // on the "if", which no documentation states (`docs/what_puns_relies_on.md`, "A value whose fields
 // are valid"). A valid `T` is what `T::LAYOUT` describes, by the `# Safety` of `Pun` for `T`.
 // `Elem` is `T`, and the other lists are `()`. Its bytes are those of its elements, none of which
-// is inside an `UnsafeCell`, since `T: Pun`.
+// is inside an `UnsafeCell`, since `T: Pun`. An array is sized, and its parts are its elements, so
+// `Metadata`, `PROBE` and the eager aims meet the conditions common to every implementation.
 //
 // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#array-layout:
 //
@@ -1431,7 +1445,9 @@ unsafe impl<T: Pun, const N: usize> Pun for [T; N] {
 // documentation states the "if", on which `puns` relies (`docs/what_puns_relies_on.md`, "A value
 // whose fields are valid"). A valid `T` is what `T::LAYOUT` describes, by the `# Safety` of `Pun`
 // for `T`. `Elem` is `T`, and the other lists are `()`. Its bytes are those of its elements, none
-// of which is inside an `UnsafeCell`, since `T: Pun`.
+// of which is inside an `UnsafeCell`, since `T: Pun`. A slice is unsized: `Metadata` is `usize`,
+// and `PROBE` is `slice_from_raw_parts(null(), PROBE_LEN)`. Its parts are its elements, so its
+// eager aims meet the conditions common to every implementation.
 //
 // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#slice-layout:
 //
@@ -1453,7 +1469,9 @@ unsafe impl<T: Pun> Pun for [T] {
 // whose values are the bytes that the automaton of UTF-8 accepts. A `str` has the layout of
 // `[u8]` [1]. The language requires only that its bytes are initialized [2], and the library
 // requires that they are UTF-8 [3]. So every `str` holds UTF-8, and all UTF-8 bytes are a valid
-// `str`. The lists are `()`. A `str` holds no `UnsafeCell`.
+// `str`. The lists are `()`. A `str` holds no `UnsafeCell`. It is unsized: `Metadata` is `usize`,
+// and `PROBE` is the `PROBE` of `[u8]` cast with `as`. It has no part and no rule, so no eager
+// aim.
 //
 // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#str-layout:
 //
@@ -1485,7 +1503,11 @@ unsafe impl Pun for str {
 // SAFETY: `ManuallyDrop<T>` has the layout and the bit validity of `T` [1], so the layout of `T`,
 // and its lists, are those of `ManuallyDrop<T>`. `identified` changes neither its size, its
 // alignment, nor its values. It holds a `T` and nothing else, so it holds no `UnsafeCell`, since
-// `T: Pun`.
+// `T: Pun`. Its `Metadata` is that of `T`, and its layout is that of `T`, so it is unsized exactly
+// when `T` is. Its `PROBE` is that of `T` cast with `as`, which is null if `T` is sized, and made
+// with `as` casts only otherwise. Its eager aims are those of `T`, and a reference to it is a
+// reference to its `T`, at the same address and with the same provenance (`Deref`), so they meet
+// the last condition by the `# Safety` of `Pun` for `T`.
 //
 // [1] Per https://doc.rust-lang.org/1.99.0/core/mem/struct.ManuallyDrop.html:
 //
@@ -1522,7 +1544,8 @@ unsafe impl<T: ?Sized + Pun> Pun for ManuallyDrop<T> {
 // accepts only valid values, and every value holds what it guarantees. It has no element, field,
 // variant or rule, and each list is `()`. `sized_like` and `identified` change neither its size,
 // its alignment, nor its values. It holds a `T` or nothing, so it holds no `UnsafeCell`, since
-// `T: Pun`.
+// `T: Pun`. It is sized, and its layout has no part and no rule, so `Metadata`, `PROBE` and the
+// eager aims meet the conditions common to every implementation.
 //
 // Safe code may write uninitialized bytes through a `&mut MaybeUninit<T>`. The analysis makes one
 // from a `&mut S` only if every value of the target, padding included, is a valid `S` (the reverse
@@ -1554,7 +1577,8 @@ unsafe impl<T: Pun> Pun for core::mem::MaybeUninit<T> {
 // enum without variants, which accepts no value. `Infallible` is an enum without variants, so no
 // value of it is valid [1]. So every value that the layout accepts is valid, and every value holds
 // what the layout says, since there are none. The lists are `()`. It has no byte, so none is inside
-// an `UnsafeCell`.
+// an `UnsafeCell`. It is sized, and has no part and no rule, so `Metadata`, `PROBE` and the eager
+// aims meet the conditions common to every implementation.
 //
 // [1] Per https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.enum:
 //
@@ -1616,7 +1640,8 @@ macro_rules! tuple {
     // `Pun` for each element. `rust` and `identified` change neither the size, the alignment, the
     // offsets nor the values. `Fields` lists the elements in order (see `TupleField`). The other
     // lists are `()`. No byte of an element is in an `UnsafeCell`, since each is `Pun`, and a byte
-    // of padding belongs to no element.
+    // of padding belongs to no element. A tuple is sized, and its parts are its elements, so
+    // `Metadata`, `PROBE` and the eager aims meet the conditions common to every implementation.
     //
     // [1] Per https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.struct:
     //
@@ -3308,12 +3333,8 @@ pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
 ///
 /// # Compile-time errors
 ///
-/// A call [compiles] only under the conditions [no address check in a constant] and [layout
-/// independence], and if:
-///
-/// - `D` is [inhabited], and the elements of its trailing slice, if any, have a value or have size
-///   0. An empty slice of elements without a value is a value of `D`, but no bytes are such an
-///   element, so the pun is refused.
+/// A call [compiles] only under the conditions [no address check in a constant], [inhabited
+/// target] and [layout independence].
 ///
 /// # Examples
 ///
@@ -3348,7 +3369,7 @@ pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirements]: crate::reference::how_puns_decides#requirements
 /// [extent]: crate::reference::how_puns_decides#layouts-and-rules
-/// [inhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::errors
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
@@ -3378,11 +3399,7 @@ pub const fn from_bytes<D: ?Sized + Pun>(bytes: &[u8]) -> Result<&D, Error> {
 /// # Compile-time errors
 ///
 /// A call [compiles] only under the conditions [no address check in a constant], [writes leave a
-/// valid source], [no eager aim] and [layout independence], and if:
-///
-/// - `D` is [inhabited], and the elements of its trailing slice, if any, have a value or have size
-///   0. An empty slice of elements without a value is a value of `D`, but no bytes are such an
-///   element, so the pun is refused.
+/// valid source], [no eager aim], [inhabited target] and [layout independence].
 ///
 /// # Examples
 ///
@@ -3404,7 +3421,7 @@ pub const fn from_bytes<D: ?Sized + Pun>(bytes: &[u8]) -> Result<&D, Error> {
 /// let _ = puns::from_bytes_mut::<(u8, u16)>(&mut [0; 4]);
 /// ```
 ///
-/// [inhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::errors
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
@@ -3601,12 +3618,8 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
 ///
 /// # Compile-time errors
 ///
-/// A call [compiles] only under the conditions [no address check in a constant] and [layout
-/// independence], and if:
-///
-/// - `D` is [inhabited], and the elements of its trailing slice, if any, have a value or have size
-///   0. An empty slice of elements without a value is a value of `D`, but no bytes are such an
-///   element, so the pun is refused.
+/// A call [compiles] only under the conditions [no address check in a constant], [inhabited
+/// target] and [layout independence].
 ///
 /// # Examples
 ///
@@ -3630,7 +3643,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirements]: crate::reference::how_puns_decides#requirements
 /// [extent]: crate::reference::how_puns_decides#layouts-and-rules
-/// [inhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::errors
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
@@ -3664,10 +3677,10 @@ pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&D, &[u8]), Err
 /// restricts tells (an EtherType, a version), in which case [`from_bytes`] and [`from_head`] would
 /// check it, and fail.
 ///
-/// A view of data that is one of several types (an enum of references, see `#[derive(Pun)]`) tests
-/// this before it decides each of its variants (`view::decide`). The same bytes are then compared
-/// with what each variant requires there, which the optimizer merges into one decision, instead of
-/// each conversion computing sizes and rules before it reads that scalar.
+/// A view ("Views" in `#[derive(Pun)]`) tests this before it decides each of its variants
+/// (`view::decide`). The same bytes are then compared with what each variant requires there, which
+/// the optimizer merges into one decision, instead of each conversion computing sizes and rules
+/// before it reads that scalar.
 #[doc(hidden)]
 #[inline(always)]
 #[must_use]
@@ -3697,10 +3710,9 @@ pub const fn rejects<D: ?Sized + Pun>(bytes: &[u8]) -> bool {
 ///
 /// # Compile-time errors
 ///
-/// A call [compiles] only under the conditions [no address check in a constant] and [layout
-/// independence], and if:
+/// A call [compiles] only under the conditions [no address check in a constant], [inhabited
+/// target] and [layout independence], and if:
 ///
-/// - `D` is [inhabited].
 /// - `D` is sized, because where an unsized `D` starts cannot be found from the end of the bytes.
 ///   [`from_head`] and [`from_bytes`] take an unsized `D`.
 ///
@@ -3732,7 +3744,7 @@ pub const fn rejects<D: ?Sized + Pun>(bytes: &[u8]) -> bool {
 ///
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirements]: crate::reference::how_puns_decides#requirements
-/// [inhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::errors
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
@@ -3766,11 +3778,7 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&[u8], &D), Err
 /// # Compile-time errors
 ///
 /// A call [compiles] only under the conditions [no address check in a constant], [writes leave a
-/// valid source], [no eager aim] and [layout independence], and if:
-///
-/// - `D` is [inhabited], and the elements of its trailing slice, if any, have a value or have size
-///   0. An empty slice of elements without a value is a value of `D`, but no bytes are such an
-///   element, so the pun is refused.
+/// valid source], [no eager aim], [inhabited target] and [layout independence].
 ///
 /// # Examples
 ///
@@ -3794,7 +3802,7 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&[u8], &D), Err
 /// let _ = puns::from_head_mut::<(u8, u16)>(&mut [0; 4]);
 /// ```
 ///
-/// [inhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::errors
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
@@ -3838,9 +3846,8 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
 /// # Compile-time errors
 ///
 /// A call [compiles] only under the conditions [no address check in a constant], [writes leave a
-/// valid source], [no eager aim] and [layout independence], and if:
+/// valid source], [no eager aim], [inhabited target] and [layout independence], and if:
 ///
-/// - `D` is [inhabited].
 /// - `D` is sized. [`from_head_mut`] and [`from_bytes_mut`] take an unsized `D`.
 ///
 /// # Examples
@@ -3865,7 +3872,7 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
 /// let _ = puns::from_tail_mut::<(u8, u16)>(&mut [0; 4]);
 /// ```
 ///
-/// [inhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::errors
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
@@ -4195,6 +4202,9 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///
 /// And these requirements on the access:
 ///
+/// - `holder` is valid for writes of the bytes of the pointee: its provenance allows writes there,
+///   as that of a pointer made from a `&mut` to these bytes does, and that of one made from a `&`
+///   does not.
 /// - For `'a`, the bytes of the pointee are accessed only through the result.
 /// - For `'a`, the bytes of the value at `holder` outside the pointee are not written.
 /// - What is written through the result leaves a valid value at every pointee that a shared aim
@@ -4219,8 +4229,8 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// - An aim of a lazy region: each read of a region is a check of its own, so the pointers of two
 ///   regions may lead to one pointee, or into a later region.
 ///
-/// A reference that `puns` returned is shared, so its bytes are not for this function. What is
-/// written through the result is what later reads of the pointee rely on, safe ones included.
+/// What is written through the result is what later reads of the pointee rely on, safe ones
+/// included.
 ///
 /// # Compile-time errors
 ///
@@ -4243,9 +4253,9 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// let mut bytes = [1, 9];
 /// assert!(puns::from_head::<Next>(&bytes).is_ok());
 /// let holder = bytes.as_mut_ptr().cast::<Next>();
-/// // SAFETY: `puns` checked the `Next` at the start of `bytes` with its pointee. The pointer has
-/// // the provenance of both, the pointee is accessed only through the result while it is used,
-/// // and a `u8` stays one.
+/// // SAFETY: `puns` checked the `Next` at the start of `bytes` with its pointee. The pointer is
+/// // made from a `&mut` to both, so it may read them and write the pointee. The pointee is
+/// // accessed only through the result while it is used, and a `u8` stays one.
 /// unsafe { *puns::aim_mut(holder, Next::AIMS.next) += 1 };
 /// assert_eq!(bytes, [1, 10]);
 /// ```
@@ -4268,6 +4278,6 @@ pub const unsafe fn aim_mut<'a, S: ?Sized + Pun, K: Item<S::Rules>>(
   // `K::Of` is an item of the list of `S` (`Item`). The pointee at the address that it returns,
   // with its length, is valid and aligned, and accessed only through the result for `'a`, by
   // contract on the caller, so it can be borrowed mutably for `'a`. The pointer is made from
-  // `holder`, a `*mut S`, so it may write.
+  // `holder`, which is valid for writes of the pointee, by contract on the caller.
   unsafe { &mut *pointee::<S, K::Of>(holder.cast_const()).cast_mut() }
 }

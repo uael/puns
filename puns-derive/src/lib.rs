@@ -2844,6 +2844,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   the last field, which holds the tail of the struct, or `()` without fields, as in Rust.
       //   The other lists are `()`. `NULL_OPTIMIZED` changes only what the analysis takes to be the
       //   same in every layout that Rust allows.
+      // - `PROBE` is null for a sized struct. For an unsized one, it is the `PROBE` of its last
+      //   field cast with `as`, which is made with `as` casts only (see `LAYOUT`). The eager aims
+      //   of its fields meet the conditions common to every implementation (`puns/src/lib.rs`,
+      //   above the implementation for scalars).
       // - Each field is `Pun`, so no byte is inside an `UnsafeCell`.
       // The functions called are those of the types that `Layout::PIN` fixes, which no path can
       // replace. A struct whose private fields keep an invariant must not derive `Pun`
@@ -2938,7 +2942,10 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       // SAFETY: An enum without variants has no valid value [1], and `item` requires the enum as
       // compiled to have no variant. `Layout::uninhabited` has its size and alignment, and accepts
       // no value. So every value that the layout accepts is valid, and every value holds what it
-      // says, since there are none. The lists are `()`, and it has no byte in an `UnsafeCell`.
+      // says, since there are none. The lists are `()`, and it has no byte in an `UnsafeCell`. It
+      // is sized, and has no part and no rule, so `Metadata`, `PROBE` and the eager aims meet the
+      // conditions common to every implementation (`puns/src/lib.rs`, above the implementation for
+      // scalars).
       //
       // [1] Per https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.enum:
       //
@@ -3663,6 +3670,9 @@ fn derive_tagged(
       // - `Variants` lists the variants in order, each with its fields (see the markers above).
       //   The other lists are `()`.
       // - Each field is `Pun`, and the tag is an integer, so no byte is in an `UnsafeCell`.
+      // - The enum is sized, and its parts are the fields of its variants, so `Metadata`, `PROBE`
+      //   and the eager aims meet the conditions common to every implementation (`puns/src/lib.rs`,
+      //   above the implementation for scalars).
       //
       // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.primitive.adt:
       //
@@ -3950,7 +3960,9 @@ fn derive_discovered(
       // on such a value being valid, which no documentation states
       // (`docs/what_puns_relies_on.md`, "A value whose fields are valid").
       // `Variants` lists the variants in order, each with its fields. The other lists are `()`.
-      // Each field is `Pun`, so no byte is in an `UnsafeCell`.
+      // Each field is `Pun`, so no byte is in an `UnsafeCell`. The enum is sized, and its parts are
+      // the fields of its variants, so `Metadata`, `PROBE` and the eager aims meet the conditions
+      // common to every implementation (`puns/src/lib.rs`, above the implementation for scalars).
       unsafe impl #impl_generics #root::Pun for #this #where_clause {
         type Elem = ();
         type Fields = ();
@@ -4100,21 +4112,23 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       // SAFETY: The union is `repr(C)`, so each field is at offset 0 [1], which is where the layout
       // puts it, with the layout of its type or a restriction of it. `packed(N)` changes no offset:
       // it lowers the alignment of each field for the purpose of placing it [3], and a field at 0
-      // is aligned for any alignment. `Layout::union` asserts each offset, measured on the union
-      // as compiled. The derive trusts that the `repr` that it read is that of the union as
-      // compiled ("What the derive trusts"). The type of each field is its home in `__PunTypes`,
-      // which `item` requires to be the type of the field of that name in the union as compiled.
-      // A field that the derive did not read only adds values, which the layout does not accept as
-      // a target, and guarantees none.
-      // `Layout::union` takes the size and the alignment from the compiler. As a target, the
-      // layout accepts bytes whose first bytes, as many as one field has, are a valid value of that
-      // field, whatever the bytes after them are. Safe code makes those first bytes by writing that
-      // field, which is valid [2]. That the bytes after them may be any bytes is not established:
-      // it holds under every proposal for the validity of unions, the narrowest of which asks only
-      // that the bytes of one field are a valid value of it (`docs/soundness.md`, "Unions"). As a
-      // source, the layout guarantees nothing, not even that a byte is initialized, which every
-      // value holds. `Variants` lists the fields in order. The other lists are `()`. Each field is
-      // `Pun`, so no byte is in an `UnsafeCell`.
+      // is aligned for any alignment. `Layout::union` asserts each offset, measured on the union as
+      // compiled. The derive trusts that the `repr` that it read is that of the union as compiled
+      // ("What the derive trusts"). The type of each field is its home in `__PunTypes`, which
+      // `item` requires to be the type of the field of that name in the union as compiled. A field
+      // that the derive did not read only adds values, which the layout does not accept as a
+      // target, and guarantees none. `Layout::union` takes the size and the alignment from the
+      // compiler. As a target, the layout accepts bytes whose first bytes, as many as one field
+      // has, are a valid value of that field, whatever the bytes after them are. Safe code makes
+      // those first bytes by writing that field, which is valid [2]. That the bytes after them may
+      // be any bytes is not established: it holds under every proposal for the validity of unions,
+      // the narrowest of which asks only that the bytes of one field are a valid value of it
+      // (`docs/soundness.md`, "Unions"). As a source, the layout guarantees nothing, not even that
+      // a byte is initialized, which every value holds. `Variants` lists the fields in order. The
+      // other lists are `()`. Each field is `Pun`, so no byte is in an `UnsafeCell`. The union is
+      // sized, so `Metadata` and `PROBE` meet the conditions common to every implementation
+      // (`puns/src/lib.rs`, above the implementation for scalars). It has no eager aim: `Rules` is
+      // `()`, and `Layout::union` refuses a field that holds one.
       //
       // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.c.union.size-align:
       //

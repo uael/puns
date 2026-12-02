@@ -34,6 +34,7 @@
 //! [in_practice#reading-again-after-a-write]: super::in_practice#reading-again-after-a-write
 //! [soundness#eager-aims]: super::soundness#eager-aims
 //! [what_puns_relies_on#the-address-read-as-an-integer]: super::what_puns_relies_on#the-address-read-as-an-integer
+//! [how_puns_decides#uninhabited-types]: super::how_puns_decides#uninhabited-types
 #![doc = include_str!("../../docs/api.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

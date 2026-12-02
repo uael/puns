@@ -1745,8 +1745,9 @@ fn aim_mut_writes_an_eager_region() {
   let packet =
     core::ptr::slice_from_raw_parts_mut(words.as_mut_ptr().cast::<u8>(), 11) as *mut Packet;
   // SAFETY: `puns` checked the `Packet` at `packet` with its eager regions, and nothing changed
-  // it. The words, within the packet, are accessed only through `region` while it lives, and no
-  // other byte of the packet is written. Any `u16` is a word.
+  // it. The pointer is made from a `&mut` to the words, so it may write them. The words, within
+  // the packet, are accessed only through `region` while it lives, and no other byte of the packet
+  // is written. Any `u16` is a word.
   let region = unsafe { puns::aim_mut(packet, Packet::AIMS.words) };
   region[1] = 9;
   let packet = puns::from_bytes::<Packet>(puns::as_bytes(&words)).unwrap();
@@ -2010,8 +2011,9 @@ mod reads {
     assert_eq!((text.len, &text.data), (3, "abc"));
     // To write, through a pointer to the bytes that `puns` checked, with their provenance.
     let to = words.as_mut_ptr().cast::<ToText>();
-    // SAFETY: `puns` checked the `ToText` at `to` with its pointee, and neither changed. The bytes
-    // are accessed only through `text` while it lives, and an uppercase ASCII text is still one.
+    // SAFETY: `puns` checked the `ToText` at `to` with its pointee, and neither changed. The
+    // pointer is made from a `&mut` to them, so it may write the pointee. The bytes are accessed
+    // only through `text` while it lives, and an uppercase ASCII text is still one.
     let text = unsafe { puns::aim_mut(to, ToText::AIMS.text) };
     text.data.make_ascii_uppercase();
     assert_eq!(&puns::as_bytes(&words)[4..7], b"ABC");
@@ -2259,9 +2261,10 @@ mod reads {
     // The pointer at 0, the length at 2, then the text.
     let mut words = [2i16, 2, i16::from_ne_bytes(*b"hi")];
     let at = words.as_mut_ptr().cast::<Text>();
-    // SAFETY: `puns` checks the `Text` at the start of `words`, with its pointee, below. The bytes
-    // of the pointee are accessed only through `text` while it lives, and an uppercase ASCII text is
-    // still one.
+    // SAFETY: `puns` checks the `Text` at the start of `words`, with its pointee, below. The
+    // pointer is made from a `&mut` to `words`, so it may write the pointee. The bytes of the
+    // pointee are accessed only through `text` while it lives, and an uppercase ASCII text is still
+    // one.
     let text = unsafe {
       assert!(puns::from_head::<Text>(puns::as_bytes(&*at.cast::<[i16; 3]>())).is_ok());
       puns::aim_mut(core::ptr::from_mut(&mut *at), Text::AIMS.text)

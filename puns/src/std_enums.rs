@@ -223,7 +223,9 @@ impl<T: Pun, E: Pun> Found for Result<T, E> {
 // `OptionNone`, `OptionSome` and `OptionSomeField`). The layout accepts a value whose tag is that
 // of a variant whose fields are valid. `puns` relies on such a value being valid, which no
 // documentation states (`docs/what_puns_relies_on.md`, "A value whose fields are valid").
-// `Option<T>` holds a `T` or nothing, and a tag, so no `UnsafeCell`, since `T: Pun`.
+// `Option<T>` holds a `T` or nothing, and a tag, so no `UnsafeCell`, since `T: Pun`. It is sized,
+// and its part is the `T` of `Some`, so `Metadata`, `PROBE` and the eager aims meet the conditions
+// common to every implementation (`lib.rs`, above the implementation for scalars).
 unsafe impl<T: Pun> Pun for Option<T> {
   type Elem = ();
   type Fields = ();
@@ -250,7 +252,8 @@ unsafe impl<T: Pun> Pun for Option<T> {
 // the offsets observed on their samples, and the lists of variants and fields are those of this
 // layout (see `ResultOk`, `ResultErr`, `ResultOkField` and `ResultErrField`). Its values are
 // accepted as those of `Option<T>` are. `Result<T, E>` holds a `T` or an `E`, and a tag, so no
-// `UnsafeCell`.
+// `UnsafeCell`. It is sized, and its parts are the `T` of `Ok` and the `E` of `Err`, so `Metadata`,
+// `PROBE` and the eager aims meet the conditions common to every implementation.
 unsafe impl<T: Pun, E: Pun> Pun for Result<T, E> {
   type Elem = ();
   type Fields = ();
