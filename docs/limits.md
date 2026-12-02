@@ -82,7 +82,8 @@ evaluator][rules#limits-of-the-evaluator] and [Functions][rules#functions].
 The `try_` and `from_` functions follow the pointees of eager [aims] at any depth. They return
 [`Error::Limit`] at two bounds, which its page states: one on the bytes of the pointees of shared
 aims, which other aims may reach, so that a check of a cycle through shared aims ends, and one on
-how deep the pointees nest where their loops cannot take them ([`AIM_PARTS`]).
+how deep the pointees nest where they cannot wait for a loop ([Checking an
+aim][aims#checking-an-aim], [`AIM_PARTS`]).
 
 In a `const`, Rust allows 128 frames of evaluation by default. A check in a `const` stays within
 them whatever the depth of the data if these three conditions hold:
@@ -245,3 +246,4 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
 [rules#limits-of-the-evaluator]: rules.md#limits-of-the-evaluator
 [rules#walks]: rules.md#walks
 [soundness#unions]: soundness.md#unions
+[aims#checking-an-aim]: aims.md#checking-an-aim

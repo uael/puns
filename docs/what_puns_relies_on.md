@@ -149,10 +149,9 @@ object can be. Code that relies on them runs only at compile time:
   representation with the first bytes of the samples. An attribute macro below the derive that
   narrows the tag leaves padding among these bytes, which fails the build ([Attribute macros below
   the derive][trust#attribute-macros-below-the-derive]).
-- The derive relies on the second where it checks the tag width of a `Rust`-representation enum that
-  it read: it changes a byte past that tag in a sample, then reads the variant. A byte that is part
-  of the tag gives another variant, which fails the check, or a tag of no variant, which fails the
-  build.
+- The derive relies on the second where it checks the tag width of an enum with a primitive or `C`
+  representation ([Attribute macros below the derive][trust#attribute-macros-below-the-derive]): a
+  changed byte that makes a tag of no variant fails the build.
 - The derive relies on the third for an unsized struct whose trailing slice has elements so large
   that 8 of them overflow an `isize`. It compares the layout of an unsized struct with the sizes
   that `rustc` gives for trailing slices of up to 8 elements.

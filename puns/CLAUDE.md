@@ -53,11 +53,11 @@ The other invariants that cross modules are in the chapters that the first secti
   admits only enums whose layout that function gives the same way in every layout of their
   fields, and nothing outside it is assumed. Where `Spec::validity` is false, a scalar gives no
   niche that `assume` knows from its own values. It is set only for the closed list of types whose
-  `Spec` is what Rust allows (`bool`, `char`, `NonZero`, derived enums without fields), since only
-  `core` and `std` make niches. A scalar declared by hand gives the niche of the type that its
-  bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed` returns the layout
-  that the experiments found, never the predicted one, so a false declaration only fails the
-  build.
+  `Spec` is what Rust allows (`bool`, `char`, `NonZero`, derived enums without fields), since a
+  type has only the niches that the language and `core` give it ([What `puns`
+  assumes](../docs/layouts.md#what-puns-assumes)). A scalar declared by hand gives the niche of the
+  type that its bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed`
+  returns the layout that the experiments found, never the predicted one.
 - Each rule of a struct is a leaf of its own (`Layout::rule_leaf`), proven by the same rule of a
   struct of the same extent at the same place, after the same aims at the cursor if it is one, and
   checked on its own otherwise.

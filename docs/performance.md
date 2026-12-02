@@ -6,8 +6,7 @@ time ([Proven, checked and refused][how_puns_decides#proven-checked-and-refused]
 ## Machine code
 
 The module documentation of [`puns/examples/codegen.rs`][codegen] gives the machine code of its
-functions, how it was measured, and the command that writes it. Its table has no date or revision
-of its own.
+functions, how it was measured, and the command that writes it.
 
 ### Compared with `zerocopy` and `bytemuck`
 
@@ -54,9 +53,9 @@ byte with 2. `puns_slice` compiles to `ret`. By value, a single `Switch` as a `b
 hand. Each run of the benchmark takes the best of 7 samples of each case. The runs were made by
 `cargo bench -p puns --features unstable --bench checks`, in the `bench` profile of the workspace
 (`opt-level = 3`, LTO, one codegen unit). The output of each run is in
-[`docs/checks-2026-11-21.txt`][record], which names the pull request whose library it measured, the
-version of `rustc`, the machine, and the date and the load of each run. The chart and the table
-below are written from it by `cargo xtask checks-chart`.
+[`docs/checks-2026-11-21.txt`][record], which names the commit of the library, the version of
+`rustc`, the machine, and the date and the load of each run. The chart and the table below are
+written from it by `cargo xtask checks-chart`.
 
 <!-- checks:start -->
 ![The time of each check by puns relative to the same check by hand: from 0.038 to 1.52 times,
@@ -127,9 +126,9 @@ an automaton, and its searches are bounded ([Bounds of the
 analysis][limits#bounds-of-the-analysis]). `cargo xtask build-time`
 ([`xtask/src/build_time.rs`][build-time]) builds a crate that uses `puns` in several ways, and
 prints the best of 3 builds of that crate alone, in seconds. It takes minutes. These times were
-measured on 2026-11-21, with the library of a commit of [#25][pull-25] that `main` does not hold,
-`rustc` 1.100.0, on an Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a load average between
-3.9 and 4.3. The output of these builds is not in the repository.
+measured on 2026-11-21, with the library of [#25][pull-25] (commit [`4176671`][commit]), which
+`main` does not hold, `rustc` 1.100.0, on an Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a
+load average between 3.9 and 4.3. The output of these builds is not in the repository.
 
 Each struct has five fields, among them an enum and a `bool`. Reading each of 100 structs from
 bytes adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms for each
@@ -175,5 +174,6 @@ mostly does not do. If you measure the checks, measure them in a release build.
 [checks]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/benches/checks.rs
 [codegen]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/codegen.rs
 [pull-25]: https://github.com/uael/puns/pull/25
+[commit]: https://github.com/uael/puns/commit/4176671c690b6a75de775d3d4c6f6c607736ff00
 [record]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/checks-2026-11-21.txt
 [chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.1/docs/charts/checks.svg

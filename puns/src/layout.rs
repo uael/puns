@@ -482,10 +482,10 @@ impl Spec {
   ///
   /// This is what a scalar declared by hand says when it is a `repr(transparent)` struct around a
   /// type of `core` that `rustc` gives a niche, as a stored integer that is never zero is a
-  /// `NonZero`. On stable Rust, only `core` and `std` make niches: `bool`, `char`, `NonZero`,
-  /// references and other pointers that are never null, the tags of enums, and a few types of
-  /// `std`. Another type has the niches of its fields, so the niche of the scalar is the niche of
-  /// `T`, in the bytes and the byte order of `T`, whatever the scalar accepts. Without the
+  /// `NonZero`. A type has the niches that the language and `core` give it, or those of its fields
+  /// ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)), so the niche of the
+  /// scalar is the niche of `T`, in the bytes and the byte order of `T`, whatever the scalar
+  /// accepts. Without the
   /// `unstable` feature, `puns` assumes the layout of an enum of the `Rust` representation only
   /// where it knows its niche ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)),
   /// so an `Option` of a scalar declared by hand is a layout that Rust leaves to the compiler
@@ -498,11 +498,8 @@ impl Spec {
   /// scalar, and only the niche is read from `T`.
   ///
   /// A false declaration is not unsound, and is not a requirement of the `# Safety` of
-  /// [`Scalar`](crate::Scalar). `puns` uses the layout of the enum that it finds by experiments on
-  /// values of it, and the layout that it predicts from `T` is only compared with that one, when
-  /// compiling. If they differ, the enum does not compile, with the message "an enum of the `Rust`
-  /// representation is not laid out as `puns` assumes". If they are the same, the declaration
-  /// agrees with `rustc` for this build.
+  /// [`Scalar`](crate::Scalar): it fails to compile, as [What `puns`
+  /// assumes](crate::reference::layouts#what-puns-assumes) says.
   ///
   /// # Panics
   ///

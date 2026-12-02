@@ -853,9 +853,8 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// It is `repr(transparent)` over `T`, which a struct reads with [`InPlace::get`], and whose layout
 /// and values are those of the field in the layout of the struct. Its field is private, it is not a
 /// [`Pun`] type, so no pun makes one, and it is neither `Clone`, `Copy` nor `Default`. `puns` makes
-/// one only in the [samples](macro@Pun#enums-with-fields) of an enum of the `Rust` representation
-/// that holds one, in constants that its analysis reads at compile time, and that give safe code no
-/// value and no reference.
+/// one only in the [samples](macro@Pun#enums-with-fields) of an enum that holds one, in constants
+/// that its analysis reads at compile time, and that give safe code no value and no reference.
 ///
 /// # Values made by unsafe code
 ///
@@ -1853,8 +1852,9 @@ pub enum Error {
     /// aims leads to no pointee that fits there, or a pointee whose own pointees end past the
     /// start of what follows it in the order of a copy. The `size` or `len` rule of a value read
     /// from the head of bytes is at 0, and so is the error of a [view](macro@Pun#views). The check
-    /// visits the pointees that wait for a loop after the ones that follow them, so the first
-    /// that it finds is not always the one with the lowest place.
+    /// visits a deep pointee after the ones that follow it ([Checking an
+    /// aim](crate::reference::aims#checking-an-aim)), so the first that it finds is not always the
+    /// one with the lowest place.
     at: usize,
   },
   /// The check of the pointees of eager aims ([`Check::Eager`](layout::Check::Eager)) stopped at

@@ -70,8 +70,8 @@ let (data, checksum) = puns::from_tail::<u32le>(&file).unwrap();
 assert_eq!((data, checksum.get()), (&b"data"[..], 0x1234_5678));
 ```
 
-The `from_` functions check the address only if the target needs an alignment greater than 1,
-and the size, in the order that the page of each function gives. All of them then check the
+The `from_` functions check the size, and the address if the target needs an alignment greater
+than 1, in the order that the page of each function gives. All of them then check the
 values of the target that the bytes do not prove, requirements included, and the pointees of its
 eager [aims][aims] in the same bytes, at any depth, up to a bound ([Bounds of the
 checks][limits#bounds-of-the-checks]). A view has a `from_bytes` and a `from_head` of its own

@@ -150,17 +150,15 @@ which the source proves a field after the first. Whatever the earlier fields do 
 field does, so the union accepts every value of the source. The pun then compiles only if every
 byte under the part is initialized in the source.
 
-Rust guarantees few niches ([What Rust documents][what_puns_relies_on#what-rust-documents]), so
-`puns` assumes the niches of `Option<bool>` and of `enum Ticket { Free, Paid(NonZero<u32>) }` alike
-([What `puns` assumes](#what-puns-assumes)).
-
 ## What `puns` assumes
 
 Rust documents neither where the tag of an enum of the `Rust` representation is, nor its values, nor
 how an enum without fields is stored ([`r-layout.repr.rust.unspecified`]). `rustc` lays them out by
 one algorithm, from the layouts of the fields of the variants. Without the `unstable` feature,
 `puns` assumes this algorithm, as follows, where `-Zrandomize-layout` cannot change its result.
-`Option`, `Result` and the enums that derive `Pun` follow it alike.
+`Option`, `Result` and the enums that derive `Pun` follow it alike. So the niche of
+`enum Ticket { Free, Paid(NonZero<u32>) }` is assumed as that of `Option<NonZero<u32>>`, though Rust
+documents only the second ([What Rust documents][what_puns_relies_on#what-rust-documents]).
 
 An enum with fields tells the variant of a value by one scalar at a fixed place, its *tag*. A
 *direct tag* is all the bytes before the first field of any variant, with one value for each
@@ -180,16 +178,21 @@ one other variant, or no value.
   the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for
   `Some`, then the value, and `Result<u32, u8>` a `u8` tag with `Ok` at 4 and `Err` at 1.
 - A niche is a scalar of the largest variant, the last one if several are as large, whose values
-  Rust restricts. The other variants from the first to the last take consecutive values outside its
-  *valid range*, the shortest range of values, wrapping past the greatest one to 0, that holds every
-  value that Rust allows. One variant takes the value next to the range that is nearest to zero as a
-  signed integer, the one before it on a tie, except after the range 0 to 1 of a `bool`, where it
-  takes 2. Several variants take the values after the range, unless the range does not wrap and they
-  fit before it, nearer to zero, or the values after it would wrap into it. So `None` is 2 in
-  `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in `Option<char>`. Each other
-  variant starts at 0 if it ends before the niche, and otherwise after it, where its alignment
-  allows, and all must fit in the size of the largest variant. The niche of a type is the scalar
-  with the most free values; the niche of an array is that of its first element.
+  Rust restricts. Its *valid range* is the shortest range of values, wrapping past the greatest one
+  to 0, that holds every value that Rust allows. The other variants, from the first to the last,
+  take consecutive values outside it:
+
+  - One other variant takes the value next to the range that is nearest to zero as a signed
+    integer, or the one before the range on a tie. After the range 0 to 1 of a `bool`, it takes 2.
+    So `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in
+    `Option<char>`.
+  - Several other variants take the values after the range. They take the values before it,
+    nearer to zero, if the range does not wrap and they fit there, or if the values after it would
+    wrap into it.
+
+  Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
+  alignment allows. All must fit in the size of the largest variant. The niche of a type is the
+  scalar with the most free values; the niche of an array is that of its first element.
 - *Which one*: the niche if it makes the enum smaller than the tag, or as large with more free
   values left, and the tag otherwise.
 
@@ -208,9 +211,10 @@ The assumption applies to an enum that meets all of these conditions:
 
 Every other enum of the `Rust` representation has an unspecified layout.
 
-On stable Rust, only `core` and `std` make niches (`bool`, `char`, `NonZero`, references and other
-pointers that are never null, the tags of enums, and a few types of `std`), and any other type has
-the niches of its fields. So the values that a scalar declared by hand ([`Scalar`]) accepts never
+On stable Rust, a crate cannot declare that the values of a type are restricted. So the niches of a
+type are those that the language and `core` give: `bool`, `char`, `NonZero`, references and other
+pointers that are never null, the tags of enums, and a few types of `std`. A struct has the niches
+of its fields. So the values that a scalar declared by hand ([`Scalar`]) accepts never
 give a niche. Its `Spec` may declare the type that its bytes are ([`Spec::stored_as`]), such as the
 `NonZero` that a `repr(transparent)` struct holds. The niche is then that type's, in its own bytes.
 Otherwise the enum that would hold it there is not assumed.

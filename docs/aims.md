@@ -37,14 +37,15 @@ must be within them, aligned for its type, and of a size that its type has. Ever
 checked, its own eager aims included, one level deeper, and what it stores before its value comes
 first.
 
-These functions check the pointees of a type that points at itself in place. In the same pass,
-they hand the deeper ones over to a loop for each type of pointee, so that their stack does not
-grow with the data, in a `const` too, and stays small enough for an embedded target ([`AIM_PARTS`]
-says how much). They allocate nothing, and stop at a bound ([Bounds of the
-checks][limits#bounds-of-the-checks]). A pointee that is claimed in the [order of a
-copy](#the-order-of-the-pointees) shares no byte with another, so the time of a check grows with
-the bytes. A pointee at the cursor is within its struct and shares no byte with the other
-pointees there, so regions nest at any depth that the parts allow.
+These functions check the pointees of a type that points at itself in place. In the same pass, they
+hand the deeper ones over to a loop for each type of pointee: such a pointee *waits* for the loop of
+its type. So their stack does not grow with the data, in a `const` too, and stays small enough for
+an embedded target ([`AIM_PARTS`] says how much). They allocate nothing, and stop at a bound
+([Bounds of the checks][limits#bounds-of-the-checks]). A check *claims* a pointee when it records
+that the bytes of the pointee are taken, so that no other pointee may share them. A pointee that is
+claimed in the [order of a copy](#the-order-of-the-pointees) shares no byte with another, so the
+time of a check grows with the bytes. A pointee at the cursor is within its struct and shares no
+byte with the other pointees there, so regions nest at any depth that the parts allow.
 
 A value that holds an eager aim exists only where its pointee was checked, so a safe method that
 the derive writes reads the pointee without a check ([Eager aims][soundness#eager-aims] says why

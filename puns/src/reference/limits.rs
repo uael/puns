@@ -35,6 +35,7 @@
 //! [rules#limits-of-the-evaluator]: super::rules#limits-of-the-evaluator
 //! [rules#walks]: super::rules#walks
 //! [soundness#unions]: super::soundness#unions
+//! [aims#checking-an-aim]: super::aims#checking-an-aim
 #![doc = include_str!("../../docs/limits.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.
