@@ -9,7 +9,7 @@ help: the trait `puns::InPlaceOf` is not implemented for `InPlace<i32>`
    |
  5 | struct InPlace<T>(T);
    | ^^^^^^^^^^^^^^^^^
-   = note: an `InPlace<T>` is a `T` that only `puns` makes, so that no safe code makes a value of a struct whose pointee `puns` did not check
+   = note: an `InPlace<T>` is a `T` that no safe code makes, so that no safe code makes a value of a struct whose pointee `puns` did not check
 help: the trait `puns::InPlaceOf` is implemented for `puns::InPlace<T>`
   --> src/lib.rs
    |
@@ -27,7 +27,7 @@ help: the trait `puns::InPlaceOf` is not implemented for `InPlace<i32>`
   |
 5 | struct InPlace<T>(T);
   | ^^^^^^^^^^^^^^^^^
-  = note: an `InPlace<T>` is a `T` that only `puns` makes, so that no safe code makes a value of a struct whose pointee `puns` did not check
+  = note: an `InPlace<T>` is a `T` that no safe code makes, so that no safe code makes a value of a struct whose pointee `puns` did not check
 help: the trait `puns::InPlaceOf` is implemented for `puns::InPlace<T>`
  --> src/lib.rs
   |

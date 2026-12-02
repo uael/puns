@@ -843,6 +843,7 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 
 /// A `T` that holds where the pointee of an eager [aim](crate::reference::aims) is, the field of a
 /// struct with a `#[pun(pointer(..))]` or eager regions ([`macro@Pun`]), which no safe code makes.
+///
 /// Unsafe code that makes one takes the obligation that [Values made by unsafe
 /// code](#values-made-by-unsafe-code) states.
 ///
