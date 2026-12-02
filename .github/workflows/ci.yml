@@ -12,6 +12,27 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  measure:
+    name: Measure (temporary)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+      - run: |
+          cat > m.rs <<'RS'
+          use std::mem::{offset_of, size_of};
+          struct Triple(u8, u16, u8);
+          fn main() {
+            println!("(u8, u16): size {}, .0 at {}, .1 at {}", size_of::<(u8, u16)>(), offset_of!((u8, u16), 0), offset_of!((u8, u16), 1));
+            println!("(u16, u8): size {}, .0 at {}, .1 at {}", size_of::<(u16, u8)>(), offset_of!((u16, u8), 0), offset_of!((u16, u8), 1));
+            println!("(u8, u16, u8): size {}, at {} {} {}", size_of::<(u8, u16, u8)>(), offset_of!((u8, u16, u8), 0), offset_of!((u8, u16, u8), 1), offset_of!((u8, u16, u8), 2));
+            println!("Triple: size {}, at {} {} {}", size_of::<Triple>(), offset_of!(Triple, 0), offset_of!(Triple, 1), offset_of!(Triple, 2));
+          }
+          RS
+          rustc --version
+          rustc -O m.rs && ./m
+          rustc m.rs -o m_debug && ./m_debug
   # `cargo test --workspace --exclude puns-model`, in nine jobs: what it builds (every test file
   # is a binary, eleven of which hold an example) is most of its minute. With the jobs of the
   # model check below, this is `cargo test --all`. Without the `unstable` feature, the default:
