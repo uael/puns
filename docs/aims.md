@@ -113,8 +113,7 @@ It reads the pointee through the reference to the value, which relies on the pro
 reference ([The provenance of a reference to a value with an eager
 aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]). Unsafe code
 that owns the bytes writes a pointee with [`aim_mut`], from a pointer to the bytes that hold both.
-It names the aim by its name, a field of the constant `AIMS` that the derive writes ([`AimOf`]). A
-lazy region checks its pointee when it reads it.
+It names the aim as [`AimOf`] says. A lazy region checks its pointee when it reads it.
 
 ```rust
 use puns::{InPlace, Pun};

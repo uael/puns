@@ -96,8 +96,9 @@ proves `#[pun(valid(0..=1))]`. A rule of a struct is proven only by the same rul
 the same place, each rule on its own. The two structs must have the same sized part and the same
 trailing slice. Without the `unstable` feature, they must also be the same type, or both have a
 layout that Rust specifies. Their other rules do not matter. The exception is an [aim](#aims) at the
-cursor: the aims at the cursor before it place it, so the source must have the same aims at the
-cursor before it. The names of their fields do not matter either:
+[cursor][aims], the start of the tail or the end of the pointee at the cursor before it: the aims
+before it at the cursor decide where it is, so the source must have the same ones. The names of
+their fields do not matter either:
 
 ```rust
 use puns::Pun;

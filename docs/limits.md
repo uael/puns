@@ -157,8 +157,8 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`.
   Planned: measuring the choice of `rustc` in these cases and stating it as part of the assumption,
   so that a pun of such an enum does not need the `unstable` feature.
 - **`Wrapping` and `Saturating`.** They are `repr(transparent)` around their integer, and `puns`
-  does not implement `Pun` for them. Planned: implementing it, so that a pun reads them as their
-  integer.
+  does not implement `Pun` for them. Planned: implementing it, so that a pun reinterprets them as
+  their integer.
 - **`repr(transparent)` enums with fields.** Rust gives such an enum the layout of its only field of
   nonzero size ([`r-layout.repr.transparent.layout-abi`]), but the derive reads it as an enum of the
   `Rust` representation ([Enums with fields][macro@Pun#enums-with-fields]). So without the

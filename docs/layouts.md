@@ -269,8 +269,8 @@ struct of a `u8` and a `PhantomData<T>`, needs no identity.
 
 These types have an identity:
 
-- The primitive types, the types of [`num`], arrays, slices, tuples, `Option`, `Result`,
-  `MaybeUninit` and `ManuallyDrop`.
+- The primitive types, `NonZero`, `Infallible`, `PhantomPinned`, the types of [`num`], arrays,
+  slices, tuples, `Option`, `Result`, `MaybeUninit` and `ManuallyDrop`.
 - A type that derives `Pun`, made as [The identity of a type and the compiler][trust-identity] says,
   from what no path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A
   generic one has an identity only where its type parameters are bounded as [Generic

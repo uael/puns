@@ -266,9 +266,8 @@ pub use layout::{crc32, sum16};
 /// - eager: `const fn name(&self) -> &Type`, safe. It reads the pointee through the reference to
 ///   the value ([The provenance of a reference to a value with an eager
 ///   aim](crate::reference::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
-///   The struct also has a constant `AIMS`, as visible as the struct and hidden from its
-///   documentation. Its field `name`, as visible as the field of the aim, names the aim for
-///   [`aim_mut`], which writes the pointee from a pointer ([`AimOf`]).
+///   The struct also has a constant `AIMS`, whose field `name` names the aim for [`aim_mut`],
+///   which writes the pointee from a pointer ([`AimOf`]).
 /// - lazy: `const fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its bytes are
 ///   one, which it checks as [`from_bytes`] checks bytes, with the pointees of its own aims within
 ///   the bytes of the struct; and, for a region without a type, `const fn name(&self) -> &[u8]`,
@@ -4194,7 +4193,7 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// And these requirements on the access:
 ///
 /// - For `'a`, the bytes of the pointee are accessed only through the result.
-/// - For `'a`, the bytes of the value at `holder` are not written.
+/// - For `'a`, the bytes of the value at `holder` outside the pointee are not written.
 /// - What is written through the result leaves a valid value at every pointee that a shared aim
 ///   reaches and that overlaps the bytes written: its own, and those of the aims within it at any
 ///   depth. A read of these aims, safe too, trusts the value that its check found there.

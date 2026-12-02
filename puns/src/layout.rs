@@ -26,8 +26,10 @@
 //!
 //! The rest is what the code of `#[derive(Pun)]` calls. [`Layout`] is the layout of a type, made by
 //! its functions. [`Field`] is a field of a struct, and [`Rule`] one of its rules, an expression of
-//! [`Op`]s. [`Enum`] and [`Variant`] are an enum with fields or a union. [`DfaState`] is a state of
-//! a `Dfa`, and [`sorted_ranges`] makes the ranges of a `Spec`.
+//! [`Op`]s. [`Aim`] is an aim of a struct: where its pointee is ([`Start`]), how large it is
+//! ([`Extent`]), and when it is checked ([`Check`]). [`Enum`] and [`Variant`] are an enum with
+//! fields or a union. [`DfaState`] is a state of a `Dfa`, and [`sorted_ranges`] makes the ranges of
+//! a `Spec`.
 //!
 //! [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 
