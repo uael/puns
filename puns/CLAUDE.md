@@ -152,10 +152,8 @@ loop, so that no pointee waits without a claim. A pointee at a stored place has 
 length as its extent (`Aim::new`); a size in bytes and the rest of the tail, which cut the tail into
 regions, are for the cursor only.
 
-In a struct, the fields are checked before the rules, so the pointees of the aims that its fields
-hold are claimed before those of its own aims; and what a pointee stores before its value is checked
-before the pointee is claimed. The read of a lazy region is a check of its own, whose claims start
-at the end of the region (`region_as`): it does not know the claims of another check.
+The read of a lazy region is a check of its own, whose claims start at the end of the region
+(`region_as`).
 
 A shared aim (`Aim::shared`), and what it reaches, are checked with `validate::Shared` in a check
 of their own over the same bytes (`validate::check_shared`), which claims nothing, as [The order of

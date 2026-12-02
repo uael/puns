@@ -1,10 +1,9 @@
 # Aims
 
-An [aim][how_puns_decides#aims] lets a struct point at another value of the bytes it was read from,
-its pointee: a self-relative pointer, as [`nearest`] stores them, or a region of the tail of the
-struct. `puns` checks the pointee of an eager aim with the struct, so that a safe method reads it
-without a check, and that of a lazy one when it is read. An aim ([`layout::Aim`]) says three
-things:
+With [aims][how_puns_decides#aims], a struct describes a self-relative pointer, as [`nearest`]
+stores them, or a region of its tail. `puns` checks the pointee of an eager aim with the struct, so
+that a safe method reads it without a check, and that of a lazy one when it is read. An aim
+([`layout::Aim`]) says three things:
 
 - Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
   plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
@@ -23,12 +22,12 @@ things:
   A pointee at a stored place is eager, since nothing but the bytes that hold the struct bounds
   where it is, and a reference to the struct does not give them.
 
-The pointee is a [`Pointee`]: the value of a [`Pun`][trait-pun] type, or a [`Thin<T, M>`][`Thin`].
-A `Thin<T, M>` stores the metadata of a pointer to `T` before it, as an `M`: the length of a list
-or a text, or nothing for a sized `T`. So a pointer of one format points at any `T` as a
-`Thin<T, M>`. The type of the pointee is named in the hidden list of the rules of the struct. A
-check reaches the checks of the pointee through that list, so a type that points at itself is
-checked by a recursive call. A read names the type that it returns through the same list.
+The pointee is a [`Pointee`]: the value of a [`Pun`][trait-pun] type, or a [`Thin<T, M>`][`Thin`]. A
+`Thin<T, M>` stores the metadata of a pointer to `T` before it, as an `M`: the length of a list or a
+text, or nothing for a sized `T`. So a pointer of one format points at any `T` as a `Thin<T, M>`.
+The type of the pointee is named in the struct's hidden list of rules. A check reaches the checks of
+the pointee through that list, so a type that points at itself is checked by a recursive call. A
+read names the type that it returns through the same list.
 
 ## Checking an aim
 

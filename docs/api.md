@@ -2,10 +2,10 @@
 
 Choose a function by what it reinterprets, a typed value or bytes, and by how much of it: the whole,
 the front or the back ([the table of functions][crate#going-further]). The choice also decides
-whether a check at run time is possible. [`pun`], [`pun_ref`], [`pun_mut`], [`as_bytes`], [`head`],
-[`tail`] and their `_ref` and `_mut` forms check nothing, and refuse a pair that needs a check. The
-`try_` and `from_` functions check at run time what the analysis leaves to them ([Proven, checked
-and refused][how_puns_decides#proven-checked-and-refused]).
+whether a check at run time is possible. [`pun`], [`head`], [`tail`] and their `_ref` and `_mut`
+forms, and [`as_bytes`], check nothing, and refuse a pair that needs a check. The `try_` and `from_`
+functions check at run time what the analysis leaves to them ([Proven, checked and
+refused][how_puns_decides#proven-checked-and-refused]).
 
 ## Reinterpreting a value
 

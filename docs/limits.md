@@ -55,13 +55,13 @@ evaluator][rules#limits-of-the-evaluator] and [Functions][rules#functions].
 - **Offsets of fields.** Without the `unstable` feature, a struct of the `Rust` representation is
   proven by another type only if its fields have at most 1,024 offsets in all, counting each
   offset that a field may have in some order. Otherwise only the same struct proves it.
-- **Orders of fields.** `puns` tries every order of the fields of a struct of the `Rust`
-  representation that has up to 6 fields with a size or an alignment greater than 1. With more
-  such fields, it takes the size to depend on the order, unless the fields need no padding in any
-  order. Without the feature, a pun of the struct then compiles only to itself.
-- **A scalar over several fields.** A scalar of the target that covers several fields of the
-  source, such as a `u16` over two `u8`s, is proven only if its values are found within 16,384
-  combinations of the ranges of values of those fields.
+- **Orders of fields.** `puns` tries every field order of a `Rust`-representation struct that has up
+  to 6 fields with a size or an alignment greater than 1. With more such fields, it takes the size
+  to depend on the order, unless the fields need no padding in any order. Without the feature, a pun
+  of the struct then compiles only to itself.
+- **A scalar over several fields.** A scalar of the target that covers several fields of the source,
+  such as a `u16` over two `u8`s, is proven only if its values are found within 16,384 combinations
+  of those fields' ranges of values.
 - **A string over the source.** A `str` of the target, or another type that guarantees what an
   automaton accepts, is proven by running the automaton over the source. The analysis runs it over
   at most 4,096 stretches of the source, each of padding, of bytes of any value, or of a scalar with

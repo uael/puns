@@ -149,10 +149,10 @@ object can be. Code that relies on them runs only at compile time:
   representation with the first bytes of the samples. An attribute macro below the derive that
   narrows the tag leaves padding among these bytes, which fails the build ([Attribute macros below
   the derive][trust#attribute-macros-below-the-derive]).
-- The derive relies on the second where it checks the width of the tag of an enum of the `Rust`
-  representation that it read: it changes a byte past that tag in a sample, then reads the
-  variant. A byte that is part of the tag gives another variant, which fails the check, or a tag
-  of no variant, which fails the build.
+- The derive relies on the second where it checks the tag width of a `Rust`-representation enum that
+  it read: it changes a byte past that tag in a sample, then reads the variant. A byte that is part
+  of the tag gives another variant, which fails the check, or a tag of no variant, which fails the
+  build.
 - The derive relies on the third for an unsized struct whose trailing slice has elements so large
   that 8 of them overflow an `isize`. It compares the layout of an unsized struct with the sizes
   that `rustc` gives for trailing slices of up to 8 elements.
@@ -169,14 +169,14 @@ take for the tag fails the build, by the first error above. The compile-fail tes
 
 ### The variant read from the tag
 
-Const evaluation reads the variant of a value from its tag alone, when the tag is that of a
-variant, and reads no other byte of the value. Yet `mem::discriminant` takes a reference to the
-whole value, and the Rust Reference requires a reference to point to a valid value
+Const evaluation reads the variant of a value from its tag alone, when the tag is that of a variant,
+and reads no other byte of the value. Yet `mem::discriminant` takes a reference to the whole value,
+and the Rust Reference requires a reference to point to a valid value
 ([`r-undefined.validity.reference-box`][validity reference]). The experiments rely on it when they
-move the tag of one variant into a value of another. The derive also relies on it to check the
-width of the tag of an enum of a primitive or `C` representation ([Attribute macros below the
-derive][trust#attribute-macros-below-the-derive]). The [model check][testing#the-model-check]
-checks the layouts that the experiments find.
+move the tag of one variant into a value of another. The derive also relies on it to check the tag
+width of an enum with a primitive or `C` representation ([Attribute macros below the
+derive][trust#attribute-macros-below-the-derive]). The [model check][testing#the-model-check] checks
+the layouts that the experiments find.
 
 ### The address read as an integer
 
@@ -198,10 +198,9 @@ run it under Miri with strict provenance ([Miri][testing#miri]).
 The safe method that reads the pointee of an eager [aim][aims] reads it through the reference to the
 value that holds the aim. The pointee may be outside that value. Under the tree borrows model of
 Miri, the reference has the provenance of the bytes of the pointee there. Under stacked borrows it
-does not, so such a read of a pointee outside the value is not allowed there ([Reading a
-pointee][aims#reading-a-pointee]). Rust has not decided its aliasing model. `puns` follows tree
-borrows for the reads of pointees, and their tests run under Miri with tree borrows only
-([Miri][testing#miri]).
+does not, so such a read of a pointee outside the value is not allowed there. Rust has not decided
+its aliasing model. `puns` follows tree borrows for the reads of pointees, and their tests run under
+Miri with tree borrows only ([Miri][testing#miri]).
 
 ### How `rustc` places fields
 
@@ -282,7 +281,6 @@ future.
 [api#in-a-constant]: api.md#in-a-constant
 [limits#bounds-of-the-analysis]: limits.md#bounds-of-the-analysis
 [aims]: aims.md
-[aims#reading-a-pointee]: aims.md#reading-a-pointee
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
 [soundness#unions]: soundness.md#unions
 [testing#compile-fail-tests]: testing.md#compile-fail-tests

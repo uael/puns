@@ -249,11 +249,11 @@ pub use layout::{crc32, sum16};
 ///
 /// ## Aims
 ///
-/// An [aim](crate::reference::aims) is a rule of a struct ([`layout::Rule::Aim`]) that points at a
-/// value of the checked bytes, its pointee. A struct declares its aims with `pointer` on a field
-/// and `regions` on its last field, any number of both. [Aims](crate::reference::aims) says how
-/// they compose and how they are checked. The type of a pointee is a [`Pointee`]: a `Pun` type, or
-/// a [`Thin<T, M>`](Thin), which stores the length of an unsized `T` before it.
+/// A struct declares its [aims](crate::reference::how_puns_decides#aims) ([`layout::Rule::Aim`])
+/// with `pointer` on a field and `regions` on its last field, any number of both.
+/// [Aims](crate::reference::aims) says how they compose and how they are checked. The type of a
+/// pointee is a [`Pointee`]: a `Pun` type, or a [`Thin<T, M>`](Thin), which stores the length of an
+/// unsized `T` before it.
 ///
 /// Both options write an aim the same way: the name and the type of the pointee, after `eager` or
 /// `lazy` for a region, which is lazy without either. The field of an eager aim is an
@@ -365,15 +365,16 @@ pub use layout::{crc32, sum16};
 /// which returns `(EXPR) as Type`, such as a bit field ([bit fields and
 /// regions](crate::reference::in_practice#bit-fields-and-regions)), and is as visible as the
 /// struct. `EXPR` is not a rule but any Rust expression that a `const fn` may evaluate. In it, the
-/// name of an unsigned integer field, or `self.name`, is the value of that field as a `u128`,
-/// unless a `let` or a closure declares that name. The field is read by reference, or copied in a
-/// packed struct. The method panics where its code panics, such as on a division by zero, even on a
-/// value that met the rules of the struct when it was checked, since a rule is a
+/// name of a field, or `self.name`, is the value of that field as a `u128`, unless a `let` or a
+/// closure declares that name. The field is read by reference, or copied in a packed struct. The
+/// method panics where its code panics, such as on a division by zero, even on a value that met the
+/// rules of the struct when it was checked, since a rule is a
 /// [requirement](crate::reference::how_puns_decides#requirements) that a write may break.
 ///
-/// Where the method is used, it compiles only if the fields that `EXPR` names are unsigned
-/// integers. Unlike a [rule](crate::reference::rules#fields-in-a-rule), a getter does not read a
-/// signed field under a cast.
+/// Where the method is used, it compiles only if each field that `EXPR` names is an unsigned
+/// integer, or a sized struct whose only field with a size is one and is as large as the struct.
+/// Unlike a [rule](crate::reference::rules#fields-in-a-rule), a getter does not read a signed field
+/// under a cast.
 ///
 /// ## `tag`
 ///
@@ -2725,7 +2726,7 @@ pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 /// [proven target]: crate::reference::api#proven-target
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [writing through `&mut`]: crate::reference::api#writing-through-mut
+/// [Writing through `&mut`]: crate::reference::api#writing-through-mut
 /// [write message]: crate::reference::errors#writing-through-mut
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
@@ -3139,8 +3140,7 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 ///
 /// A call [compiles] only if:
 ///
-/// - A `T` whose bytes are all zero is a [valid] `T` and meets its `valid(..)` ranges. Its rules
-///   are not checked.
+/// - A `T` whose bytes are all zero is a [valid] `T` and meets its `valid(..)` ranges.
 /// - Without the `unstable` feature, the zero bytes make no part whose representation Rust leaves
 ///   to the compiler and `puns` does not assume, other than a struct or a tuple: an enum of the
 ///   `Rust` representation, `Option` or `Result` ([layout independence]).
