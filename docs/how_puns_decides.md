@@ -195,22 +195,22 @@ without variants are uninhabited.
 [`size_of_val`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.size_of_val.html
 [type-layout]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html
 
-[`Error`]: https://docs.rs/puns/0.3.0-beta.1/puns/enum.Error.html
-[`num`]: https://docs.rs/puns/0.3.0-beta.1/puns/num/index.html
-[`pun_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.pun_ref.html
-[`Pun`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Pun.html
-[`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.try_pun_ref.html
+[`Error`]: https://docs.rs/puns/0.3.0-beta.2/puns/enum.Error.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/index.html
+[`pun_ref`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.pun_ref.html
+[`Pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
+[`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.try_pun_ref.html
 [core::mem::transmute]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [crate]: ../README.md
-[num::u16bec]: https://docs.rs/puns/0.3.0-beta.1/puns/num/struct.u16bec.html
-[num::u8in]: https://docs.rs/puns/0.3.0-beta.1/puns/num/struct.u8in.html
+[num::u16bec]: https://docs.rs/puns/0.3.0-beta.2/puns/num/struct.u16bec.html
+[num::u8in]: https://docs.rs/puns/0.3.0-beta.2/puns/num/struct.u8in.html
 [properly aligned]: https://doc.rust-lang.org/1.99.0/core/ptr/index.html#alignment
 [aims]: aims.md
 [rules]: rules.md
-[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#regions
+[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#regions
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [soundness#eager-aims]: soundness.md#eager-aims
-[layout]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/index.html
+[layout]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/index.html
 [layouts]: layouts.md
 [what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents
 [limits#not-yet]: limits.md#not-yet

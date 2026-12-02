@@ -279,8 +279,8 @@ future.
 [abi compatibility]: https://doc.rust-lang.org/1.99.0/core/primitive.fn.html#abi-compatibility
 [`Discriminant`]: https://doc.rust-lang.org/1.99.0/core/mem/struct.Discriminant.html
 
-[derive#enums-with-fields]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#enums-with-fields
-[model types]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns-model/src/types.rs
+[derive#enums-with-fields]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#enums-with-fields
+[model types]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns-model/src/types.rs
 
 [api#in-a-constant]: api.md#in-a-constant
 [limits#bounds-of-the-analysis]: limits.md#bounds-of-the-analysis

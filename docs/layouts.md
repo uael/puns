@@ -298,12 +298,12 @@ them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: fo
 [`transmute`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [offset_of layout]: https://doc.rust-lang.org/1.99.0/core/mem/macro.offset_of.html#layout-is-subject-to-change
 
-[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.1/puns/fn.as_bytes.html
-[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/constant.UNSTABLE.html
-[`num`]: https://docs.rs/puns/0.3.0-beta.1/puns/num/index.html
-[`Scalar`]: https://docs.rs/puns/0.3.0-beta.1/puns/trait.Scalar.html
-[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Spec.html#method.maybe_uninit
-[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.1/puns/layout/struct.Spec.html#method.stored_as
+[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.as_bytes.html
+[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/constant.UNSTABLE.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/index.html
+[`Scalar`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Scalar.html
+[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html#method.maybe_uninit
+[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html#method.stored_as
 [aims#checking-an-aim]: aims.md#checking-an-aim
 [errors#unspecified-layouts]: errors.md#unspecified-layouts
 [kinds]: how_puns_decides.md#proven-checked-and-refused
@@ -312,4 +312,4 @@ them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: fo
 [what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents
 [trust-identity]: trust.md#the-identity-of-a-type-and-the-compiler
 [unspecified layout]: how_puns_decides.md#unspecified-layouts
-[macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.1/puns/derive.Pun.html#generic-types
+[macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#generic-types
