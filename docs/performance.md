@@ -170,10 +170,10 @@ mostly does not do. If you measure the checks, measure them in a release build.
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [limits#bounds-of-the-analysis]: limits.md#bounds-of-the-analysis
 [walks]: rules.md#walks
-[build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.1/xtask/src/build_time.rs
-[checks]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/benches/checks.rs
-[codegen]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/codegen.rs
+[build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.2/xtask/src/build_time.rs
+[checks]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/benches/checks.rs
+[codegen]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/codegen.rs
 [pull-25]: https://github.com/uael/puns/pull/25
 [commit]: https://github.com/uael/puns/commit/4176671c690b6a75de775d3d4c6f6c607736ff00
-[record]: https://github.com/uael/puns/blob/v0.3.0-beta.1/docs/checks-2026-11-21.txt
-[chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.1/docs/charts/checks.svg
+[record]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/checks-2026-11-21.txt
+[chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.2/docs/charts/checks.svg

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.2](https://github.com/uael/puns/compare/v0.3.0-beta.1...v0.3.0-beta.2) - 2026-12-02
+
+### Added
+
+- the reference as chapters of `docs/` in `puns::reference`, with fixes of `zeroed` and of refusals ([#62](https://github.com/uael/puns/pull/62))
+
+### Fixed
+
+- the pointee of a shared aim waits for the loops of a check of its own ([#85](https://github.com/uael/puns/pull/85))
+
+### Other
+
+- the stack of a check, measured on x86-64 and aarch64 ([#86](https://github.com/uael/puns/pull/86))
+- [**breaking**] a pointer gives its pointee the metadata of a Rust pointer, not a size in bytes ([#84](https://github.com/uael/puns/pull/84))
+
 ## [0.3.0-beta.1](https://github.com/uael/puns/compare/v0.2.4...v0.3.0-beta.1) - 2026-12-01
 
 ### Added
