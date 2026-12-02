@@ -20,15 +20,15 @@ before changing the library. Keep them, the reference and the README consistent 
 
 ## Toolchain
 
-The crates build on **stable** Rust 1.99.1, pinned in `rust-toolchain`: the latest release of
-1.99, their `rust-version`, for the reason that [Minimum Rust
-version](docs/rust_version_and_targets.md#minimum-rust-version) gives. The pin is the minimum
-version, so every check runs on the oldest `rustc` that the crates support. `nearest` builds `puns`
-and `puns-derive` on 1.100, so the CI jobs "Rust 1.100" run there what depends on the version of
-`rustc`: the options of `rustc` that the derive reads, the identities that it writes, and a build
-of the examples. A change that needs a newer feature raises `rust-version` and the pin, and gives
-the reason in that section. A pinned nightly (`nightly-2026-11-17`) is used by `cargo xtask fmt`
-(`rustfmt.toml` uses unstable options) and by Miri.
+The crates build on **stable** Rust 1.99.1, pinned in `rust-toolchain`: the latest release of 1.99,
+their `rust-version`, for the reason that [Minimum Rust
+version](docs/rust_version_and_targets.md#minimum-rust-version) gives. So every check runs on the
+minimum version, 1.99. `nearest` builds `puns` and `puns-derive` on 1.100, so the CI jobs "Rust
+1.100" run there what depends on the version of `rustc`: the options of `rustc` that the derive
+reads, the identities that it writes, and a build of the examples. A change that needs a newer
+feature raises `rust-version` and the pin, and gives the reason in that section. A pinned nightly
+(`nightly-2026-11-17`) is used by `cargo xtask fmt` (`rustfmt.toml` uses unstable options) and by
+Miri.
 
 ## Commands
 

@@ -30,8 +30,9 @@ its values must meet. A rule is an assertion, the size of a value, the length of
 the size of a region, or the place of a pointee. The *extent* of a value is its size up to the end
 of its trailing slice. [`size_of_val`] also counts the padding that may follow that slice, and the
 extent does not. A `size` rule gives the extent. A *[region][macro@Pun#regions]* is a named range of
-bytes of the last field of a struct. A rule gives its size, or its type does, and a method of the
-same name reads it. A region is one kind of [aim](#aims).
+bytes of the last field of a struct. A rule gives its size, or its type does, except that the last
+region without a rule takes the rest of the field. A method of the same name reads it. A region is
+one kind of [aim](#aims).
 
 ## What is a valid value?
 

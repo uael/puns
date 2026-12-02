@@ -185,6 +185,12 @@ let flagged: &Flagged = puns::from_bytes(&[7u8, 1]).unwrap();
 assert!(flagged.flag);
 ```
 
+A part with an unspecified layout is proven only by the same type at the same place, which its
+[identity][layouts#the-same-type] tells. Where such a part of the source or the target has no
+identity, the message goes on with "The source or the target has such a part that has no identity,
+so that not even the same type proves it", and says which types have none. To fix it, bound each
+type parameter by `Pun` as the message says, or use one of the fixes above.
+
 A `&mut` gives another message:
 
 ```rust,compile_fail,E0080

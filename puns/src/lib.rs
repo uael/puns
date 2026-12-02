@@ -1111,9 +1111,9 @@ impl<L: Rules, K: Item<L::Next>> Item<L> for After<K> {
 /// let mut bytes = [0, 1, 7, 9];
 /// assert!(puns::from_head::<Two>(&bytes).is_ok());
 /// let holder = bytes.as_mut_ptr().cast::<Two>();
-/// // SAFETY: `puns` checked the `Two` at the start of `bytes` with its pointees. The pointer has
-/// // the provenance of the bytes, the pointee is accessed only through the result while it is
-/// // used, and a `u8` stays one.
+/// // SAFETY: `puns` checked the `Two` at the start of `bytes` with its pointees. The pointer is
+/// // made from a `&mut` to the bytes, so it may read the value and write the pointee. Only the
+/// // pointee is accessed, through the result, while it is used, and a `u8` stays one.
 /// unsafe { *puns::aim_mut(holder, Two::AIMS.right) += 1 };
 /// let two = puns::from_head::<Two>(&bytes).unwrap().0;
 /// assert_eq!((*two.left(), *two.right()), (7, 10));

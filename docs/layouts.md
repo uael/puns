@@ -280,8 +280,9 @@ These types have an identity:
 An identity holds no layout, so that a type that holds itself through a generic type has one. A
 `PhantomData`, a [`Scalar`] implemented by hand, and a type with a parameter that has none, have no
 identity. A part with an unspecified layout that holds one of them proves itself only with the
-feature, unless it is proven field by field, and the refusal says so. A part that holds a scalar of
-[`Spec::maybe_uninit`] is the same type as nothing, itself included.
+feature, unless it is proven field by field, and the refusal says so ([Unspecified
+layouts][errors#unspecified-layouts]). A part that holds a scalar of [`Spec::maybe_uninit`] is the
+same type as nothing, itself included.
 
 A part that is a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives
 them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
