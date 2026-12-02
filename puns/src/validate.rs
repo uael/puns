@@ -2560,8 +2560,8 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// expressions, combs, a list behind a shared pointer, and a list whose value in a loop lends
 /// another through a shared pointer. A cycle of three types whose last value lends another such
 /// cycle takes the most: 49.2 KiB on x86-64 and 51.3 KiB on aarch64 without optimizations, and
-/// 5.2 KiB and 5.4 KiB with them. They were measured on 2026-12-01, at commit `07c3ce0`, with Rust
-/// 1.99.1 on the Linux runners of GitHub.
+/// 5.2 KiB and 5.4 KiB with them. They were measured on 2026-12-01, on the code of commit
+/// `4afca0d`, with Rust 1.99.1 on the Linux runners of GitHub.
 ///
 /// A check that takes no loop takes what a check without loops takes, at most 30 KiB and 1.2 KiB.
 /// The frames of the validation are about half as large on `thumbv7em-none-eabihf`, in its
