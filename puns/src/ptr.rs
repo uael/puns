@@ -1,32 +1,29 @@
 //! Raw pointers to sized and to slice-tailed types, split and made in `const fn`.
 //!
-//! Stable Rust cannot split a `*const T` into an address and a length, or make one from them,
-//! when `T` is a generic `?Sized` type. `core::ptr::metadata` is unstable, and `as` casts between
-//! wide pointers compile only for concrete types.
+//! Stable Rust cannot split a generic `*const T: ?Sized` into an address and a length, or make one
+//! from them: `core::ptr::metadata` is unstable, and `as` casts between wide pointers compile only
+//! for concrete types.
 //!
-//! This module reinterprets a `*const T` as a `*const [u8]`. This assumes that a pointer to a
-//! slice-tailed type is represented as a pointer to a slice, whose length is the length of the
-//! tail. The compiler does so, but Rust does not guarantee it. So the layout of each unsized type
-//! is made with [`verify`], which checks the assumption at compile time against a pointer made
-//! with `as` casts (`Pun::PROBE`). If the representation changes, the crate fails to build
-//! instead of misbehaving.
+//! This module reinterprets a `*const T` as a `*const [u8]` whose length is that of the tail. The
+//! compiler represents a pointer to a slice-tailed type so, but Rust does not guarantee it. So the
+//! layout of each unsized type is made with [`verify`], which checks this at compile time against a
+//! pointer made with `as` casts (`Pun::PROBE`): if the representation changes, the crate fails to
+//! build instead of misbehaving.
 //!
-//! [`metadata`] and [`from_raw_parts`] take and give the length of the tail as a `usize`, though
-//! the metadata of a pointer to a `Pun` type is `Pun::Metadata`, which is `()` for a sized type.
-//! A `const fn` could make a generic `T::Metadata` from a `usize` only by another reinterpretation
-//! of its bytes, since no trait method is a `const fn` in stable Rust, and each caller, as
-//! the read of the pointee of an aim ([`own_length`](crate::validate::own_length)), has the length
-//! as an integer.
+//! [`metadata`] and [`from_raw_parts`] take and give the tail length as a `usize`, not as
+//! `Pun::Metadata` (`()` for a sized type). No trait method is a `const fn` in stable Rust, so a
+//! `const fn` could make a generic `T::Metadata` only by another reinterpretation, and each caller,
+//! such as the read of the pointee of an aim ([`own_length`](crate::validate::own_length)), has
+//! the length as an integer.
 //!
 //! # Miri
 //!
-//! [Miri](crate::reference::testing#miri) says on which targets and with which flags the tests run
-//! under Miri.
+//! [Miri](crate::reference::testing#miri) gives the targets and flags of the tests under Miri.
 //!
-//! `-Zmiri-symbolic-alignment-check` reports a misaligned reference where `try_pun_ref` checked the
-//! address of bytes that happened to be aligned. The check reinterprets the address as an integer
-//! ([`is_aligned`]), which the symbolic alignment of Miri cannot follow. The stable `align_offset`
-//! is not a `const fn`, so it cannot replace that check. CI does not use that flag.
+//! `-Zmiri-symbolic-alignment-check` reports a misaligned reference where `try_pun_ref` checked
+//! bytes that happened to be aligned, since the check reads the address as an integer
+//! ([`is_aligned`]), which symbolic alignment cannot follow. The stable `align_offset` is not a
+//! `const fn`, so it cannot replace the check. CI does not use that flag.
 
 use crate::Pun;
 
@@ -64,9 +61,9 @@ union Cast<A: Copy, B: Copy> {
 /// The caller must ensure that:
 ///
 /// - `T` is a slice, `str`, or a struct whose last field is one of these, at any depth.
-/// - Either a `*const T` is represented as a `*const [u8]`, whose length is the length of the tail,
-///   which holds if [`verify`] accepted a probe of `T`. Or the caller is `verify`, a `*const T` has
-///   the size of a `*const [u8]`, and every byte of it is initialized.
+/// - Either a `*const T` is represented as a `*const [u8]` whose length is that of the tail, as
+///   when [`verify`] accepted a probe of `T`, or the caller is `verify`, a `*const T` has the size
+///   of a `*const [u8]`, and every byte of it is initialized.
 #[inline(always)]
 pub const unsafe fn raw_len<T: ?Sized>(ptr: *const T) -> usize {
   // SAFETY: The read reinterprets the bytes of `ptr` as a `*const [u8]`, which is valid if its
@@ -95,12 +92,12 @@ pub const unsafe fn raw_with_len<T: ?Sized>(ptr: *const T, len: usize) -> *const
 
 /// Asserts that pointers to `T` are represented as pointers to slices.
 ///
-/// It compares `probe` with what [`raw_len`] reads of it and with what [`raw_with_len`] makes of
-/// it: the size and the alignment of the pointer, the length of the tail, and the address.
+/// It compares `probe` with what [`raw_len`] reads of it and [`raw_with_len`] makes of it: pointer
+/// size and alignment, tail length, and address.
 ///
 /// # Panics
 ///
-/// Panics if the representation differs. In const evaluation, the panic is a compile error.
+/// Panics if the representation differs, which in const evaluation is a compile error.
 ///
 /// # Safety
 ///
@@ -146,9 +143,7 @@ pub const fn metadata<T: ?Sized + Pun>(ptr: *const T) -> usize {
   unsafe { raw_len(ptr) }
 }
 
-/// Returns a pointer to a `T` at `addr`, whose slice tail has `len` elements.
-///
-/// `len` is ignored if `T` is `Sized`.
+/// Returns a pointer to a `T` at `addr`, whose slice tail, if `T` is unsized, has `len` elements.
 #[inline(always)]
 pub const fn from_raw_parts<T: ?Sized + Pun>(addr: *const u8, len: usize) -> *const T {
   if const { T::LAYOUT.unsized_ } {
@@ -171,15 +166,14 @@ pub const fn from_raw_parts<T: ?Sized + Pun>(addr: *const u8, len: usize) -> *co
 
 /// Returns a pointer to the field of type `F` at `offset` in the `T` at `ptr`.
 ///
-/// An unsized field is the last field of `T`, so its tail has the length of the tail of `ptr`.
+/// An unsized field is the last of `T`, so its tail length is that of `ptr`.
 ///
 /// # Safety
 ///
 /// The caller must ensure that:
 ///
-/// - `ptr` points to the start of a `T`, all of whose bytes are in one allocation. If `T` is
-///   unsized, the length of the tail of `ptr` is the length of the tail of that `T`. The bytes
-///   need not be initialized or a valid `T`.
+/// - `ptr` points to the start of a `T` whose bytes are all in one allocation, with the tail length
+///   of that `T` if `T` is unsized. The bytes need not be initialized or a valid `T`.
 /// - `T` has a field of type `F` at `offset`.
 #[inline(always)]
 pub const unsafe fn field<T: ?Sized + Pun, F: ?Sized + Pun>(
@@ -252,14 +246,13 @@ pub const unsafe fn head_size<T: ?Sized>(probe: *const T) -> usize {
   unsafe { core::mem::size_of_val_raw(with_empty_tail(core::ptr::null(), probe)) }
 }
 
-/// Returns whether `addr` is a multiple of `align`.
+/// Returns whether `addr` is a multiple of `align`, which must be a power of two for the result to
+/// mean anything.
 ///
-/// `align` must be a power of two, or the result is meaningless. The address is reinterpreted as an
-/// integer, which const evaluation cannot do for a pointer to memory: such a call evaluated at
-/// compile time does not compile. A pointer made from an integer is reinterpreted as that integer.
-///
-/// The address is read through a union, not with `addr`, `is_aligned_to` or `align_offset`: none
-/// of these is a `const fn` on Rust 1.99.
+/// The address is reinterpreted as an integer through a union, since `addr`, `is_aligned_to` and
+/// `align_offset` are not `const fn` on Rust 1.99. Const evaluation cannot do this for a pointer to
+/// memory, so such a call evaluated at compile time does not compile. A pointer made from an
+/// integer gives that integer.
 #[inline(always)]
 pub const fn is_aligned(addr: *const u8, align: usize) -> bool {
   // SAFETY: A pointer to a sized type has the size of a `usize` (see `from_raw_parts`). So the
