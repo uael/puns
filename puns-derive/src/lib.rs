@@ -168,6 +168,8 @@
 //!
 //! A field that such a macro adds to a union is sound: the layout does not accept the field's
 //! values in a target union, and guarantees nothing of a source union.
+//!
+// The definitions of the links above, which name the version of `puns`, which is this crate's.
 #![doc = concat!(
   "\n[What the derive trusts]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
   "/puns/reference/soundness/index.html#what-the-derive-trusts\n",
