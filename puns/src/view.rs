@@ -300,7 +300,7 @@ const fn disjoint(a: &Spec, b: &Spec) -> bool {
 }
 
 /// Returns whether `from_head` takes the same bytes as `a` and `b`, given that every `a` is a `b`
-/// of the same extent: both tell their length, or neither does, and both take as many elements of
+/// of the same extent: both tell their length, or neither does and both take as many elements of
 /// the same size and alignment from a head of the same remainder.
 const fn same_extent(a: &Layout, b: &Layout) -> bool {
   const fn told(layout: &Layout) -> bool {

@@ -11,6 +11,7 @@
 //! [`tail`]: tail
 //! [api#writes-leave-a-valid-source]: super::api#writes-leave-a-valid-source
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
+//! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [layouts#what-puns-assumes]: super::layouts#what-puns-assumes
 //! [macro@Pun#views]: macro@Pun#views
 //! [rules#fields-in-a-rule]: super::rules#fields-in-a-rule

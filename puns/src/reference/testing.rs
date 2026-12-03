@@ -9,7 +9,3 @@
 //! [soundness#the-tag-of-an-enum-of-the-rust-representation]: super::soundness#the-tag-of-an-enum-of-the-rust-representation
 //! [soundness#what-the-derive-trusts]: super::soundness#what-the-derive-trusts
 #![doc = include_str!("../../docs/testing.md")]
-
-// The items of the crate, which the links of this chapter name. Only rustdoc reads them.
-#[cfg(doc)]
-use crate::*;

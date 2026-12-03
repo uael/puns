@@ -47,8 +47,8 @@
 //! representation](crate::reference::soundness#the-tag-of-an-enum-of-the-rust-representation):
 //! a direct tag or a niche, and nothing outside it. The bytes of the tag, moved from the sample of
 //! each variant to that of another, make it that variant ([`try_tag`]), while a wrong candidate
-//! changes nothing. The gaps of each variant, filled with zeros and then with ones, leave it that
-//! variant ([`decided_by`]). The tags differ, and are not values of the niche scalar.
+//! changes nothing. The gaps of each variant outside the tag, filled with zeros and then with ones,
+//! leave it that variant ([`decided_by`]). The tags differ, and are not values of the niche scalar.
 //!
 //! ## The variant is read from the tag
 //!

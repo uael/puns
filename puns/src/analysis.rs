@@ -82,10 +82,10 @@
 //! [`RunKind::Opaque`] run, unless its size is the same in every layout, it has no rule, and its
 //! bytes are all of any value or all padding. It is proven as [How a part with an unspecified
 //! layout is proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven)
-//! states ([`equal`], [`relate_fields`]). What is not proven is [`Relation::unspecified`], which
-//! whatever reads a relation reads, the variants of a view and an enum or a union checked as one
-//! leaf included, so the marks are at places that every layout shares. An opaque part also limits
-//! the rest:
+//! states ([`equal`], [`relate_fields`]). What is not proven there is refused
+//! ([`Relation::unspecified`]). Whatever reads a relation reads that too, including the variants
+//! of a view and an enum or a union checked as one leaf, so the marks are at places that every
+//! layout shares. An opaque part also limits the rest:
 //!
 //! - A pun is refused where a check would read a byte that may hold another field
 //!   ([`reads_moved`]).

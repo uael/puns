@@ -114,8 +114,8 @@ or an identity:
 
 The derive trusts the compiler for what it parses, such as `repr`, from which it takes whether Rust
 specifies the layout ([Layout independence][layouts#layout-independence]). It trusts that the
-arguments of its process, if they name a crate, are those of the `rustc` that compiles it. `Pun`
-must not be implemented by hand.
+arguments of its process, if they name a crate, are those of the `rustc` that compiles it ([How the
+derive names a type][layouts#how-the-derive-names-a-type]). `Pun` must not be implemented by hand.
 
 An attribute macro below `#[derive(Pun)]` runs after the derive read the item. The build fails if it
 adds, removes or renames a field or a variant, or changes the type of a field, except that a field
@@ -301,9 +301,10 @@ the first offset that its alignment allows, so its possible sizes are those of t
 ([`r-layout.repr.rust.layout`][rust layout]). A compiler that put padding where no alignment needs
 it would give a size of no order, and the pun would fail to compile rather than change what it
 does. The [record of verdicts][testing#the-record-of-verdicts] runs under
-[`-Zrandomize-layout`][randomize], which on `nightly-2026-11-17` only shuffles the order of the
-fields, so it changes no alignment ([`rustc_abi`][shuffle]). Its comment says that it may do more in
-the future.
+[`-Zrandomize-layout`][randomize]. The flag rearranges fields "within the degrees of freedom
+provided by the largely unspecified default representation", and this "also affects type sizes and
+padding". On `nightly-2026-11-17` it only shuffles the order of the fields, so it changes no
+alignment ([`rustc_abi`][shuffle]). Its comment says that it may do more in the future.
 
 [valid]: how_puns_decides.md#what-is-a-valid-value
 [rule]: rules.md
@@ -317,6 +318,7 @@ the future.
 [how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
 [kinds]: how_puns_decides.md#proven-checked-and-refused
 [layouts#enums-and-their-tags]: layouts.md#enums-and-their-tags
+[layouts#how-the-derive-names-a-type]: layouts.md#how-the-derive-names-a-type
 [layouts#layout-independence]: layouts.md#layout-independence
 [layouts#maybeuninit-and-phantomdata]: layouts.md#maybeuninit-and-phantomdata
 [layouts#unions]: layouts.md#unions

@@ -62,7 +62,7 @@ struct Required(#[pun(valid(..=0x7f))] pub u8);
 let required: &[Required] = puns::from_bytes(b"hi").unwrap();
 assert_eq!(puns::try_pun_ref::<[Required], str>(required), Ok("hi"));
 
-// Reading bytes as `u8in<0, 0x7f>` is checked. Reinterpreting that as a `str` is proven.
+// Reinterpreting bytes as `u8in<0, 0x7f>` is checked, and that as a `str` is proven.
 let guaranteed: &[u8in<0, 0x7f>] = puns::from_bytes(b"hi").unwrap();
 let text: &str = puns::pun_ref(guaranteed);
 assert_eq!(text, "hi");
@@ -77,9 +77,10 @@ At compile time, `puns` puts each pun in one of three kinds:
 - *Checked*: some values of the source are not valid targets, or may not meet the target's
   requirements. The `try_` and `from_` functions check them at run time, and return an [`Error`] if
   the bytes fail. A check never allocates and never panics.
-- *Refused*: the pun does not compile. The pair can never be valid, or some part of it can be
-  neither proven nor checked, such as a byte that may be padding in the source, or the pair needs a
-  check and the function checks nothing.
+- *Refused*: the pun does not compile. The pair can never be valid, or some [part](#the-analysis)
+  of it can be neither proven nor checked, such as a byte that may be
+  [padding][layouts#padding-and-extent] in the source, or the pair needs a check and the function
+  checks nothing.
 
 A proven pun compiles to no check:
 
@@ -199,6 +200,7 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 [aims#regions]: aims.md#regions
 [api#compile-time-errors]: api.md#compile-time-errors
 [layouts]: layouts.md
+[layouts#padding-and-extent]: layouts.md#padding-and-extent
 [layouts#unions]: layouts.md#unions
 [not_yet]: not_yet.md
 [rules]: rules.md

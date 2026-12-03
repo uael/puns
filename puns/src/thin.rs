@@ -47,7 +47,7 @@ impl Metadata for usize {
   type Stored<M: Pun> = M;
 }
 
-/// The pointee of an aim: a [`Pun`] type, or a [`Thin<T, M>`], whose read returns a `&Self::Value`.
+/// The pointee of an aim: a [`Pun`] type, or a [`Thin<T, M>`]. Its read returns a `&Self::Value`.
 ///
 /// The trait is sealed to these, and `Thin` is not a `Pun` type.
 ///

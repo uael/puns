@@ -922,10 +922,9 @@ const unsafe fn check_placed<C: Checks, P: ?Sized + Pointee>(
 /// not valid ([`Fault`]).
 ///
 /// If its type holds an eager aim and has an identity, and it may wait (`WAITS`: just claimed, or
-/// within what a shared aim reaches, where nothing is claimed), it waits for the
-/// loop of its type ([`waits`]): in a value of a loop, where its parts are not left, as a chain
-/// link past [`IN_PLACE`] parts, or where a `const` would leave no frame for that loop
-/// ([`in_place`]).
+/// within what a shared aim reaches, where nothing is claimed), it waits for the loop of its type
+/// ([`waits`]): in a value of a loop, where its parts are not left, as a chain link past
+/// [`IN_PLACE`] parts, or where a `const` would leave no frame for that loop ([`in_place`]).
 ///
 /// # Safety
 ///
@@ -1086,7 +1085,8 @@ const fn parts<P: ?Sized + Pointee>() -> usize {
 /// Returns the frames of evaluation of the check of a value of `T`, its [`validate`] included, to
 /// its deepest pointee that holds an eager aim, or 0, and to its deepest call. These functions
 /// follow the calls of the validation, and `tests/frames.rs` of `puns-model` compares them with
-/// `rustc`.
+/// `rustc`. A pointee that holds an eager aim but has no identity is checked in place, as deep as
+/// the parts allow, and only its [`check_value`] is counted.
 const fn frames<T: ?Sized + Pun>() -> (usize, usize) {
   match T::LAYOUT.shape() {
     Shape::Scalar(_) | Shape::Pattern(_) => (0, 1),
@@ -1539,8 +1539,7 @@ struct Running {
 
 /// Returns where the pointee of type `P` at `value`, or one that waits for a loop, is not valid
 /// ([`Fault`]): the first loop, whose frame holds the loops of the check ([`Loops`]) and their
-/// entries. Cold, so that they are on the stack
-/// only while loops run.
+/// entries. Cold, so that they are on the stack only while loops run.
 ///
 /// # Safety
 ///

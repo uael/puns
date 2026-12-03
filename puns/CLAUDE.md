@@ -20,8 +20,8 @@ The library: `#![no_std]`, no dependency but the derive.
   [Layout independence](../docs/layouts.md#layout-independence),
   [Requirements](../docs/how_puns_decides.md#requirements), `Scalar`, the "Safety" of `Pun`, and
   [What the derive trusts](../docs/soundness.md#what-the-derive-trusts).
-- What is not done yet is in [the chapter](../docs/not_yet.md), and how each item would be done,
-  and what it would cost, in [Not done yet](#not-done-yet) below.
+- What is not done yet is in the chapter [Not done yet](../docs/not_yet.md), and how each item
+  would be done, and what it would cost, in the [section of that name](#not-done-yet) below.
 
 `cargo doc --no-deps -p puns --document-private-items` renders the private modules, but `view` is
 `#[doc(hidden)]`, so read its documentation in the source.
@@ -60,15 +60,14 @@ The other invariants that cross modules are in the chapters that the first secti
 - Each rule of a struct is a leaf of its own (`Layout::rule_leaf`), proven by the same rule of a
   struct of the same extent at the same place, after the same aims at the cursor if it is one, and
   checked on its own otherwise.
-- An identity (`layout::Id`, `Pun::ID`): [The same type](../docs/layouts.md#the-same-type) says what
-  it is, its two uses and which types have one, and [How the derive names a
-  type](../docs/layouts.md#how-the-derive-names-a-type), and the crate docs of `puns-derive`, what
-  the derive makes it of and where the derive cannot make one. The derive writes it as a literal
-  passed to the pinned `Id::new`, never through a path, from `crate_of` in `puns-derive` (`args.rs`
-  reads the arguments of `rustc` where the `std` of the derive does not have them) and
-  `this_derive`. Its option tables are those of every `rustc` from 1.99
-  (`the_options_are_those_of_rustc`, which CI runs on 1.99 and 1.100), so a new toolchain may need
-  them updated. It is pinned by `compile-fail/aim_identity_of_another.rs` (crate path), and by
+- An identity (`layout::Id`, `Pun::ID`) is defined in [The same
+  type](../docs/layouts.md#the-same-type), with its two uses and the types that have one. What the
+  derive makes it of, and where it cannot make one, is in the crate docs of `puns-derive`. The
+  derive writes it as a literal passed to the pinned `Id::new`, never through a path, from
+  `crate_of` in `puns-derive` (`args.rs` reads the arguments of `rustc` where the `std` of the
+  derive does not have them) and `this_derive`. Its option tables are those of every `rustc` from
+  1.99 (`the_options_are_those_of_rustc`, which CI runs on 1.99 and 1.100), so a new toolchain may
+  need them updated. It is pinned by `compile-fail/aim_identity_of_another.rs` (crate path), and by
   `core_shadowed` and `puns_model` (`src/identity_test.rs`) in `puns-model`. The CI job "Linux with
   musl" runs `puns_model` where `std` does not have the arguments. `Aim::equals` compares identities
   and reads no layout of the pointee, `Id::equals` takes off the `ManuallyDrop`s that wrap a whole

@@ -12,6 +12,7 @@
 //! [how_puns_decides#bounds-of-the-analysis]: super::how_puns_decides#bounds-of-the-analysis
 //! [kinds]: super::how_puns_decides#proven-checked-and-refused
 //! [layouts#enums-and-their-tags]: super::layouts#enums-and-their-tags
+//! [layouts#how-the-derive-names-a-type]: super::layouts#how-the-derive-names-a-type
 //! [layouts#layout-independence]: super::layouts#layout-independence
 //! [layouts#maybeuninit-and-phantomdata]: super::layouts#maybeuninit-and-phantomdata
 //! [layouts#unions]: super::layouts#unions

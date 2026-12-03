@@ -12,14 +12,14 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   than 64 elements of an array whose elements have rules. All three are planned.
 - **Ranges from conditions.** A comparison that held does not narrow the range of a value
   ([Walks][rules#walks]), so a counter that only a comparison bounds, such as `i` in
-  `|i| i < count`, is computed on 128 bits unless the expression also reads `be(i, 1)`, and so is
-  the state of a walk inside two other walks. Planned: ranges from the conditions of walks and
-  `if`s.
+  `|i| i < count`, is computed on 128 bits unless the expression also reads the value at that
+  offset (`be(i, 1)`), and so is the state of a walk inside two other walks, which makes the check
+  longer. Planned: ranges from the conditions of walks and `if`s.
 - **Rules implied by other rules.** A rule of the target is proven only by the same rule, so
   `v % 6 == 0` does not prove `v % 3 == 0`, and `a != b` in a struct of 2 bytes does not prove it
-  in one of 3. Nor does the analysis reason about walks, variable-length integers, CRCs or sums,
-  since a checksum only makes a check stricter. Planned: proving a rule from the rules that imply
-  it.
+  in one of 3, though it does not read the [extent][layouts#padding-and-extent]. Nor does the
+  analysis reason about walks, variable-length integers, CRCs or sums, since a checksum only makes
+  a check stricter. Planned: proving a rule from the rules that imply it.
 - **A checked pun from an enum to a type that is not an enum.** As a source, `puns` knows an enum
   only by the bytes that every variant initializes, so a pun to a struct that requires a byte that
   one variant leaves as padding is refused, even where the check of the tag would exclude that
@@ -83,6 +83,7 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
 [`tail`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.tail.html
 [api#writes-leave-a-valid-source]: api.md#writes-leave-a-valid-source
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
+[layouts#padding-and-extent]: layouts.md#padding-and-extent
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
 [macro@Pun#views]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#views
 [rules#fields-in-a-rule]: rules.md#fields-in-a-rule

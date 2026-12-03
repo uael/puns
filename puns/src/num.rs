@@ -9,9 +9,9 @@
 //! and can be at any address. A field of alignment 1 may still hold padding of its own, as a
 //! `repr(u8)` enum with fields may.
 //!
-//! Integers are compared, ordered and formatted as their values. Floating-point numbers have no
-//! order, and are equal if their bytes are, so a NaN equals a NaN of the same bytes, and `-0.0` is
-//! not `0.0`:
+//! Numbers are formatted as their values, and integers are compared and ordered as their values.
+//! Floating-point numbers have no order, and are equal if their bytes are, so a NaN equals a NaN of
+//! the same bytes, and `-0.0` is not `0.0`:
 //!
 //! ```
 //! use puns::num::f64le;

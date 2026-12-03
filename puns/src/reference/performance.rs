@@ -4,7 +4,3 @@
 //! [how_puns_decides#bounds-of-the-analysis]: super::how_puns_decides#bounds-of-the-analysis
 //! [walks]: super::rules#walks
 #![doc = include_str!("../../docs/performance.md")]
-
-// The items of the crate, which the links of this chapter name. Only rustdoc reads them.
-#[cfg(doc)]
-use crate::*;

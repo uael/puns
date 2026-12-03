@@ -30,16 +30,18 @@ evaluated by that version too, and builds the library and its examples on 1.100.
 - **Const evaluation is bounded.** The deny-by-default lint [`long_running_const_eval`] stops it
   after 2,000,000 basic blocks ([`LINT_TERMINATOR_LIMIT`] in `rustc`), with the error "constant
   evaluation is taking a long time". So the analysis cannot take a step for each byte of a type, nor
-  for each element of an array, and its searches stop at the
+  a step or an instance for each element of an array, and its searches stop at the
   [bounds][how_puns_decides#bounds-of-the-analysis].
 - **No function that a type chooses.** The check of a [rule][rules] is generic `const fn` code,
   where stable Rust refuses a call through a function pointer ("function pointer calls are not
-  allowed in constant functions") or a trait (E0015), since const traits are unstable (E0658), on
-  Rust 1.99.0 and 1.100.0 alike. A function of the user could be called only outside `const`. So a
-  rule calls only the functions of rules, while a [getter][macro@Pun#get],
-  written in the deriving crate, may call any `const fn`. For the same reason, the implementations
-  of standard traits, such as `Display` for [`Error`] and `From` for the types of [`num`], are not
-  `const`.
+  allowed in constant functions"), and a call of a trait method or of an associated function of a
+  trait (E0015, "cannot call non-const method" or "cannot call non-const associated function"),
+  since const traits are unstable (E0658, "const trait impls are experimental"), on Rust 1.99.0 and
+  1.100.0 alike. A function of the user could be called only outside `const`. So a rule calls only
+  the functions of rules, while a [getter][macro@Pun#get], written in the deriving crate, may call
+  any `const fn`. For the same reason, the implementations of standard traits, such as `Display`
+  for [`Error`] and the types of [`num`], and `From` between a type of `num` and its integer, are
+  not `const`.
 - **No comparison of types in `const`.** So `puns` tells types apart by an
   [identity][layouts#the-same-type], which some types lack.
 - **No unsized value by value.** Rust cannot return an unsized value, and `puns` never allocates, so

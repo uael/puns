@@ -176,13 +176,16 @@ identities ([How the derive names a type](#how-the-derive-names-a-type)).
 | `pun` of `[u8; 2]` as `(u8, u8)`, and back | proven | any bytes, in either order |
 | [`as_bytes`] of a `(bool, u8)`, or `pun` of it as `[u8; 2]` | proven | both bytes are initialized, in either order |
 | `pun` of `[u8; 4]` as `(u8, u16)` | proven | it requires only initialized bytes, wherever its padding is |
+| `pun` of a `repr(C)` struct that holds a `Rust` struct `M` as itself, or `head` of it as that `M` | proven | the [same type](#the-same-type) at the same place |
 | `pun` of a non-generic enum of the `Rust` representation as itself | proven | the [same type](#the-same-type) |
 | `pun` of a generic enum of the `Rust` representation, such as `enum E<T> { A(T), B(u16) }`, as itself | proven | the layout that `puns` assumes, or else the same type with the same parameters |
 | `pun` of a generic enum whose parameter is only in a `PhantomData`, such as `enum P<T> { A(u8, PhantomData<T>), B(u16) }`, as itself | refused | the layout is not assumed, since `PhantomData<T>` has size 0, and the derive cannot name the identity of `T` |
 | `pun` of `[bool; 2]` as `(bool, u8)` | proven | either byte may be the `bool`, and both are one |
 | `pun` of `[NonZero<u16>; 2]` as `(NonZero<u16>, u16)` | proven | both places hold a `NonZero<u16>` |
+| `pun` of `(u8, u8)` as a `repr(C)` union of a `Rust` struct and a `[u8; 2]` | proven | the `[u8; 2]` takes any bytes |
 | `try_pun` of `[u8; 2]` as `(bool, u8)` | refused | the byte that must be 0 or 1 is either byte |
 | `head` of `(u16, u8)` as `[u8; 2]` | refused | the second byte is padding where the `u8` comes first, which Rust allows and `rustc` does not choose |
+| `try_pun` of bytes as `struct P { a: u8, b: u8 }` with the rule `a < b` | refused | the rule reads `a`, which is either byte |
 | `try_pun` of `(u8, u8)` as a `repr(C)` struct of a `bool` and a `u8` | refused | `(0, 2)` passes in one order only |
 | `try_pun` of `(u8, u8)` as `NonZero<u16>` | refused | each byte that the check reads may hold either field |
 | any pun of a `Triple` as another type, or of another type as a `Triple` | refused | it may be 4 or 6 bytes |
@@ -226,18 +229,62 @@ assert!(flagged.flag);
 ```
 
 A `&mut` gives two other messages, which suggest the same fixes, and for a tuple, which takes no
-`repr`, a `repr(C)` struct in its place:
+`repr`, a `repr(C)` struct in its place. The first is that of `pun_mut` and the other functions of
+a whole value:
 
-- "what may be written through the `&mut` must leave a valid source, which has a part with an
-  unspecified layout (a struct, a tuple or an enum of the `Rust` representation): the analysis does
-  not tell what a write leaves there", for `pun_mut` and the other functions of a whole value.
-- "the `&mut` covers a part of the source with an unspecified layout (a struct, a tuple or an enum
-  of the `Rust` representation), which only a `&mut` to the same type may write", for `head_mut` and
-  `tail_mut`.
+```rust,compile_fail,E0080
+let _: &mut [u8; 2] = puns::pun_mut(&mut (true, 1u8));
+```
 
-With these fixes, such a pun is often still refused for another reason, as `pun_mut` of `(bool, u8)`
-as `[u8; 2]`, since a `u8` written over the `bool` may be 2. Take a `&` if nothing is written, or a
-`&mut` to the part as its own type.
+```text
+cannot pun: what may be written through the `&mut` must leave a valid source, which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation): the analysis does not tell what a write leaves there.
+Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
+```
+
+With the feature, or a `repr(C)` struct, this pun is still refused, since a `u8` written over the
+`bool` may be 2. Reading the bytes needs no `&mut`:
+
+```rust
+let bytes: &[u8; 2] = puns::pun_ref(&(true, 1u8));
+assert_eq!(bytes, &[1, 1]);
+```
+
+The second is that of [`head_mut`] and [`tail_mut`], here over a tuple:
+
+```rust,compile_fail,E0080
+use core::mem::MaybeUninit;
+
+#[derive(puns::Pun)]
+#[repr(C)]
+struct Record {
+  pair: (u8, u16),
+  last: u8,
+}
+
+let _ = puns::head_mut::<Record, [MaybeUninit<u8>; 4]>(&mut Record { pair: (1, 2), last: 3 });
+```
+
+```text
+cannot pun: the `&mut` covers a part of the source with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation), which only a `&mut` to the same type may write.
+Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
+```
+
+With the feature, this pun is still refused, since uninitialized bytes written over the tuple would
+not be a valid `(u8, u16)`. Take the tuple as itself:
+
+```rust
+#[derive(puns::Pun)]
+#[repr(C)]
+struct Record {
+  pair: (u8, u16),
+  last: u8,
+}
+
+let mut record = Record { pair: (1, 2), last: 3 };
+let pair: &mut (u8, u16) = puns::head_mut(&mut record);
+pair.1 = 7;
+assert_eq!(record.pair, (1, 7));
+```
 
 ### The `unstable` feature
 
@@ -273,12 +320,19 @@ Only the bytes that a check reads count:
 ### How a part with an unspecified layout is proven
 
 Without the feature, `puns` uses only what every order of the fields of a `Rust` struct or tuple has
-in common. Where every order makes the same bytes, as for `(u8, [u8; 3])` or `(bool, bool)`, it uses
-every byte. Otherwise, as a source, the struct holds initialized bytes if it does in every order. As
-a target, a struct whose size is the same in every order, with no rule, is proven field by field,
-each field at every place where it may be, as the rows of `[bool; 2]` and `[NonZero<u16>; 2]` show.
-Other structs, those with a rule included, are proven only by themselves, and a `Rust` enum that is
-not assumed proves and is proven only by itself.
+in common. It uses every byte where every order makes the same bytes, which needs both of these:
+
+- The struct's size is the sum of its fields' sizes, rounded up to its alignment, and no rule reads
+  its bytes by offset.
+- At most one field has a size, or the struct has no rule, each field's size is a multiple of every
+  field's alignment, and the fields with a size are all bytes of any value without rules, as in
+  `(u8, [u8; 3])`, or all of the same layout, fixed at any depth, as in `(bool, bool)`.
+
+Otherwise, as a source, the struct holds initialized bytes if it does in every order. As a target, a
+struct whose size is the same in every order, with no rule, is proven field by field, each field at
+every place where it may be, as the rows of `[bool; 2]` and `[NonZero<u16>; 2]` show. Other
+structs, those with a rule included, are proven only by themselves, and a `Rust` enum that is not
+assumed proves and is proven only by itself.
 
 No check replaces a proof there, except that of a target union of which the source proves a field
 after the first. That field accepts whatever the earlier ones do not, so the answer is the same in
@@ -332,7 +386,9 @@ different alignments and byte orders.
 
 Otherwise, a part with an unspecified layout is proven only by the same type at the same place. A
 type has one layout in a program, but two types, however alike, may be arranged differently
-([`offset_of!`, "Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). Stable
+([`offset_of!`, "Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). For
+`struct Wrapper<A, B> { a: A, b: B, c: u16 }`, `-Zrandomize-layout` on `nightly-2026-11-17` orders
+`Wrapper<u8, u8>` and `Wrapper<u8, i8>` alike under some seeds and differently under others. Stable
 Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name` cannot be
 called, so `puns` gives a type an *identity*, a name together with the identities of the types it is
 made of. An identity holds no layout, so that a type that holds itself through a generic type has
@@ -362,9 +418,9 @@ Bound each type parameter by `Pun`, or use the fixes above.
 #### How the derive names a type
 
 The derive writes the identity of a type as a literal that no path of the deriving crate can change,
-and names the crate by the inputs of its `StableCrateId`, which `rustc` keeps unique in a program.
-The [crate docs of `puns-derive`][puns-derive] state its parts, and where the derive cannot make
-one.
+and names the crate by the inputs of its `StableCrateId`. The [crate docs of
+`puns-derive`][puns-derive] state its parts, and where the derive cannot make one, and [What the
+derive trusts][soundness#what-the-derive-trusts] what it trusts of `rustc` there.
 
 [type-layout]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html
 [`size_of_val`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.size_of_val.html
@@ -387,6 +443,7 @@ one.
 [`as_bytes`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.as_bytes.html
 [`Dfa`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Dfa.html
 [`from_head`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.from_head.html
+[`head_mut`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.head_mut.html
 [`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/constant.UNSTABLE.html
 [`num`]: https://docs.rs/puns/0.3.0-beta.3/puns/num/index.html
 [`Pun`]: https://docs.rs/puns/0.3.0-beta.3/puns/trait.Pun.html
@@ -394,6 +451,7 @@ one.
 [`Spec`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Spec.html
 [`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Spec.html#method.maybe_uninit
 [`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Spec.html#method.stored_as
+[`tail_mut`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.tail_mut.html
 [`u8in`]: https://docs.rs/puns/0.3.0-beta.3/puns/num/struct.u8in.html
 [aims#checking-an-aim]: aims.md#checking-an-aim
 [api#initialized-bytes]: api.md#initialized-bytes
@@ -406,3 +464,4 @@ one.
 [soundness#the-tag-of-a-reprc-enum]: soundness.md#the-tag-of-a-reprc-enum
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [soundness#what-rust-documents]: soundness.md#what-rust-documents
+[soundness#what-the-derive-trusts]: soundness.md#what-the-derive-trusts

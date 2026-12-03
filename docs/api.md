@@ -72,8 +72,9 @@ view has its own `from_bytes` and `from_head` ([Views][macro@Pun#views]).
 
 ## Taking the front or the back
 
-[`head`], [`head_ref`] and [`head_mut`] take the first `size_of::<D>()` bytes of a typed value, or
-as many elements of a slice target as fit, and [`tail`], [`tail_ref`] and [`tail_mut`] the last.
+[`head`], [`head_ref`] and [`head_mut`] take the first `size_of::<D>()` bytes of a typed value, and
+[`tail`], [`tail_ref`] and [`tail_mut`] the last. A slice target of [`head_ref`] or [`head_mut`]
+takes as many elements as fit instead. The functions of the back need a sized source and target.
 Each byte order keeps the low half of a number at one end:
 
 ```rust
@@ -239,7 +240,8 @@ note: the above error was encountered while instantiating `fn pun_ref::<Header, 
 ```
 
 Where `u32` has alignment 4, byte 1 of the target is the first byte of padding after `kind`. The
-last note gives the line of the call, and the lines before it can be skipped. An optimized build may
+last note gives the line of the call, since each function evaluates its constant in its own body,
+for the types of that call, and the lines before it can be skipped. An optimized build may
 inline the function before it evaluates the constant, and its error then names only the types, as in
 `Plan::<Header, [u8; 8]>`. A debug build, such as that of `cargo build`, names the line. The message
 names the byte of the target where the cause is, if it is at one byte. It names only the first cause
@@ -269,7 +271,19 @@ the first or last for [`head`], [`tail`] and their forms.
 - *Sized source and target*: `S` and `D` are sized, since where the last bytes of an unsized `S`
   start is known only at run time, and an unsized `D` has no size to count back from the end of `S`.
 
-A larger source than the target gives this message:
+A smaller source is refused ("the source is smaller than the target"):
+
+```rust,compile_fail,E0080
+let n: u32 = puns::pun([1u8, 2, 3]);
+```
+
+Give it the size of the target:
+
+```rust
+assert_eq!(puns::pun::<[u8; 4], u32>([1, 2, 3, 0]), u32::from_ne_bytes([1, 2, 3, 0]));
+```
+
+A larger source gives this message:
 
 ```rust,compile_fail,E0080
 let pair: [u8; 2] = puns::pun([1u8, 2, 3]);
@@ -286,21 +300,57 @@ To fix it, take the first or last bytes:
 assert_eq!(puns::head::<[u8; 3], [u8; 2]>([1, 2, 3]), [1, 2]);
 ```
 
-The other messages, with their fixes:
+Where no length of a slice makes the sizes meet, the message is "the size of the source cannot be
+reached with elements of the trailing slice of the target":
 
-- "the source is smaller than the target": choose a target of the source's size.
-- "the size of the source cannot be reached with elements of the trailing slice of the target": take
-  the first or last bytes, as `head_ref::<[u8; 3], [[u8; 2]]>` does.
-- "the size of the source may not be a size of the target, depending on the length of its slice":
-  check it at run time with `try_pun_ref` or `try_pun_mut`.
-- "the source can be smaller than the target (if it has a slice, it may be empty)", from `head_ref`
-  or `head_mut`: read bytes with `from_head`, which checks the length.
+```rust,compile_fail,E0080
+let pairs: &[[u8; 2]] = puns::pun_ref(&[1u8, 2, 3]);
+```
+
+[`head_ref`] takes as many elements as fit:
+
+```rust
+let pairs: &[[u8; 2]] = puns::head_ref(&[1u8, 2, 3]);
+assert_eq!(pairs, &[[1, 2]]);
+```
+
+A source that ends with a slice gives "the size of the source may not be a size of the target,
+depending on the length of its slice", where only some lengths make the size of the target:
+
+```rust,compile_fail,E0080
+let bytes: &[u8] = &[1, 2];
+let pair: &[u8; 2] = puns::pun_ref(bytes);
+```
+
+Check it at run time:
+
+```rust
+assert_eq!(puns::try_pun_ref::<[u8], [u8; 2]>(&[1, 2]), Ok(&[1, 2]));
+```
+
+The functions of the back refuse an unsized target ("the target is unsized: its extent cannot be
+found from the end of the source"):
+
+```rust,compile_fail,E0080
+let last: &[u8] = puns::tail_ref::<[u8; 4], [u8]>(&[1, 2, 3, 4]);
+```
+
+Name its size, as an array:
+
+```rust
+let last: &[u8; 2] = puns::tail_ref(&[1u8, 2, 3, 4]);
+assert_eq!(last, &[3, 4]);
+```
+
+The pages of the functions show the other messages, with their fixes:
+
+- "the source can be smaller than the target (if it has a slice, it may be empty)", from the
+  functions of the front and the back ([`head_ref`]): take a larger source, or read bytes with
+  `from_head` or `from_tail`, which check the length.
 - "the source is unsized: where its last bytes start depends on its length, which is only known at
-  run time", from the functions of the back: use `from_tail` on bytes.
-- "the target is unsized: its extent cannot be found from the end of the source": name its size, as
-  an array (`tail_ref::<[u8; 4], [u8; 2]>`).
+  run time", from the functions of the back ([`tail_ref`]): use `from_tail` on bytes.
 - "the target is unsized: where it starts cannot be found from the end of the bytes", from
-  `from_tail`: use `from_head` or `from_bytes`.
+  [`from_tail`]: use `from_head` or `from_bytes`.
 
 ### Alignment
 
@@ -334,14 +384,28 @@ assert_eq!(puns::try_pun_ref::<[u8; 4], u32>(aligned), Ok(&0));
 assert_eq!(puns::try_pun_ref::<[u8; 4], u32>(shifted), Err(puns::Error::Alignment));
 ```
 
-For the functions of the front and the back, the message suggests `head` or `tail`, which copy, and
-`from_head` or `from_tail`.
+The functions of the front and the back check no address, and their message suggests other
+functions, since the checked functions of a whole value do not take a part of the source:
+
+```rust,compile_fail,E0080
+let n: &u16 = puns::tail_ref(&[0u8; 4]);
+```
+
+```text
+cannot pun: the target has a greater alignment than the source.
+Use `tail` to copy it, or `from_tail` to take it from bytes, whose address is checked at run time.
+```
+
+```rust
+assert_eq!(puns::tail::<[u8; 4], u16>([0, 0, 1, 0]), u16::from_ne_bytes([1, 0]));
+```
+
+[`head_ref`] and [`head_mut`] suggest `head` and `from_head`.
 
 ### Initialized bytes
 
 Every byte that `D` requires initialized is initialized in the covered bytes of every value of `S`
-([the example above](#compile-time-errors)). To fix it, declare the padding as a field, in each
-variant of an enum:
+([the example above](#compile-time-errors)). To fix it, declare the padding as a field:
 
 ```rust
 #[derive(puns::Pun)]
@@ -354,6 +418,34 @@ struct Header {
 
 let bytes: &[u8; 8] = puns::pun_ref(&Header { kind: 1, reserved: [0; 3], length: 2 });
 assert_eq!(bytes[..4], [1, 0, 0, 0]);
+```
+
+In an enum, the padding of any variant counts, since nothing tells a `Circle` from a `Rect` at
+compile time. Where `u16` has alignment 2, the byte after the tag of a `Circle` is padding:
+
+```rust,compile_fail,E0080
+#[derive(puns::Pun, Clone, Copy)]
+#[repr(u8)]
+enum Shape {
+  Circle { radius: u16 },
+  Rect(u8, bool),
+}
+
+let _: [u8; 4] = puns::pun(Shape::Rect(3, true));
+```
+
+Declare the padding of each variant as a field:
+
+```rust
+#[derive(puns::Pun, Clone, Copy)]
+#[repr(u8)]
+enum Shape {
+  Circle { reserved: u8, radius: u16 },
+  Rect(u8, bool, u8),
+}
+
+let bytes: [u8; 4] = puns::pun(Shape::Rect(3, true, 0));
+assert_eq!(bytes, [1, 3, 1, 0]);
 ```
 
 ### Proven target
@@ -467,11 +559,47 @@ assert_eq!((entry.range.b, entry.flags), (9, 7));
 ```
 
 It is also refused where it covers only a part of an enum ("an enum of the source is only partly
-covered by the `&mut`: what its tag says of the bytes on one side depends on the other"), of a union
-("a union of the source is only partly covered by the `&mut`: the field that its bytes hold depends
-on the bytes on both sides") or of a string ("a string of the source is only partly covered by the
-`&mut`: what is written must be valid with what follows it"). Take enums and unions whole; a string
-has no fix, since a write of other bytes could leave bytes that are not UTF-8.
+covered by the `&mut`: what its tag says of the bytes on one side depends on the other", as in the
+example of [`head_mut`]), or of a union ("a union of the source is only partly covered by the
+`&mut`: the field that its bytes hold depends on the bytes on both sides"):
+
+```rust,compile_fail,E0080
+use core::mem::MaybeUninit;
+
+#[derive(puns::Pun, Clone, Copy)]
+#[repr(C)]
+union Word {
+  whole: u16,
+  bytes: [u8; 2],
+}
+
+let _: &mut MaybeUninit<u8> = puns::head_mut(&mut Word { whole: 1 });
+```
+
+Take enums and unions whole:
+
+```rust
+#[derive(puns::Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(u8)]
+enum Shape {
+  Circle { radius: u16 },
+  Rect(u8, bool),
+}
+
+let mut shapes = [Shape::Rect(1, true), Shape::Circle { radius: 2 }];
+*puns::head_mut::<_, Shape>(&mut shapes) = Shape::Circle { radius: 5 };
+assert_eq!(shapes[0], Shape::Circle { radius: 5 });
+```
+
+A `&mut` that covers only a part of a string is refused too ("a string of the source is only partly
+covered by the `&mut`: what is written must be valid with what follows it"), as is a slice target of
+[`head_mut`] that could end within one. This has no fix, since a write of other bytes could leave
+bytes that are not UTF-8:
+
+```rust,compile_fail,E0080
+let text: &mut str = String::from("text").leak();
+let _: &mut [[u8; 2]] = puns::head_mut(text);
+```
 
 ### No eager aim
 

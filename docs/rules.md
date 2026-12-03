@@ -260,8 +260,7 @@ The state of a walk is one `u128`, so pack two numbers at bit 64, as `(kind << 6
 64-bit target each half is then one register, and an addition to the low half that cannot carry
 stays in it. [`ethernet.rs`] checks the IPv6 checksum behind any chain of extension headers this
 way, and [`codegen.rs`] shows its machine code. Each operation runs in the narrowest register that
-its range allows, but a comparison that held does not narrow a range, so a counter that only a
-condition bounds is computed on 128 bits.
+its range allows, though a condition does not yet narrow a range ([Not done yet][not_yet]).
 
 ## Limits of the evaluator
 
@@ -291,6 +290,7 @@ The derive reports an expression past a limit where it is, with the numbers.
 [layouts#padding-and-extent]: layouts.md#padding-and-extent
 [aims#regions]: aims.md#regions
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
+[not_yet]: not_yet.md
 [fn@crc32]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/fn.crc32.html
 [fn@sum16]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/fn.sum16.html
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
