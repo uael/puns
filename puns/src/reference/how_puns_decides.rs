@@ -13,6 +13,7 @@
 //! [aims#regions]: super::aims#regions
 //! [api#compile-time-errors]: super::api#compile-time-errors
 //! [layouts]: super::layouts
+//! [layouts#unions]: super::layouts#unions
 //! [not_yet]: super::not_yet
 //! [rules]: super::rules
 //! [rules#limits-of-the-evaluator]: super::rules#limits-of-the-evaluator

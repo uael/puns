@@ -163,7 +163,8 @@ fn each_operation_is_the_one_on_u128() {
 // -------------------------------------------------------------------------------------------------
 // Random expressions
 
-/// The size of the fields of the struct that the expressions read, which may be longer.
+/// The size of the fields of the struct that the expressions read. The struct may be longer, as an
+/// unsized struct that `be(..)` reads.
 const HEAD: usize = 40;
 const BYTES: usize = 64;
 

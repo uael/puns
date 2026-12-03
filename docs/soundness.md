@@ -74,9 +74,9 @@ So a type whose private fields keep an invariant that unsafe code relies on must
 and a derived type cannot guarantee a pattern as `str` does.
 
 Nor should a type whose parameters mark something about its values, such as a unit, an invariant
-lifetime or what a value was checked against. [`PhantomData`][layouts#maybeuninit-and-phantomdata]
-has no bytes, so types that differ only in such parameters convert to each other freely. The pun is
-sound, but the marker no longer means anything:
+lifetime or what a value was checked against. Types that differ only in such parameters [have the
+same layout][layouts#maybeuninit-and-phantomdata], so a pun between them is sound, but the marker no
+longer means anything:
 
 ```rust
 use core::marker::PhantomData;
@@ -118,12 +118,16 @@ arguments of its process, if they name a crate, are those of the `rustc` that co
 must not be implemented by hand.
 
 An attribute macro below `#[derive(Pun)]` runs after the derive read the item. The build fails if it
-adds, removes or renames a field or a variant, reorders the variants, or changes a discriminant or
-the type of a field, except that a field added to a union is accepted. Under a new order of the
-fields or a new `repr`, the layout is that of the type as compiled, or the build fails. Two changes
-are not caught: the offsets of a variant without a value to measure on, with the width of the tag of
-an enum none of whose variants has one; and the offsets of a struct or a union whose `repr(C)` it
-removes, then taken to hold in every compilation, which Rust does not promise.
+adds, removes or renames a field or a variant, or changes the type of a field, except that a field
+added to a union is accepted. In an enum with fields, it also fails if the macro changes a
+discriminant, or reorders variants whose discriminants are implicit. Under a new order of the fields
+or a new `repr`, the layout is that of the type as compiled, or the build fails. The macro can still
+change, without failing the build:
+
+- the offsets of a variant without a [sample][sample], and the width of the tag of an enum none of
+  whose variants has one, which are not checked;
+- the offsets of a struct or a union whose `repr(C)` it removes, which are then taken to hold in
+  every compilation, though Rust does not promise it.
 
 The [crate documentation of `puns-derive`][puns-derive] says how the derive meets each claim, and
 why a field added to a union is sound. [The derive against other paths and rewritten
@@ -173,11 +177,11 @@ version of `puns`.
 | `PhantomData<T>` has size 0 and alignment 1 | C [`PhantomData`, "Layout"][phantom layout] |
 
 Which bytes a union may hold is not decided ([Unions][layouts#unions]). An "option-like" enum, as
-[`core` defines it][abi compatibility], is ABI-compatible with the type that it holds, which gives
-its size but not its other variant. `Option<bool>` is one byte with `None` at 2 only because `rustc`
-does it today, and the documentation of `MaybeUninit` and `UnsafeCell` says that such layouts vary.
-So `puns` assumes these layouts and checks them when compiling ([What `puns`
-assumes][layouts#what-puns-assumes]).
+[`core` defines it][abi compatibility], is ABI-compatible with the type that it holds when that type
+is one of those of the `Option` row, which gives its size but not its other variant. `Option<bool>`
+is one byte with `None` at 2 only because `rustc` does it today, and the documentation of
+`MaybeUninit` and `UnsafeCell` says that such layouts vary. So `puns` assumes these layouts and
+checks them when compiling ([What `puns` assumes][layouts#what-puns-assumes]).
 
 ### What no documentation states
 
@@ -295,10 +299,11 @@ bytes under tree borrows, not under stacked borrows, and Rust has not decided it
 the first offset that its alignment allows, so its possible sizes are those of the orders, which
 `puns` tries up to a [bound][how_puns_decides#bounds-of-the-analysis]. Rust only bounds the offsets
 ([`r-layout.repr.rust.layout`][rust layout]). A compiler that put padding where no alignment needs
-it would give a size of no order, and the pun would fail to compile rather than change. The [record
-of verdicts][testing#the-record-of-verdicts] runs under [`-Zrandomize-layout`][randomize], which on
-`nightly-2026-11-17` only shuffles the order of the fields, so it changes no alignment
-([`rustc_abi`][shuffle]). Its comment says that it may do more in the future.
+it would give a size of no order, and the pun would fail to compile rather than change what it
+does. The [record of verdicts][testing#the-record-of-verdicts] runs under
+[`-Zrandomize-layout`][randomize], which on `nightly-2026-11-17` only shuffles the order of the
+fields, so it changes no alignment ([`rustc_abi`][shuffle]). Its comment says that it may do more in
+the future.
 
 [valid]: how_puns_decides.md#what-is-a-valid-value
 [rule]: rules.md
@@ -329,6 +334,7 @@ of verdicts][testing#the-record-of-verdicts] runs under [`-Zrandomize-layout`][r
 [`Pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
 [`zeroed`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.zeroed.html
 [puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.2/puns_derive/
+[sample]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#enums-with-fields
 [model types]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns-model/src/types.rs
 
 [rust-reference]: https://doc.rust-lang.org/1.99.0/reference/

@@ -17,7 +17,6 @@
 //! [macro@Pun#regions]: macro@Pun#regions
 //! [rules]: super::rules
 //! [soundness#eager-aims]: super::soundness#eager-aims
-//! [soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
 #![doc = include_str!("../../docs/aims.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

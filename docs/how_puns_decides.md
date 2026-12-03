@@ -30,9 +30,8 @@ eager [aim][aims] is not a requirement but a guarantee ([Eager aims][soundness#e
 
 A pun makes a `D` only from bytes that are a valid `D`, at an address [properly aligned] for `D` if
 it gives a reference, and the requirements of `D` hold if those of the source held. But a
-requirement never proves what another type guarantees, since two types have the same layout only if
-they require and guarantee the same values. Bytes that a struct requires to be ASCII are not a
-`str`, since code may have written 0xff to one of them after the check:
+requirement never proves what another type guarantees. Bytes that a struct requires to be ASCII are
+not a `str`, since code may have written 0xff to one of them after the check:
 
 ```rust,compile_fail,E0080
 use puns::Pun;
@@ -73,11 +72,11 @@ assert_eq!(text, "hi");
 
 At compile time, `puns` puts each pun in one of three kinds:
 
-- *Proven*: every value of the source is a valid target, and proves its requirements. Nothing is
-  checked at run time.
-- *Checked*: some values of the source are not valid targets, or may not meet its requirements. The
-  `try_` and `from_` functions check them at run time, and return an [`Error`] if the bytes fail. A
-  check never allocates and never panics.
+- *Proven*: every value of the source is a valid target, and proves the target's requirements.
+  Nothing is checked at run time.
+- *Checked*: some values of the source are not valid targets, or may not meet the target's
+  requirements. The `try_` and `from_` functions check them at run time, and return an [`Error`] if
+  the bytes fail. A check never allocates and never panics.
 - *Refused*: the pun does not compile. The pair can never be valid, or some part of it can be
   neither proven nor checked, such as a byte that may be padding in the source, or the pair needs a
   check and the function checks nothing.
@@ -94,7 +93,8 @@ A proven part is still read where it *shares a check* with a part that is not pr
 
 - The elements of an array share one check, so if one element needs a check, all are checked.
 - An enum whose variants are not all proven, or where some values of the source are not a tag, is
-  checked by its tag, then every field of its variant. A union is checked whole.
+  checked by its tag, then every field of its variant. The check of a union tries its fields in
+  order, up to one that the source proves whatever safe code writes ([Unions][layouts#unions]).
 - The parts past the first 1,024 that a check may test share one check ([Bounds of the
   analysis](#bounds-of-the-analysis)).
 - Every part of the target is checked where the source ends with a `str` and the target does not.
@@ -156,15 +156,16 @@ with, and a refused pun is a panic of it ([Compile-time errors][api#compile-time
 ### Bounds of the analysis
 
 Const evaluation is bounded ([Limits of Rust][rust_version_and_targets#limits-of-rust]), so the
-analysis stops at bounds, past which what is not proven is checked, or refused where it cannot be.
+analysis stops at bounds, past which what is not proven is checked, or refused where it cannot be,
+and nothing is proven wrongly.
 
 - **Nesting.** At most 31 levels of arrays, slices and structs around a scalar: `try_pun` of
   `[u8; 1]` as 31 nested arrays around a `bool` compiles, and as 32 is refused ("type is nested too
   deeply").
 - **Fields of a `Rust` struct.** Without the `unstable` feature, another type proves such a struct
   only if its fields have at most 1,024 possible offsets in all. `puns` tries every order of up to 6
-  fields that are not of size 0 and alignment 1. With more, unless no order needs padding, the
-  struct is proven only by itself.
+  fields that are not of size 0 and alignment 1. With more, unless no order needs padding, its size
+  is taken to depend on the order, so it proves and is proven only by itself.
 - **A scalar over several fields**, such as a `u16` over two `u8`s, is proven only if its values are
   found within 16,384 combinations of the ranges of those fields.
 - **A string over the source.** A `str`, or another type that an automaton accepts, is proven over
@@ -198,6 +199,7 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 [aims#regions]: aims.md#regions
 [api#compile-time-errors]: api.md#compile-time-errors
 [layouts]: layouts.md
+[layouts#unions]: layouts.md#unions
 [not_yet]: not_yet.md
 [rules]: rules.md
 [rules#limits-of-the-evaluator]: rules.md#limits-of-the-evaluator

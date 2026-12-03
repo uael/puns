@@ -43,14 +43,14 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   implement `Pun` yet. Planned: `Pun` for both.
 - **`repr(transparent)` enums with fields.** Rust gives such an enum the layout of its only field of
   nonzero size ([`r-layout.repr.transparent.layout-abi`]), but the derive reads it as an enum of the
-  `Rust` representation, so its puns compile only where `puns` [assumes][layouts#what-puns-assumes]
-  its layout. Planned: reading its field.
+  `Rust` representation, so without the `unstable` feature its puns compile only where `puns`
+  [assumes][layouts#what-puns-assumes] its layout. Planned: reading its field.
 - **A rule that two variants of a [view][macro@Pun#views] share.** Where neither variant accepts
   every value of the other, each computes the rule for bytes that fail it, unless a later variant
   computes it once for both. Planned: computing each such rule once.
-- **Checked front and back of a typed value** (`try_head` and so on). [`head`] and [`tail`] prove or
-  are refused, and only [`from_head`] and [`from_tail`] check, on bytes. Planned: forms of `head`
-  and `tail` that check what they cannot prove.
+- **Checked front and back of a typed value.** [`head`] and [`tail`] prove or are refused, and only
+  [`from_head`] and [`from_tail`] check, on bytes. Planned: forms of `head` and `tail` that check
+  what they cannot prove, such as `try_head`.
 - **A byte order that a value gives.** A type has one byte order, so today a view chooses between a
   type of each byte order ([Views][macro@Pun#views]). Planned: fields whose byte order a value
   gives.

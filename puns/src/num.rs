@@ -438,8 +438,8 @@ macro_rules! ints {
   )+};
 }
 
-/// Implements `From<$raw>` for each `$name: $raw`. `u24` and `u48` have none, since their `new`
-/// panics.
+/// Implements `From<$raw>` for each `$name: $raw`. `u24le`, `u24be`, `u48le` and `u48be` have
+/// none, since their `new` panics on a value that does not fit in 3 or 6 bytes.
 macro_rules! from {
   ($($name:ident: $raw:ident;)+) => {$(
     impl From<$raw> for $name {
@@ -711,10 +711,9 @@ mod seal {
 /// target.
 ///
 /// Its bytes are those of the `T`, never all zero, and its alignment is 1. `Option<NonZero<T>>`
-/// has the size of `T`, with `None` as zeros. `core`
-/// does not document this niche of the packed `core::num::NonZero` that it holds, so `puns` assumes
-/// it and checks it when compiling ([`Spec::stored_as`]). It is compared, ordered and formatted as
-/// its value.
+/// has the size of `T`, with `None` as zeros. `core` does not document this niche of the packed
+/// `core::num::NonZero` that it holds, so `puns` assumes it and checks it when compiling
+/// ([`Spec::stored_as`]). It is compared, ordered and formatted as its value.
 ///
 /// # Examples
 ///

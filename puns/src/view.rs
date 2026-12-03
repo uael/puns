@@ -395,9 +395,7 @@ where
 ///
 /// # Compile-time errors
 ///
-/// A call compiles only under the [compile-time
-/// conditions](crate::reference::api#compile-time-errors) of [`from_bytes`](crate::from_bytes) for
-/// the type of `I`.
+/// A call compiles only where [`from_bytes`](crate::from_bytes) compiles for the type of `I`.
 #[inline(always)]
 pub const fn decide<'a, V: ?Sized + Views, I: Index, const N: usize, const HEAD: bool>(
   known: &mut Known<'a, V, N, HEAD>,

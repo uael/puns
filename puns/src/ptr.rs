@@ -41,10 +41,12 @@ union Cast<A: Copy, B: Copy> {
 ///
 /// # Safety
 ///
-/// The caller must ensure that `T` is slice-tailed, and either that a `*const T` is represented as
-/// a `*const [u8]` of the tail length, as when [`verify`] accepted a probe of `T`, or that the
-/// caller is `verify`, a `*const T` has the size of a `*const [u8]`, and every byte of it is
-/// initialized.
+/// The caller must ensure that:
+///
+/// - `T` is slice-tailed.
+/// - Either a `*const T` is represented as a `*const [u8]` of the tail length, as when [`verify`]
+///   accepted a probe of `T`, or the caller is `verify`, a `*const T` has the size of a
+///   `*const [u8]`, and every byte of it is initialized.
 #[inline(always)]
 pub const unsafe fn raw_len<T: ?Sized>(ptr: *const T) -> usize {
   // SAFETY: The read reinterprets the bytes of `ptr` as a `*const [u8]`, which is valid if its
@@ -81,9 +83,11 @@ pub const unsafe fn raw_with_len<T: ?Sized>(ptr: *const T, len: usize) -> *const
 ///
 /// # Safety
 ///
-/// The caller must ensure that `T` is slice-tailed, and that `probe` is
-/// `core::ptr::slice_from_raw_parts(core::ptr::null(), PROBE_LEN)` cast to `*const T` with `as`
-/// casts only.
+/// The caller must ensure that:
+///
+/// - `T` is slice-tailed.
+/// - `probe` is `core::ptr::slice_from_raw_parts(core::ptr::null(), PROBE_LEN)` cast to
+///   `*const T` with `as` casts only.
 pub const unsafe fn verify<T: ?Sized>(probe: *const T) {
   const MESSAGE: &str = "unsupported compiler: unexpected wide pointer representation";
   assert!(size_of::<*const T>() == size_of::<*const [u8]>(), "{}", MESSAGE);
@@ -146,9 +150,11 @@ pub const fn from_raw_parts<T: ?Sized + Pun>(addr: *const u8, len: usize) -> *co
 ///
 /// # Safety
 ///
-/// The caller must ensure that `ptr` points to the start of a `T` whose bytes are all in one
-/// allocation, with its tail length if `T` is unsized, and that `T` has a field of type `F` at
-/// `offset`. The bytes need not be initialized or a valid `T`.
+/// The caller must ensure that:
+///
+/// - `ptr` points to the start of a `T` whose bytes are all in one allocation, with its tail length
+///   if `T` is unsized. The bytes need not be initialized or a valid `T`.
+/// - `T` has a field of type `F` at `offset`.
 #[inline(always)]
 pub const unsafe fn field<T: ?Sized + Pun, F: ?Sized + Pun>(
   ptr: *const T,
@@ -175,8 +181,8 @@ pub const unsafe fn field<T: ?Sized + Pun, F: ?Sized + Pun>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that `T` is `Sized`, or that it is slice-tailed and `probe`
-/// meets the requirements of [`verify`] for `T`.
+/// The caller must ensure that `T` is `Sized`, or that it is slice-tailed and `probe` meets the
+/// requirements of [`verify`] for `T`.
 pub const unsafe fn with_empty_tail<T: ?Sized>(addr: *const u8, probe: *const T) -> *const T {
   if size_of::<*const T>() == size_of::<*const u8>() {
     // A thin pointer: `T` is `Sized`, by contract on the caller, since a slice-tailed type has
@@ -220,9 +226,9 @@ pub const unsafe fn head_size<T: ?Sized>(probe: *const T) -> usize {
 }
 
 /// Returns whether `addr` is a multiple of `align`, a power of two. It reads the address as an
-/// integer, since `addr` and `align_offset` are not `const fn` on Rust 1.99, so CI does not check
-/// symbolic alignment under [Miri](crate::reference::testing#miri), and in `const` only a pointer
-/// made from an integer compiles.
+/// integer, since `addr` and `align_offset` are not `const fn` on Rust 1.99. In `const`, only a
+/// pointer made from an integer compiles. Symbolic alignment cannot follow the integer, so CI does
+/// not check it under [Miri](crate::reference::testing#miri).
 #[inline(always)]
 pub const fn is_aligned(addr: *const u8, align: usize) -> bool {
   // SAFETY: A pointer to a sized type has the size of a `usize` (see `from_raw_parts`). So the

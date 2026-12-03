@@ -5,7 +5,6 @@
 //! [offset_of]: macro@core::mem::offset_of
 //! [`size_of_val_raw`]: core::mem::size_of_val_raw
 //! [`align_of_val_raw`]: core::mem::align_of_val_raw
-//! [soundness#what-the-derive-trusts]: super::soundness#what-the-derive-trusts
 //! [testing#miri]: super::testing#miri
 //! [`Error`]: Error
 //! [`from_bytes`]: from_bytes

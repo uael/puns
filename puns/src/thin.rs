@@ -141,10 +141,14 @@ impl<T: ?Sized + Pun, M: Pun> Thin<T, M> {
   ///
   /// # Safety
   ///
-  /// The caller must ensure that `at` points, with the provenance of its bytes, to a `Thin<T, M>`
-  /// whose value, aligned, is valid as the referent of a `&T` with the length stored before it, and
-  /// that these bytes are not written for `'a`, except inside an `UnsafeCell`. A pointee of an
-  /// eager aim that `puns` checked is one.
+  /// The caller must ensure that:
+  ///
+  /// - `at` points, with the provenance of its bytes, to a `Thin<T, M>`.
+  /// - Its value, aligned, is valid as the referent of a `&T`, and the length stored before it, if
+  ///   `T` is unsized, is its tail length.
+  /// - These bytes are not written for `'a`, except inside an `UnsafeCell`.
+  ///
+  /// A pointee of an eager aim that `puns` checked meets them.
   ///
   /// # Examples
   ///

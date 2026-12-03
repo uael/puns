@@ -118,10 +118,12 @@
 //! const parameters, in order. Its lifetimes do not count.
 //!
 //! So two types that derive `Pun` have two identities, unless two copies of the derive in one
-//! compilation have hashes of 64 bits that collide. The derive reads the arguments of `rustc` on
-//! Windows, Apple systems, Linux, Android and the BSDs. CI runs it on Linux with glibc and with
-//! musl, and under Miri, and the other systems are not tested. Where it cannot read them as `rustc`
-//! does, a type that derives `Pun` has no identity, which only refuses:
+//! compilation have hashes of 64 bits that collide. The derive reads the arguments of `rustc` from
+//! its `std` on Windows, Apple systems and Linux with glibc, from `/proc/self/cmdline` on Linux
+//! with another C library (musl), Android and another system with a `/proc` of that format, and
+//! through `sysctl` on FreeBSD, DragonFly, NetBSD and OpenBSD. CI runs it on Linux with glibc and
+//! with musl, and under Miri, and the other systems are not tested. Where it cannot read them as
+//! `rustc` does, a type that derives `Pun` has no identity, which only refuses:
 //!
 //! - It cannot read them: where rust-analyzer expands the derive, on another system (illumos and
 //!   Solaris without such a `/proc`, Haiku, AIX), or where `/proc/self/cmdline` may be cut (a
@@ -2433,7 +2435,8 @@ fn read_aim(
          `puns::from_bytes` checks bytes, with the pointees of its eager aims in the bytes of the \
          value. The region is truncated if the fields that size the regions give more bytes than \
          the tail holds, and takes the rest of the tail if its expression fails. \
-         [`regions`]({DOCS}derive.Pun.html#regions) shows an example.\n\n# Errors\n\nReturns the error of `puns::from_bytes` if the bytes of the \
+         [`regions`]({DOCS}derive.Pun.html#regions) shows an example.\n\n# Errors\n\n\
+         Returns the error of `puns::from_bytes` if the bytes of the \
          region are not a value of that type.{check} It also compiles only under the \
          compile-time conditions of `puns::from_bytes` for the type of the region."
       );
@@ -2835,7 +2838,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     let expr = rust(&getter.expr, &fields, &root, repr.packed.is_some());
     let doc = format!(
       "Returns `{}`, computed from the fields of the value, as a `{}`. \
-       [`get`]({DOCS}derive.Pun.html#get) shows an example.\n\n# Panics\n\nPanics where the expression, evaluated as Rust code, panics, \
+       [`get`]({DOCS}derive.Pun.html#get) shows an example.\n\n# Panics\n\n\
+       Panics where the expression, evaluated as Rust code, panics, \
        such as on a division by zero.\n\n# Compile-time errors\n\nA call compiles only if each \
        field that the expression names is an unsigned integer, or a sized struct whose only \
        field with a size is one and is as large as the struct.",

@@ -38,7 +38,8 @@ impl Verdict {
     core::str::from_utf8(self.why.0.split_at(self.why.1).0).unwrap_or("(not UTF-8)")
   }
 
-  /// Returns whether `try_pun_ref` does not compile only because of an unspecified layout.
+  /// Returns whether the compile error of `try_pun_ref` is that of an unspecified layout, which
+  /// comes before the other faults of the relation.
   #[must_use]
   pub fn unspecified(&self) -> bool {
     self.why().contains(crate::UNSPECIFIED)

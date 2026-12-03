@@ -13,8 +13,9 @@
 //!
 //! - **No variant has values.** The enum has no tag.
 //! - **One variant has values**, and either no other variant is laid out or its fields start at 0.
-//!   The enum is a struct of its fields. `rustc` lays out a variant without values only if one of
-//!   its fields has a size, and fields at 0 mean that the niche, if any, is in its own fields.
+//!   The enum is a struct of its fields, as `Result<u32, Infallible>` is of its `u32`. `rustc`
+//!   lays out a variant without values only if one of its fields has a size, and fields at 0 mean
+//!   that the niche, if any, is in its own fields.
 //! - **A direct tag**, where no fields start at 0: every byte before the first field of any
 //!   variant, since `rustc` widens the tag to them, read as an integer of native byte order.
 //!   `enum { A(u16), B(u32) }` has a tag of 2 bytes whose high byte is 0. These bytes are read in
@@ -35,6 +36,10 @@
 //! states](crate::reference::soundness#what-no-documentation-states), and on the valid values of a
 //! layout being valid for `rustc`, as `Pun` promises, so that the tags of the other variants of a
 //! niche are not values of its field.
+//!
+//! ## The layout is the same at run time
+//!
+//! [The layout in const evaluation](crate::reference::soundness#the-layout-in-const-evaluation).
 //!
 //! ## One scalar tells the variant
 //!

@@ -27,6 +27,7 @@
 //! [in-place-unsafe]: InPlace#values-made-by-unsafe-code
 //! [`Pun`]: trait@Pun
 //! [`zeroed`]: zeroed
+//! [sample]: macro@Pun#enums-with-fields
 //! [`core`]: core
 //! [transmute]: core::mem::transmute#transmutation-between-pointers-and-integers
 //! [nonzero layout]: core::num::NonZero#layout-1

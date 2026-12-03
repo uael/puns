@@ -9,15 +9,16 @@
 //!
 //! # Ranges
 //!
-//! A value is known as two intervals, one for each half of a `u128` ([`Range`]). A read of `n`
-//! bytes or a checksum is any value of its width, a [`Crc`](layout::Crc) of 64 bits, a signed
-//! field of 128 bits, and an integer of variable length anything but a QUIC integer, of 62 bits. A
-//! read that succeeds, such as `be(at, 1)`, bounds a variable read at by [`SIZE_MAX`] for the rest
-//! of the expression ([`refine`]), but not after a part that may not have been computed
-//! ([`Part`]). This bounds the offset of a walk: the step of IPv6 reads at `start` before it adds
-//! to it, so `start + 8 + length * 8` does not carry. The state of a walk is a fixed point
-//! ([`fixed_point`]), since the limit on its steps ([Walks](crate::reference::rules#walks)) bounds
-//! nothing on 64 bits.
+//! A value is known as two intervals, one for each half of a `u128` ([`Range`]). A field, a read of
+//! `n` bytes, `crc32`, `sum16`, `fletcher16` and `adler32` are any value of their width, and `sum`
+//! is at most 255 times [`SIZE_MAX`]. A signed field is any value of 128 bits, and a
+//! [`Crc`](layout::Crc) any value of 64 bits. A QUIC integer is at most 62 bits, and another
+//! integer of variable length is any value. A read that succeeds, such as `be(at, 1)`, bounds a
+//! variable read at by [`SIZE_MAX`] for the rest of the expression ([`refine`]), but not after a
+//! part that may not have been computed ([`Part`]). This bounds the offset of a walk: the step of
+//! IPv6 reads at `start` before it adds to it, so `start + 8 + length * 8` does not carry. The
+//! state of a walk is a fixed point ([`fixed_point`]), since the limit on its steps
+//! ([Walks](crate::reference::rules#walks)) bounds nothing on 64 bits.
 //!
 //! # How an operation is computed
 //!

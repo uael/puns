@@ -1,9 +1,11 @@
 //! The analysis of a pun: relations between two [`Layout`]s, computed at compile time.
 //!
-//! [`analyze`] walks the layouts of a source and a target together, as the product of two
-//! automata, and decides what [The analysis](crate::reference::how_puns_decides#the-analysis)
-//! says: the [`Fit`] of their [extents](crate::reference::layouts#padding-and-extent), a
-//! [`Relation`], and, for a `&mut`, the reverse relation ([`mutable`], [`mutable_part`]). The
+//! [`analyze`] compares the layouts of a source and a target part by part, as [The
+//! analysis](crate::reference::how_puns_decides#the-analysis) says, walking both together as the
+//! product of two automata. It gives the [`Fit`] of their
+//! [extents](crate::reference::layouts#padding-and-extent) and a [`Relation`]: which values of the
+//! source the target accepts, and which leaves a check tests. For a `&mut`, the reverse relation
+//! tells whether what is written leaves a valid source ([`mutable`], [`mutable_part`]). The
 //! trailing padding of an unsized target is outside its extent, so `Plan::try_cast` checks that the
 //! source has room for it, and [`Layout::structure`] checks the size of an unsized struct against
 //! `size_of_val_raw`.
@@ -26,8 +28,8 @@
 //! niche of the target that the source variant holds as padding. Another source is related with the
 //! variants whose tags it may hold ([`relate_enum_from`]). A source enum is known by its tag and by
 //! the bytes that each variant with values initializes. Unions follow
-//! [Unions](crate::reference::layouts#unions) ([`relate_union_from`]), and the marks cannot tell
-//! the validation which fields to skip, so a union is checked whole.
+//! [Unions](crate::reference::layouts#unions) ([`relate_union_from`]). The marks cannot tell the
+//! validation which fields to skip, so a union is one leaf, whose check tries its fields in order.
 //!
 //! # What a check reads
 //!
@@ -37,6 +39,8 @@
 //! [`Marks`]. So each proof records whether such a check would read a byte that may be
 //! uninitialized in the source ([`Relation::unreadable`]), and a leaf both marked and unreadable is
 //! refused ([`Relation::settle`]).
+//!
+//! # Uninitialized bytes
 //!
 //! A [`Spec::maybe_uninit`] scalar is padding wherever a source is read: in [`atom_relation`], in a
 //! run of the target without constraints, in a pattern up to its end, and in [`Layout::segment`].
@@ -58,19 +62,20 @@
 //! [`mutable_part`] checks [Writes leave a valid
 //! source](crate::reference::api#writes-leave-a-valid-source): the reverse relation over the
 //! covered bytes is infallible, and nothing outside them depends on them ([`cut`]). It refuses a
-//! struct with a rule that does not read the bytes, and an enum all of whose variants accept what
-//! is written, which the model check counts as imprecise, never unsound.
+//! struct with a rule that does not read the bytes, and an enum that the bytes cover in part even
+//! if all its variants accept what is written, which the model check counts as imprecise, never
+//! unsound.
 //!
 //! # Rules
 //!
 //! Each rule of a struct is a leaf, proven as [Why the pair
-//! decides](crate::reference::how_puns_decides#why-the-pair-decides) states ([`proves_rule`]). The
-//! step of a proven aim at the cursor is still taken where a checked one follows it, so
-//! `Frame<Ipv4<Udp>>` proves the rules of `Frame<Ipv4>`, whose payload is a region of its bytes. A
-//! rule that reads the bytes of its struct reads its padding, so the same tests decide both
-//! ([`Cursor::padding_is_read`]).
+//! decides](crate::reference::how_puns_decides#why-the-pair-decides) states ([`proves_rule`]).
+//! `Frame<Ipv4<Udp>>` proves the rules of `Frame<Ipv4>`, since the payload of `Ipv4` is a region of
+//! its own bytes whatever its type. The step of a proven aim at the cursor is still taken where a
+//! checked one follows it. A rule that reads the bytes of its struct reads its padding, so the same
+//! tests decide both ([`Cursor::padding_is_read`]).
 //!
-//! # Layouts that Rust leaves to the compiler
+//! # Unspecified layouts
 //!
 //! Without the `unstable` feature ([`STRICT`]), a node that is not `fixed`
 //! ([`Stable`](crate::layout::Stable)) is *opaque* ([`Layout::is_opaque`]): one
@@ -78,14 +83,18 @@
 //! bytes are all of any value or all padding. It is proven as [How a part with an unspecified
 //! layout is proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven)
 //! states ([`equal`], [`relate_fields`]). What is not proven is [`Relation::unspecified`], which
-//! whatever reads a relation reads, the variants of a view and an enum or union checked whole
-//! included, so the marks are at places that every layout shares. Elsewhere:
+//! whatever reads a relation reads, the variants of a view and an enum or a union checked as one
+//! leaf included, so the marks are at places that every layout shares. An opaque part also limits
+//! the rest:
 //!
-//! - A check reads no byte that may hold another field ([`reads_moved`]).
+//! - A pun is refused where a check would read a byte that may hold another field
+//!   ([`reads_moved`]).
 //! - No rule is looked for in it ([`proves_rules`], [`covered`], [`same_elements`]).
 //! - A `&mut` covers it whole, by the same type, or not at all ([`cut`]).
-//! - A size that Rust does not specify needs the same type on both sides ([`sizes_kept`]).
-//! - The pointee of an eager aim has nothing to check in it ([`Layout::checks_kept`]).
+//! - A pun where either size is not the same in every layout compiles only between the same type
+//!   ([`sizes_kept`]).
+//! - The check of the pointee of an eager aim compiles only if no opaque part of it has something
+//!   to check ([`Layout::checks_kept`]).
 //! - [`zeroed`](crate::zeroed) refuses zeros that make an opaque part other than a struct or a
 //!   tuple (`Stable::specified`).
 
@@ -2706,8 +2715,8 @@ pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   Analysis { fit, relation, aligned, shift }
 }
 
-/// Returns whether [`mutable`] is false only because of an unspecified layout, without the
-/// `unstable` feature.
+/// Returns whether the reverse relation of [`mutable`] meets a part with an unspecified layout,
+/// which is possible only without the `unstable` feature.
 pub const fn mutable_unspecified(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
   STRICT
     && !matches!(fit.exact, Exact::Never(_))

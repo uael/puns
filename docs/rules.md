@@ -10,23 +10,24 @@ a [requirement][how_puns_decides#requirements], checked when a value is made fro
 by [`try_pun`] or [`from_head`], unless the source proves it.
 
 A rule is a Rust expression over the fields of its struct, constants, and the bytes of the value,
-with operators, `if`, blocks of `let`s and the [functions](#functions) below. It calls no other
-function, since its check is generic `const fn` code ([Limits of
-Rust][rust_version_and_targets#limits-of-rust]), except in a
-[constant](#literals-constants-and-operators).
+with operators, `if`, blocks of `let`s and the [functions](#functions) below. Outside a
+[constant](#literals-constants-and-operators), it calls no other function, since its check is
+generic `const fn` code ([Limits of Rust][rust_version_and_targets#limits-of-rust]).
 
 ## Values and types
 
 A rule means what the same Rust expression would mean if every integer were a `u128` and overflow
-checks were on ([How a rule fails](#how-a-rule-fails)), or it is refused. It is typed as in Rust: an
+checks were on ([How a rule fails](#how-a-rule-fails)), or it is refused, except `size_of_val(self)`
+([Fields in a rule](#fields-in-a-rule)). It is typed as in Rust: an
 `assert` is a `bool`, and a `size`, a `len`, a region or an aim an integer, so `flags & 1` is not an
 assertion, but `flags & 1 != 0` is.
 
 ## Fields in a rule
 
 A rule reads the integer fields of its struct (`u8`, `u16be`, `NonZero<u32>`, `i32`...), and sized
-structs whose one sized field is such an integer as large as the struct, by name or as `self.name`
-(`self.0`). It reads the fields of a field, or the elements of an array, with `le` and `be`. A
+structs whose only field with a size is such an integer as large as the struct, by name or as
+`self.name` (`self.0`). It reads the bytes of any field, such as the fields of a field or the
+elements of an array, with `le` and `be`. A
 signed integer is named only under a cast, as `off as u128`, which sign-extends it, so that
 `-1 as u128` is `u128::MAX`. A floating-point
 number, a `bool`, a `char` or an enum is refused, since its bits are not its value:
@@ -63,8 +64,9 @@ assert!(puns::from_bytes::<Level>(&[7]).is_ok());
 assert!(puns::from_bytes::<Level>(&[(-1i8).cast_unsigned()]).is_err());
 ```
 
-`size_of_val(self)` is the [extent][layouts#padding-and-extent] of the value, which a `size` or
-`len` rule cannot read, since it defines it. The derive reports one that does.
+`size_of_val(self)` is the [extent][layouts#padding-and-extent] of the value, which leaves out the
+padding after the trailing slice that Rust's `size_of_val` counts. A `size` or `len` rule cannot
+read it, since it defines it. The derive reports one that does.
 
 ## Literals, constants and operators
 
@@ -75,8 +77,9 @@ Besides its fields, a rule is made of:
   as a `u128`.
 - constants of an unsigned integer type: any expression that names no field, `let` or walk, which
   Rust computes as written, such as `MAX_LEN`, `size_of::<Header>()`, `offset_of!(Self, field)`, a
-  const parameter `N` or `self::f(3)` for a `const fn f`. Name such a function by its path, since
-  `f(3)` is taken for a [function of rules](#functions).
+  const parameter `N`, a cast of a constant (`-1i8 as u8`, `'a' as u32`) or `self::f(3)` for a
+  `const fn f`. Name such a function by its path, since `f(3)` is taken for a [function of
+  rules](#functions), and refused if it is not one.
 - the operators `+ - * / % & | ^ << >> == != < <= > >= && || !`. On an integer, `!` is a bitwise not
   (`!3` is `0xffff..fffc`), and on a `bool` a logical not.
 - casts: `as u8`, `as u16`, `as u32`, `as u64` and `as usize` keep the low bits, with the width of
@@ -161,8 +164,9 @@ have padding in the source.
   (RFC 9000) has 1, 2, 4 or 8 bytes, as its two high bits say. VLQ is big-endian base 128 (ASN.1 tag
   numbers and object identifiers). `leb128_len(offset)`, `quic_len(offset)` and `vlq_len(offset)`
   give its length in bytes. They fail if the integer does not end within the value, or does not fit
-  in a `u128`, and read a longer encoding than needed as it is. LEB128 is read up to 19 bytes, and a
-  longer one fails even if its value fits.
+  in a `u128`, and read a longer encoding than needed as it is, which a rule such as
+  `leb128_len(1) <= 4` can refuse. LEB128 is read up to 19 bytes, the most that a `u128` needs, and
+  a longer one fails even if its value fits.
 - `crc32(start, end)`: the Ethernet CRC-32 of the bytes from `start` to `end`, as
   [`crc32`][fn@crc32] computes it.
 - `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`: a CRC of 1 to 64 bits whose input and
@@ -230,8 +234,9 @@ assert!(puns::from_bytes::<Header>(&wrong).is_err());
 long as `COND` holds: an offset after options, at the end of a chain of headers or of a string. The
 offset of the first "type, length, value" whose type is 0 is
 `walk(0, |at| be(at, 1) != 0, |at| at + 2 + be(at + 1, 1))`. Walks may nest. A walk fails if `COND`
-or `NEXT` fails, or if `COND` still holds after `8 * size + 128` steps, where `size` is
-`size_of_val(self)`, or the bytes left in the input for a `size` or `len` rule. So a walk always
+or `NEXT` fails, or if `COND` still holds after `8 * size + 128` steps, one for each bit of the
+bytes it may read and of a `u128` (`usize::MAX` where that number does not fit in a `usize`). `size`
+is `size_of_val(self)`, or the bytes left in the input for a `size` or `len` rule. So a walk always
 ends, and a walk over the bits of a field fits any value. The size of a zero-terminated string is a
 walk:
 
@@ -260,15 +265,19 @@ condition bounds is computed on 128 bits.
 
 ## Limits of the evaluator
 
-An expression has:
+The validation applies each operation in a function of its own, down a tree of the operations,
+which the first two limits keep shallow. It holds each value and name in a field of its own, which
+the optimizer keeps in registers, so the last two limits keep them few. An expression has:
 
 - at most 256 operations;
 - at most 4 walks nested in each other;
-- a stack of at most 16 values: `a + (b + (c + d))` needs 4, `a + b + c + d` 2, and each `else if`
-  of a chain 2 more, so a chain of 8 conditions needs 17;
+- a stack of at most 16 values: `a + (b + (c + d))` needs 4, which a `let` or another order saves,
+  as `a + b + c + d` needs 2. An `if` keeps its condition and its first branch's value while it
+  computes the other, so each `else if` of a chain needs 2 more: a chain of 7 conditions needs 15,
+  and one of 8 needs 17;
 - at most 8 names at once, its `let`s and the parameters of its walks.
 
-The derive reports an expression past a limit where it is.
+The derive reports an expression past a limit where it is, with the numbers.
 
 [`codegen.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/codegen.rs
 [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/ethernet.rs

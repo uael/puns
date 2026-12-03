@@ -15,7 +15,7 @@ three rows.
 | dereferencing a raw pointer in a `const fn` | [1.58][1.58] |
 | [`offset_of!`][offset_of] on sized fields, also in unsized structs | [1.77][1.77] |
 | inline `const { .. }` in generic code | [1.79][1.79] |
-| `&raw const`, which [the derive][soundness#what-the-derive-trusts] uses instead of `offset_of!` | [1.82][1.82] |
+| `&raw const`, which [the derive][derive-offsets] uses instead of `offset_of!` | [1.82][1.82] |
 | `&mut` in a `const fn` | [1.83][1.83] |
 | [`size_of_val_raw`] and [`align_of_val_raw`] in `const` | [1.99][1.99] |
 
@@ -85,7 +85,7 @@ What `unsafe` code assumes of the target (the alignment of a primitive, the widt
 [1.83]: https://blog.rust-lang.org/2024/11/28/Rust-1.83.0/
 [1.99]: https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/
 
-[soundness#what-the-derive-trusts]: soundness.md#what-the-derive-trusts
+[derive-offsets]: https://docs.rs/puns-derive/0.3.0-beta.2/puns_derive/#sizes-and-offsets
 [testing#miri]: testing.md#miri
 [`long_running_const_eval`]: https://doc.rust-lang.org/1.99.0/rustc/lints/listing/deny-by-default.html#long-running-const-eval
 [`LINT_TERMINATOR_LIMIT`]: https://github.com/rust-lang/rust/blob/1.99.0/compiler/rustc_const_eval/src/const_eval/machine.rs

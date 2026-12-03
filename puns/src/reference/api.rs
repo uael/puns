@@ -24,6 +24,7 @@
 //! [macro@Pun#compile-time-errors]: macro@Pun#compile-time-errors
 //! [macro@Pun#views]: macro@Pun#views
 //! [aims]: super::aims
+//! [aims#bounds-of-a-check]: super::aims#bounds-of-a-check
 //! [aims#reading-a-pointee]: super::aims#reading-a-pointee
 //! [crate#going-further]: crate#going-further
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
@@ -35,6 +36,7 @@
 //! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [layouts#the-same-type]: super::layouts#the-same-type
 //! [layouts#uninhabited-types]: super::layouts#uninhabited-types
+//! [not_yet]: super::not_yet
 //! [rust_version_and_targets#limits-of-rust]: super::rust_version_and_targets#limits-of-rust
 //! [rust_version_and_targets#minimum-rust-version]: super::rust_version_and_targets#minimum-rust-version
 //! [soundness#eager-aims]: super::soundness#eager-aims

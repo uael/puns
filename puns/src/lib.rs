@@ -320,6 +320,23 @@ pub use layout::{crc32, sum16};
 /// assert_eq!(puns::from_head::<Record>(&[2, 0, 3, b'a']).err(), Some(puns::Error::Size));
 /// ```
 ///
+/// Two numbers of two bytes each are four bytes:
+///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct List {
+///   count: u8,
+///   #[pun(len = count)]
+///   numbers: [u16be],
+/// }
+///
+/// let (list, rest) = puns::from_head::<List>(&[2, 0, 1, 0, 2, 9]).unwrap();
+/// assert_eq!((list.numbers.len(), rest), (2, &[9][..]));
+/// ```
+///
 /// ## Aims
 ///
 /// A struct declares its [aims](crate::reference::aims) with `pointer` on a field and `regions` on
@@ -327,9 +344,9 @@ pub use layout::{crc32, sum16};
 /// which stores the length of an unsized `T` before it. Both options write an aim as the name and
 /// the type of the pointee. A region is `eager` or `lazy` (the default), and a pointer is always
 /// eager. The field of an eager aim is an [`InPlace<T>`](InPlace), a `T` in the layout and in
-/// rules. A pointer may say `shared` first: its pointee may be reached by other aims, or lie within
-/// the struct, and [`aim_mut`] does not write it. With a name, a method as visible as the field
-/// reads the pointee:
+/// rules. A pointer may say `shared` first ([The order of the
+/// pointees](crate::reference::aims#the-order-of-the-pointees) says what it allows). With a name, a
+/// method as visible as the field reads the pointee:
 ///
 /// - eager: `const fn name(&self) -> &Type`, safe and without a check, and a field `name` of the
 ///   constant `AIMS` ([`AimOf`]).
@@ -338,9 +355,9 @@ pub use layout::{crc32, sum16};
 ///
 /// The derive compiles an aim whose size is what its pointee stores only if the pointee is sized,
 /// a [`Thin`], or stores its length in a `size` or `len` rule that reads no byte by offset. A
-/// method of a region, where used, compiles only if the region's type meets the compile-time
-/// conditions of [`from_bytes`], and the struct has no padding before its trailing slice, which
-/// without the `unstable` feature must hold in every layout that Rust allows.
+/// method of a lazy region, where used, compiles only if the region's type meets the compile-time
+/// conditions of [`from_bytes`], and [`as_bytes`] of the struct compiles, since the method reads
+/// the struct's bytes. So the struct has no padding, except after a trailing slice.
 ///
 /// ### `pointer`
 ///
@@ -471,8 +488,10 @@ pub use layout::{crc32, sum16};
 /// `#[pun(bound(T: Trait, ..))]`, on a struct, an enum with fields that is not a view, or a union:
 /// the bounds of the implementation of `Pun`, besides those of the type. They replace the bounds
 /// that the derive finds: `Pun` on each field type, and [`Pointee`] on each pointee type, that
-/// depends on a type parameter, except a field type that names the type being derived. The derive
-/// still requires each typed region's type to be `Pun`, and a struct that is neither `repr(C)` nor
+/// depends on a type parameter. One that names the type being derived gets none, since its bound
+/// would require the type itself to be `Pun`, a cycle that the compiler does not resolve. So a
+/// parameter of a recursive type states the bounds that its fields need. The derive still requires
+/// each typed region's type to be `Pun`, and a struct that is neither `repr(C)` nor
 /// `repr(transparent)` to be `Sized`. The bounds are written as given, so a bound that the type
 /// already states is not repeated there.
 ///
@@ -957,6 +976,12 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// assert_eq!((near.off.get(), *near.pointee()), (-2, 7));
 /// // Without the pointee in the bytes that are checked.
 /// assert!(puns::from_bytes::<Near16>(&puns::as_bytes(&words)[2..]).is_err());
+/// ```
+///
+/// Its field is private, so safe code cannot make one:
+///
+/// ```compile_fail,E0423
+/// let _ = puns::InPlace(-2i16);
 /// ```
 #[repr(transparent)]
 pub struct InPlace<T: ?Sized>(T);
@@ -2542,7 +2567,12 @@ pub const fn head<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
 /// [Taking the front or the back](crate::reference::api#taking-the-front-or-the-back) shows a
 /// real use: the low half of a big-endian number.
 ///
-/// A pun that needs a check is refused, as by [`pun`].
+/// A pun that needs a check is refused, as by [`pun`]:
+///
+/// ```compile_fail,E0080
+/// // Not every `u8` is a `bool`.
+/// let _: bool = puns::tail::<[u8; 2], bool>([1, 7]);
+/// ```
 ///
 /// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
@@ -2673,8 +2703,9 @@ const unsafe fn pun_unchecked<S: Copy, D: Copy>(value: S) -> D {
 ///
 /// The returned reference points to the same bytes as `value`. If `D` ends with a slice, its length
 /// is chosen so that the result covers the same bytes as `value`, up to the end of the slice of
-/// `value`, or is 0 if its elements have size 0. Nothing is checked at run time: a pun that needs a
-/// check is refused, and [`try_pun_ref`] makes that check.
+/// `value`. Padding after that slice is not included. If the elements of the slice have size 0,
+/// every length covers these bytes, and the length is 0. Nothing is checked at run time. A pun that
+/// needs a check is refused, and [`try_pun_ref`] makes that check.
 ///
 /// # Compile-time errors
 ///
@@ -2910,7 +2941,19 @@ pub const fn tail_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 ///
 /// A `&mut` through which a value that is not a valid source could be written is refused, as by
 /// [`pun_mut`], and so is one that covers an enum only partly ([its message and fix][writes leave a
-/// valid source]).
+/// valid source]):
+///
+/// ```compile_fail,E0080
+/// #[derive(puns::Pun)]
+/// #[repr(u8)]
+/// enum Shape {
+///   Circle { radius: u16 },
+///   Rect(u8, bool),
+/// }
+///
+/// // Only the tag of the shape, without the fields of its variant.
+/// let _: &mut u8 = puns::head_mut(&mut Shape::Rect(1, true));
+/// ```
 ///
 /// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
@@ -3023,7 +3066,12 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 /// ```
 ///
 /// A byte that may be padding in the source is refused, as by [`as_bytes`], since no check reads
-/// it.
+/// it:
+///
+/// ```compile_fail,E0080
+/// // One byte of the source is padding, whatever the order of its fields.
+/// let _ = puns::try_pun_ref::<_, [u8; 4]>(&(0u8, 0u16));
+/// ```
 ///
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirement]: crate::reference::how_puns_decides#requirements
@@ -3098,7 +3146,12 @@ pub const fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Result<
 /// ```
 ///
 /// A `&mut` through which a value that is not a valid source could be written is refused, as by
-/// [`pun_mut`], even after a check.
+/// [`pun_mut`], even after a check:
+///
+/// ```compile_fail,E0080
+/// // A `u8` can be written through the result, which a `bool` cannot hold.
+/// let _ = puns::try_pun_mut::<bool, u8>(&mut true);
+/// ```
 ///
 /// [the analysis]: crate::reference::how_puns_decides#the-analysis
 /// [compiles]: crate::reference::api#compile-time-errors
@@ -3759,7 +3812,12 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&[u8], &D), Err
 /// );
 /// ```
 ///
-/// A target with padding is refused, as by [`from_bytes_mut`].
+/// A target with padding is refused, as by [`from_bytes_mut`]:
+///
+/// ```compile_fail,E0080
+/// // A `(u8, u16)` has a byte of padding.
+/// let _ = puns::from_head_mut::<(u8, u16)>(&mut [0; 4]);
+/// ```
 ///
 /// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::api#compile-time-errors
@@ -3822,7 +3880,12 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
 /// );
 /// ```
 ///
-/// A target with padding is refused, as by [`from_bytes_mut`].
+/// A target with padding is refused, as by [`from_bytes_mut`]:
+///
+/// ```compile_fail,E0080
+/// // A `(u8, u16)` has a byte of padding.
+/// let _ = puns::from_tail_mut::<(u8, u16)>(&mut [0; 4]);
+/// ```
 ///
 /// [inhabited target]: crate::reference::api#inhabited-target
 /// [compiles]: crate::reference::api#compile-time-errors

@@ -13,7 +13,7 @@ functions, and how it was measured.
 `zerocopy` and `bytemuck` decide from each type on its own, so with them `&[Switch]` as `&[bool]` is
 checked, though every `Switch` is 0 or 1. `puns` proves it from the two types. On 2026-11-21, these
 functions were compiled with `zerocopy` 0.8.63, `bytemuck` 1.25.2 and `rustc` 1.100.0, for
-`aarch64-apple-darwin`, with `lto = true` and `codegen-units = 1`, by
+`aarch64-apple-darwin`, in a crate of their own with `lto = true` and `codegen-units = 1`, by
 `cargo rustc --release --lib -- --emit asm`. The revision of `puns` is not recorded, and the
 assembly is not in the repository:
 
@@ -112,18 +112,18 @@ time, and the two CRC-16s a byte at a time with a table, so their rows compare t
 `puns` checks a slice in blocks of up to 64 bytes without a branch where its elements are 1 to 16
 bytes of scalars, structs and arrays of at most 16 elements, hold no eager aim, and have no rule
 that reads bytes by offset, divides, or computes a variable-length integer, a checksum, a pattern or
-a walk. Other elements, such as an enum, are checked one at a time, so a slice of `MaybeFlag`, whose
-tag is a niche in a `bool`, is slower than by hand.
+a walk. Other elements, such as an enum with fields, are checked one at a time, so a slice of
+`MaybeFlag`, whose tag is a niche in a `bool`, is slower than by hand.
 
 ## Build time
 
 The time of the analysis grows with the number of fields, variants, ranges of values and states of
 an automaton ([Bounds of the analysis][how_puns_decides#bounds-of-the-analysis]).
 `cargo xtask build-time` ([`xtask/src/build_time.rs`][build-time]) builds a crate that uses `puns`,
-and prints the best of 3 builds, in seconds. These times were measured on 2026-11-21, with the
-library of [#25][pull-25] (commit [`4176671`][commit]), which `main` does not hold, `rustc` 1.100.0,
-on an Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a load average between 3.9 and 4.3. The
-output of these builds is not in the repository.
+and prints the best of 3 builds of that crate alone, in seconds. These times were measured on
+2026-11-21, with the library of [#25][pull-25] (commit [`4176671`][commit]), which `main` does not
+hold, `rustc` 1.100.0, on an Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a load average
+between 3.9 and 4.3. The output of these builds is not in the repository.
 
 Each struct has five fields, among them an enum and a `bool`. Reading each of 100 structs from bytes
 adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms per pair of types.

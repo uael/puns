@@ -29,10 +29,11 @@ the bytes, since pointees share no byte unless a shared aim reaches them ([The o
 pointees](#the-order-of-the-pointees)).
 
 A value that holds an eager aim exists only where its pointee was checked, so a safe method reads
-the pointee without a check ([Eager aims][soundness#eager-aims]). Only the same aim of the source,
-with a pointee of the same [identity][layouts#the-same-type], proves one, so a `Pair<O: Pun>` that
-points at a `Pair<O>` proves itself, but not with an unbounded `O`. A union holds no eager aim,
-since which field its bytes are would depend on pointees checked after it.
+the pointee without a check ([Eager aims][soundness#eager-aims]). Only the same aim at the same
+place of the source, with a pointee of the same [identity][layouts#the-same-type], proves one, since
+that pointee was checked where the source was made. So a `Pair<O: Pun>` that points at a `Pair<O>`
+proves itself, but not with an unbounded `O`. A union holds no eager aim, since which field its
+bytes are would depend on pointees checked after it.
 
 ### Bounds of a check
 
@@ -48,8 +49,8 @@ nest as deep as the parts allow.
 
 The pointees of the aims at a stored place are in the *order of a copy*: depth first, each value
 before its pointees, the elements of a list in order. In a struct, the pointees of its fields' aims
-come first, in field order, then those of its own aims. What a pointee stores before its value, and
-the pointees of its aims, come before it.
+come first, in field order, then those of its own aims. What a pointee stores before its value is
+checked first, so the pointee of an aim held there comes before the pointee that stores it.
 
 Each pointee starts at or after the end of every one before it, and of the value that the check
 reads (after it, or before it for [`from_tail`]), with any bytes between. So these pointees share no
@@ -58,16 +59,17 @@ bytes that one check accepted, a pointee is reached through its aim only, unless
 reaches overlaps it.
 
 An aim declared `shared` may lead anywhere in the bytes, to a pointee that other aims reach. What it
-reaches is checked once for each path, in a check of its own. So [`aim_mut`] does not compile for a
-shared aim, and a cycle through shared aims, or many paths to one pointee, end with
-[`Error::Limit`].
+reaches is checked once for each path, in a check of its own, since telling a second path from a
+second aim would take a memory of the bytes checked, which a check does not keep. So [`aim_mut`]
+does not compile for a shared aim, and a cycle through shared aims, or many paths to one pointee,
+end with [`Error::Limit`].
 
 ## Regions
 
-A *region* is a named range of the last field of a struct, at the cursor: regions follow each other,
-each as large as its size rule or its type says, and the last one without a size takes the rest
-([`regions`][macro@Pun#regions]). A lazy region requires only that it fits in the tail, and that the
-length it stores, if any, which places the next, is read.
+A *region* is a named range of the last field of a struct, at the cursor, sized as
+[`regions`][macro@Pun#regions] says. A lazy region requires only that its size can be computed and
+that it fits in the tail, aligned for its type. A proof compares only the alignment of its type, and
+the type itself where the region stores its size.
 
 A struct may hold both regions and pointers, and so may the pointee of a region. The read of a
 region with a type checks it as [`from_bytes`] does. Since safe code may write the fields after the
@@ -79,9 +81,8 @@ lead to one pointee, and a pointer of a region into a later region.
 ## Reading a pointee
 
 The derive writes a method that reads the pointee of each named aim, and finds it as the check does.
-That of an eager aim is safe and checks nothing ([The provenance of a reference to a value with an
-eager aim][soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]). Unsafe code that
-owns the bytes writes a pointee with [`aim_mut`], and names the aim as [`AimOf`] says.
+Unsafe code that owns the bytes writes a pointee with [`aim_mut`], and names the aim as [`AimOf`]
+says.
 
 ```rust
 use puns::{InPlace, Pun};
@@ -126,4 +127,3 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#regions
 [rules]: rules.md
 [soundness#eager-aims]: soundness.md#eager-aims
-[soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: soundness.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
