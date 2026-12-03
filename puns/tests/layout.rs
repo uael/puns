@@ -4,8 +4,12 @@
 // Not for Miri: the layouts are constants, which the compiler evaluates, not Miri.
 #![cfg(not(miri))]
 #![expect(
+  dead_code,
+  unused_imports,
   clippy::items_after_statements,
-  reason = "each test is an example of the documentation, read from top to bottom"
+  clippy::should_panic_without_expect,
+  reason = "each test is an example of the documentation, read from top to bottom, which declares \
+            what it explains whether or not it uses it"
 )]
 
 #[test]

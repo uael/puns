@@ -865,6 +865,7 @@ pub struct Enum {
   pub(crate) union: bool,
 }
 
+#[doc(hidden)]
 impl Enum {
   /// Returns the enum that `repr(C)`, `repr(u8)` or another integer type, or both, specify, laid
   /// out as RFC 2195 describes.
@@ -1055,6 +1056,7 @@ impl Tags {
   }
 }
 
+#[doc(hidden)]
 impl Variant {
   /// Returns the variant whose tag is `tag`, and whose fields are `layout`.
   ///
@@ -1204,6 +1206,7 @@ pub struct Field {
   pub(crate) restricted: bool,
 }
 
+#[doc(hidden)]
 impl Field {
   /// Returns the field at `offset` in its struct, of the layout `layout`.
   #[inline]
@@ -1317,6 +1320,7 @@ fn pin<T>(_: T) {}
 /// feature changes.
 pub const UNSTABLE: bool = cfg!(feature = "unstable");
 
+#[doc(hidden)]
 impl Layout {
   /// The types whose functions the derive calls to make a layout, pinned to the types of this
   /// crate.
@@ -3986,6 +3990,7 @@ impl Unsigned for u64 {}
 impl Unsigned for u128 {}
 impl Unsigned for usize {}
 
+#[doc(hidden)]
 impl Op {
   /// Returns `Op::Matches` of `dfa`, after checking that `dfa` is well formed.
   ///
@@ -4528,6 +4533,7 @@ pub enum Checksum {
   Adler32,
 }
 
+#[doc(hidden)]
 impl Checksum {
   const fn compute(self, bytes: &[u8]) -> u128 {
     let (modulo, mut first, mut second, mut i) = match self {
@@ -4566,6 +4572,7 @@ pub enum Varint {
   Vlq,
 }
 
+#[doc(hidden)]
 impl Varint {
   /// Returns the value of the integer at `ptr`, of at most `size` bytes, and its length in bytes.
   ///
@@ -4733,6 +4740,7 @@ pub enum Check {
   Lazy,
 }
 
+#[doc(hidden)]
 impl Aim {
   /// Returns an aim at a `T`, the `Pointee` of the item of its rule in the list `Pun::Rules`.
   ///
@@ -4829,6 +4837,7 @@ const fn ops_read_bytes(ops: &[Op]) -> bool {
   false
 }
 
+#[doc(hidden)]
 impl Rule {
   pub(crate) const fn ops(&self) -> Option<&'static [Op]> {
     match *self {
