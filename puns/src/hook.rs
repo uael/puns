@@ -1,12 +1,11 @@
 //! The verdicts of the analysis, for the model check of `puns-model`.
 //!
-//! Each function of this module makes the same checks as the public function of the same name.
-//! Where the public function does not compile, this one returns `None` instead. [`frames`] gives
-//! what the validation counts of the frames of a check in a `const`, which `tests/frames.rs`
-//! compares with what `rustc` counts.
+//! Each function makes the checks of the public function of its name, and returns `None` where
+//! that one does not compile. [`frames`] gives what the validation counts of the frames of a check
+//! in a `const`, which `tests/frames.rs` compares with what `rustc` counts.
 //!
-//! This module is not part of the API. It is compiled only with the `verdict` feature, which only
-//! tests may enable, and which changes nothing else.
+//! The module is not part of the API, and is compiled only with the `verdict` feature, which only
+//! tests may enable and which changes nothing else.
 
 use crate::{
   Error, MESSAGE_LEN, Need, Plan, Pointee, Pun, Root, pun_unchecked,
@@ -33,8 +32,7 @@ pub struct Verdict {
   pub pun_mut: bool,
   /// Whether [`try_pun_mut`](crate::try_pun_mut) compiles.
   pub try_pun_mut: bool,
-  /// The message of the compile error of `try_pun_ref`, and its length. The length is 0 if
-  /// `try_pun_ref` compiles.
+  /// The message of the compile error of `try_pun_ref`, and its length, 0 if it compiles.
   why: ([u8; MESSAGE_LEN], usize),
 }
 

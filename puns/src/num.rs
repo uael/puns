@@ -43,16 +43,16 @@
 //!
 //! # Constant types and ranges
 //!
-//! A *constant type* is an integer whose only valid value is its parameter `V`: [`u8c<V>`](u8c),
-//! and one for each unsigned type above, such as [`u32bec<V>`](u32bec). It holds a magic number, a
-//! version or a type tag. A pun of it as its unsigned type, such as `u32bec<V>` as `u32be`, is
+//! A *constant type*, for a magic number, a version or a type tag, is an integer whose only valid
+//! value is its parameter `V`: [`u8c<V>`](u8c), and one for each unsigned type above, such as
+//! [`u32bec<V>`](u32bec). A pun of it as its unsigned type, such as `u32bec<V>` as `u32be`, is
 //! proven, since `V` is a valid value of that type.
 //!
 //! [`u8in<MIN, MAX>`](u8in) is a `u8` from `MIN` to `MAX`.
 //!
-//! Constant types and `u8in` [guarantee] their values: their field is private, and a value is made
-//! only by their constructors or by a pun that proves or checks its bytes. So a pun can rely on
-//! them, as it cannot on a [requirement].
+//! Constant types and `u8in` [guarantee] their values: their field is private, and only their
+//! constructors or a pun that proves or checks the bytes make a value. So a pun can rely on them,
+//! as it cannot on a [requirement].
 //!
 //! ```
 //! use puns::{Pun, num::{u16be, u32bec}};
@@ -732,9 +732,9 @@ ordered!(i16le i16be i32le i32be i64le i64be i128le i128be);
 /// An integer of this module that has a form that is not zero, a [`NonZero`]: the signed and
 /// unsigned integers of 2, 4, 8 and 16 bytes, of either byte order. Sealed.
 ///
-/// Each is a byte array of its size, valid for any initialized bytes, and its `Stored` is the
-/// `core::num::NonZero` of the same size, valid for any bytes that are not all zero: what
-/// [`NonZero::new`] and [`NonZero::get`] rely on, which only this module implements.
+/// Each is a byte array of its size, valid for any initialized bytes, whose `Stored` is the
+/// `core::num::NonZero` of that size, valid for any bytes not all zero. [`NonZero::new`] and
+/// [`NonZero::get`] rely on this, which only this module implements.
 ///
 /// # Examples
 ///
@@ -764,11 +764,11 @@ mod seal {
 /// A `T` of this module that is not zero: an integer of a fixed byte order without the value 0,
 /// as [`core::num::NonZero`] is an integer of the byte order of the target without it.
 ///
-/// Its bytes are those of the `T`, which are never all zero, and its alignment is 1, as the one of
-/// `T`. It holds a `core::num::NonZero` of its size, packed, whose niche `rustc` keeps: so
-/// `Option<NonZero<T>>` has the size of `T`, `None` being zeros. `core` does not document the niche
-/// of a packed struct, so `puns` assumes it where it lays out such an `Option`, and checks it when
-/// compiling ([`Spec::stored_as`]). It is compared and ordered as its value, and formatted as it.
+/// Its bytes are those of the `T`, never all zero, and its alignment is 1, as `T`'s. It holds a
+/// packed `core::num::NonZero` of its size, whose niche `rustc` keeps, so `Option<NonZero<T>>` has
+/// the size of `T`, with `None` as zeros. `core` does not document the niche of a packed struct, so
+/// `puns` assumes it where it lays out such an `Option`, and checks it when compiling
+/// ([`Spec::stored_as`]). It is compared, ordered and formatted as its value.
 ///
 /// # Examples
 ///

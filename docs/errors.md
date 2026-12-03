@@ -4,15 +4,15 @@ A pun that `puns` [refuses][how_puns_decides#proven-checked-and-refused] does no
 refusals are panics of `const` blocks in the generic functions of `puns` (error E0080), which
 `rustc` evaluates only when it generates code for an instance of the function, after
 monomorphization. `cargo check` and editors generate no code, so they do not report them, while
-`cargo build` does. A generic function that calls `puns` therefore compiles until it is instantiated
-with a pun that is refused, and the error then points inside it. The conditions would be trait
-bounds, which `cargo check` reports, if stable Rust could bound the value of a constant expression,
-as `generic_const_exprs` does on nightly ([Minimum Rust version][msrv]).
+`cargo build` does. So a generic function that calls `puns` compiles until it is instantiated with a
+refused pun, and the error then points inside it. The conditions would be trait bounds, which
+`cargo check` reports, if stable Rust could bound the value of a constant expression, as
+`generic_const_exprs` does on nightly ([Minimum Rust version][msrv]).
 
 ## Reading an error
 
-Reinterpreting a struct with padding as bytes is a common mistake with `transmute`. `puns`
-refuses it, and the first lines of the error say why:
+Reinterpreting a struct with padding as bytes is a common mistake with `transmute`. `puns` refuses
+it, and the first lines of the error say why:
 
 ```rust,compile_fail,E0080
 #[derive(puns::Pun)]
@@ -39,12 +39,12 @@ note: the above error was encountered while instantiating `fn pun_ref::<Header, 
 
 Where `u32` has alignment 4, byte 1 of the target is the first of the three bytes of padding after
 `kind`. The last note gives the line of the call, because each function evaluates its constant in
-its own body, for the types of that call. Between the first lines and that note, `rustc` prints
-lines that locate the failed constant inside `puns`, which can be skipped.
+its own body, for the types of that call. The lines between locate the failed constant inside
+`puns`, and can be skipped.
 
-An optimized build may inline the function into its caller before it evaluates the constant.
-The error then has no last note: it names the types, as in `Plan::<Header, [u8; 8]>`, but not
-the line of the call. A debug build, such as the one `cargo build` makes, names it.
+An optimized build may inline the function into its caller before it evaluates the constant. The
+error then has no last note: it names the types, as in `Plan::<Header, [u8; 8]>`, but not the line
+of the call. A debug build, such as that of `cargo build`, names it.
 
 To fix this pun, declare the padding as a field, so that it is initialized:
 
@@ -63,13 +63,12 @@ assert_eq!(bytes[..4], [1, 0, 0, 0]);
 
 ## Messages
 
-The message of a refused pun starts with `cannot pun:` and says why. When the cause is at one byte,
-the message names that byte of the target. A message names only the first cause that `puns` finds.
-It looks for them in this order: an [eager aim][aims] that the function cannot keep ([Eager
-aims](#eager-aims)), the sizes, an unspecified layout, padding, no value of the source valid for the
-target, a check that the function cannot make, then the alignment. For a `&mut`, an eager aim of the
-source or the target, then what a write leaves, come after these. Fixing one cause may therefore
-reveal the next.
+The message of a refused pun starts with `cannot pun:` and says why, and names the byte of the
+target where the cause is at one byte. It names only the first cause that `puns` finds, in this
+order: an [eager aim][aims] that the function cannot keep ([Eager aims](#eager-aims)), the sizes, an
+unspecified layout, padding, no value of the source valid for the target, a check that the function
+cannot make, then the alignment. For a `&mut`, an eager aim of the source or the target, then what a
+write leaves, come last. So fixing one cause may reveal the next.
 
 ### Sizes
 
@@ -130,8 +129,8 @@ Use `try_pun_ref` or `try_pun_mut` to check it at run time.
 assert_eq!(puns::try_pun_ref::<[u8], [u8; 2]>(&[1, 2]), Ok(&[1, 2]));
 ```
 
-[`head_ref`] and [`head_mut`] need every source to be at least as large as the target. To check
-the length at run time, read bytes with [`from_head`]:
+[`head_ref`] and [`head_mut`] need every source to be at least as large as the target. To check the
+length at run time, read bytes with [`from_head`]:
 
 ```rust,compile_fail,E0080
 let first: &u8 = puns::head_ref::<[u8], u8>(&[1, 2]);
@@ -147,9 +146,9 @@ assert_eq!(puns::from_head::<u8>(&[1, 2]), Ok((&1, &[2][..])));
 
 ### Unspecified layouts
 
-The fields of a struct of the `Rust` representation have an [unspecified layout]: they may be in
-any order, so without the `unstable` feature, `puns` cannot tell which byte is the `bool`. This
-pun is then refused:
+The fields of a struct of the `Rust` representation have an [unspecified layout]: they may be in any
+order, so without the `unstable` feature, `puns` cannot tell which byte is the `bool`, and refuses
+this pun:
 
 ```rust,compile_fail,E0080
 // This example is about the default build, without the `unstable` feature.
@@ -170,8 +169,7 @@ Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature
 This is at byte 0 of the target.
 ```
 
-With the feature, it compiles. With `#[repr(C)]`, the fields are in declaration order, and it
-compiles without the feature:
+It compiles with the feature, or with `#[repr(C)]`, which puts the fields in declaration order:
 
 ```rust
 #[derive(puns::Pun)]
@@ -189,7 +187,7 @@ A part with an unspecified layout is proven only by the same type at the same pl
 [identity][layouts#the-same-type] tells. Where such a part of the source or the target has no
 identity, the message goes on with "The source or the target has such a part that has no identity,
 so that not even the same type proves it", and says which types have none. To fix it, bound each
-type parameter by `Pun` as the message says, or use one of the fixes above.
+type parameter by `Pun` as the message says, or use a fix above.
 
 A `&mut` gives another message:
 
@@ -204,7 +202,7 @@ Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature
 
 With the feature, or a `repr(C)` struct, the pun is still refused, with the message of [Writing
 through `&mut`](#writing-through-mut), since a `u8` written over the `bool` may be 2. No function
-gives this `&mut`. Reading the bytes needs no `&mut`:
+gives this `&mut`. Reading the bytes needs none:
 
 ```rust
 let bytes: &[u8; 2] = puns::pun_ref(&(true, 1u8));
@@ -231,8 +229,8 @@ cannot pun: the `&mut` covers a part of the source with an unspecified layout (a
 Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
 ```
 
-With the feature, this pun is still refused, since uninitialized bytes written over the tuple
-would not be a valid `(u8, u16)`. Take the tuple as itself:
+With the feature, this pun is still refused, since uninitialized bytes written over the tuple would
+not be a valid `(u8, u16)`. Take the tuple as itself:
 
 ```rust
 #[derive(puns::Pun)]
@@ -250,9 +248,9 @@ assert_eq!(record.pair, (1, 7));
 
 ### Values and padding
 
-[Reading an error](#reading-an-error) shows the message of a byte that is padding in the
-source. An enum gives it too: where `u16` has alignment 2, the byte after the tag of a `Circle` is
-padding, and nothing tells a `Circle` from a `Rect` at compile time:
+An enum also gives the message of [Reading an error](#reading-an-error), of a byte that is padding
+in the source: where `u16` has alignment 2, the byte after the tag of a `Circle` is padding, and
+nothing tells a `Circle` from a `Rect` at compile time:
 
 ```rust,compile_fail,E0080
 #[derive(puns::Pun, Clone, Copy)]
@@ -284,8 +282,8 @@ let bytes: [u8; 4] = puns::pun(Shape::Rect(3, true, 0));
 assert_eq!(bytes, [1, 3, 1, 0]);
 ```
 
-When no value of the source is a valid target, no function can make the pun, and the code that
-asks for it is a mistake. A byte that is always 2 is never a `bool`:
+When no value of the source is a valid target, no function can make the pun, and the code that asks
+for it is a mistake. A byte that is always 2 is never a `bool`:
 
 ```rust,compile_fail,E0080
 let never = puns::try_pun::<puns::num::u8c<2>, bool>(Default::default());
@@ -296,7 +294,7 @@ cannot pun: no value of the source is valid for the target.
 This is at byte 0 of the target.
 ```
 
-A target that is [uninhabited] gives this message too.
+An [uninhabited] target gives this message too.
 
 A function that checks nothing refuses a pun that needs a check:
 
@@ -315,8 +313,8 @@ assert_eq!(puns::try_pun_ref::<[u8; 4], str>(b"text"), Ok("text"));
 assert_eq!(puns::try_pun_ref::<[u8; 4], str>(&[0xff; 4]), Err(puns::Error::Validity { at: 0 }));
 ```
 
-The message says "rules", but a `#[pun(valid(..))]` range of the target that the source does not
-prove gives it too, since both are [requirements][how_puns_decides#requirements].
+A `#[pun(valid(..))]` range of the target that the source does not prove gives this message too,
+since ranges and rules are both [requirements][how_puns_decides#requirements].
 
 ### Alignment
 
@@ -331,9 +329,9 @@ cannot pun: the target has a greater alignment than the source.
 Use `try_pun_ref` or `try_pun_mut` to check the address at run time.
 ```
 
-[`pun`] takes the value, not a reference to it, so the address does not matter: it copies the
-bytes into a `u32`. A [`num::u32le`] has an alignment of 1, so a reference to four bytes can be
-reinterpreted as one. Otherwise, [`try_pun_ref`] checks the address at run time:
+[`pun`] copies the bytes into a `u32`, so the address does not matter. A [`num::u32le`] has an
+alignment of 1, so a reference to four bytes can be reinterpreted as one. Otherwise, [`try_pun_ref`]
+checks the address at run time:
 
 ```rust
 use puns::num::u32le;
@@ -366,7 +364,7 @@ Use `tail` to copy it, or `from_tail` to take it from bytes, whose address is ch
 assert_eq!(puns::tail::<[u8; 4], u16>([0, 0, 1, 0]), u16::from_ne_bytes([1, 0]));
 ```
 
-[`head_ref`] and [`head_mut`] suggest `head` and `from_head` in the same way:
+[`head_ref`] and [`head_mut`] suggest `head` and `from_head`:
 
 ```rust,compile_fail,E0080
 let n: &u16 = puns::head_ref(&[0u8; 4]);
@@ -445,10 +443,10 @@ let bytes: &[u8] = puns::pun_ref(text.as_str());
 assert_eq!(bytes, b"text");
 ```
 
-A value outside a `#[pun(valid(..))]` range of the source gives this message too, since a write
-must stay in such a range ([Writing through `&mut`][api#writing-through-mut]). An enum
-gives it as well: a value written through the `&mut Drawing` made from a `&mut Shape` could be a
-`Nothing`, or a `Rect` whose second field is not a `bool`. A shared reference reads it:
+A value outside a `#[pun(valid(..))]` range of the source gives this message too, since a write must
+stay in such a range ([Writing through `&mut`][api#writing-through-mut]). So does an enum: a value
+written through the `&mut Drawing` made from a `&mut Shape` could be a `Nothing`, or a `Rect` whose
+second field is not a `bool`. A shared reference reads it:
 
 ```rust,compile_fail,E0080
 #[derive(puns::Pun, Clone, Copy)]
@@ -630,11 +628,11 @@ let _ = puns::from_bytes_mut::<Ptr>(&mut [0; 4]);
 cannot pun: the source or the target holds an eager aim, whose pointee is checked with it and read without a check: a write through a `&mut` could move it away from that pointee.
 ```
 
-Read the value with [`from_bytes`] or [`from_head`] instead, and write the pointee with
-[`aim_mut`], from a pointer to the bytes that hold both.
+Read the value with [`from_bytes`] or [`from_head`] instead, and write the pointee with [`aim_mut`],
+from a pointer to the bytes that hold both.
 
-The check of an eager aim reads its pointee in the bytes of the source, so a `try_` function
-refuses a source that may have padding ([Bytes for a pointee][api#bytes-for-a-pointee]):
+The check of an eager aim reads its pointee in the bytes of the source, so a `try_` function refuses
+a source that may have padding ([Bytes for a pointee][api#bytes-for-a-pointee]):
 
 ```rust,compile_fail,E0080
 use puns::{InPlace, Pun};
@@ -686,9 +684,8 @@ assert_eq!(ptrs[1].pointee(), &9);
 
 An eager aim is proven only by the same aim at a pointee of the same
 [identity][layouts#the-same-type]. Where the pointee has none, the message of a check that the
-function cannot make says so, and says which types have none. It goes on with "The source or the
-target has an eager aim at a pointee whose type has no identity, so that not even the same aim
-proves it".
+function cannot make goes on with "The source or the target has an eager aim at a pointee whose type
+has no identity, so that not even the same aim proves it", and says which types have none.
 
 ### Zeros
 
@@ -705,8 +702,8 @@ error[E0080]: evaluation panicked: zero is not a valid value of this type, or do
 
 Without the `unstable` feature, zero bytes must not be a value only by the tags that `rustc` chose
 for an enum of the `Rust` representation, `Option` or `Result` whose layout `puns` does not
-[assume][layouts#what-puns-assumes]. `puns` does not assume the layout of an enum whose variant
-holds fields of different alignments:
+[assume][layouts#what-puns-assumes], such as an enum whose variant holds fields of different
+alignments:
 
 ```rust,compile_fail,E0080
 // This example is about the default build, without the `unstable` feature.
@@ -742,19 +739,19 @@ assert_eq!(puns::zeroed::<Option<core::num::NonZero<u8>>>(), None);
 ## Errors of the derive
 
 The derive's [Compile-time errors][macro@Pun#compile-time-errors] say where and when each of its
-errors is reported, and its page gives the conditions of each kind of type and of each attribute.
-Most of its messages are at the place of the fault, and say what the derive accepts there: an
-expression that is not a rule is refused at the part that is not one, with what a rule computes
-([The language of rules][rules]). These messages need more:
+errors is reported, and its page gives the conditions of each kind of type and attribute. Most of
+its messages are at the place of the fault, and say what the derive accepts there: an expression
+that is not a rule is refused at the part that is not one, with what a rule computes ([The language
+of rules][rules]). These messages need more:
 
-- "`#[derive(Pun)]` failed": a constant read the layout of a type whose derive failed. It comes
-  with the error of the derive, which is the one to fix.
+- "`#[derive(Pun)]` failed": a constant read the layout of a type whose derive failed. Fix the error
+  of the derive that comes with it.
 - An option of `#[pun(..)]` that does not parse gets the message of the parser, such as "expected
   `=`" or "expected `,`", at the token where parsing stopped. The derive's page gives the form of
   each option.
-- "too many variables": an expression names at most 8 values at once, its `let`s and the
-  parameters of its walks. The names of a block end with it, so compute each value in a block of
-  its own, or split the expression into several `assert`s.
+- "too many variables": an expression names at most 8 values at once, its `let`s and the parameters
+  of its walks. The names of a block end with it, so compute each value in a block of its own, or
+  split the expression into several `assert`s.
 - A message that ends with "unsupported layout": the derive cannot find the tag of an enum of the
   `Rust` representation in the layout that `rustc` chose ([its
   conditions][macro@Pun#enums-with-fields]). Give the enum a primitive representation, such as
@@ -770,8 +767,8 @@ expression that is not a rule is refused at the part that is not one, with what 
   which uses the layout that `rustc` chose.
 - A message that starts with "unsupported compiler", or says that the discriminant of an enum is not
   what `puns` takes it to be: `rustc` does not behave as [What `puns` relies
-  on][what_puns_relies_on] says. No change of the type fixes it, and the version of `rustc` is the
-  cause.
+  on][what_puns_relies_on] says. The version of `rustc` is the cause, and no change of the type
+  fixes it.
 - "not where the field is", "not the rules of the struct" and "not the operations of the
   expression": the path of [`#[pun(crate = ..)]`][macro@Pun#crate] names items other than those of
   `puns` ([The generated code][trust#the-generated-code]).

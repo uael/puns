@@ -1,16 +1,15 @@
 # In practice
 
-A binary format is a layout of fields, and relations between them: a header gives the length of
-what follows, a byte gives the kind of a message, a checksum covers the data. With
-`#[derive(Pun)]`, the fields of a struct describe the layout, and attributes describe the
-relations. The [derive][macro@Pun] lists every attribute with its conditions, and [The language of
-rules][rules] specifies the expressions that the attributes take.
+A binary format is a layout of fields, and relations between them: a header gives the length of what
+follows, a byte gives the kind of a message, a checksum covers the data. With `#[derive(Pun)]`, the
+fields of a struct describe the layout, and attributes the relations. The [derive][macro@Pun] lists
+every attribute with its conditions, and [The language of rules][rules] specifies their expressions.
 
 ## A header and its data
 
 A record of this format is a kind from 1 to 3, a big-endian length of at most 64, and that many
-bytes. [`valid`][macro@Pun#valid] restricts the kind to its values, [`len`][macro@Pun#len]
-gives the length of the trailing slice, and [`assert`][macro@Pun#assert] states the bound:
+bytes. [`valid`][macro@Pun#valid] restricts the kind to its values, [`len`][macro@Pun#len] gives the
+length of the trailing slice, and [`assert`][macro@Pun#assert] states the bound:
 
 ```rust
 use puns::{Pun, num::u16be};
@@ -41,9 +40,9 @@ assert_eq!(puns::from_head::<Record>(&[2, 0, 3, b'a']).err(), Some(puns::Error::
 ```
 
 The expressions of `len` and `assert` are [rules][how_puns_decides#layouts-and-rules]. A record has
-the length that its rule gives, so you can take it from the front of a stream with [`from_head`]. A
-rule can also read bytes beyond the fields, such as a checksum over the data, as the packet of the
-[crate page][crate#reading-a-packet] does.
+the length that its rule gives, so [`from_head`] takes it from the front of a stream. A rule can
+also read bytes beyond the fields, such as a checksum over the data, as the packet of the [crate
+page][crate#reading-a-packet] does.
 
 `len` counts elements, not bytes. Two numbers of two bytes each are four bytes:
 
@@ -67,9 +66,9 @@ assert!(puns::from_bytes::<List>(&[2, 0, 1]).is_err());
 ## A header with options
 
 Where the size of a value is not the length of its slice, [`size`][macro@Pun#size] gives its
-[extent][how_puns_decides#layouts-and-rules] instead, and the slice takes the bytes that remain.
-The low half of the first byte of this header is its length in words of 4 bytes, and what
-follows the two fixed bytes is options:
+[extent][how_puns_decides#layouts-and-rules] instead, and the slice takes the bytes that remain. The
+low half of the first byte of this header is its length in words of 4 bytes, and what follows the
+two fixed bytes is options:
 
 ```rust
 use puns::Pun;
@@ -90,10 +89,10 @@ assert_eq!((&header.options, payload), (&[1, 2, 3, 4, 5, 6][..], &[0xaa][..]));
 
 ## Bit fields and regions
 
-Read a byte that holds several values with getters, which [`get`][macro@Pun#get] generates from
+Read a byte that holds several values with the getters that [`get`][macro@Pun#get] generates from
 expressions on the fields. Split a field that holds several pieces of data into
 [regions][how_puns_decides#layouts-and-rules] with [`regions`][macro@Pun#regions], whose methods
-return the bytes of each region:
+return their bytes:
 
 ```rust
 use puns::Pun;
@@ -147,9 +146,9 @@ assert_eq!(far.origin().err(), Some(puns::Error::Validity { at: 3 }));
 ## A byte order that the value gives
 
 A field has the byte order of its type, and the numbers of [`num`] have a fixed one: `u32be`,
-`i16le` and `f64be`. Some formats give their byte order in the value, as ELF does in `EI_DATA`
-and TIFF in its first two bytes. Such a format has one type for each byte order, and a
-[view][macro@Pun#views] chooses between them:
+`i16le` and `f64be`. Where a format gives its byte order in the value, as ELF does in `EI_DATA` and
+TIFF in its first two bytes, it has one type for each byte order, and a [view][macro@Pun#views]
+chooses between them:
 
 ```rust
 use puns::{Pun, num::{u16bec, u16lec, u32be, u32le}};
@@ -182,10 +181,10 @@ assert!(matches!(Tiff::from_bytes(&header), Ok(Tiff::Big(tiff)) if tiff.first.ge
 
 ## A tag
 
-A message often starts with a kind, which selects the type of what follows. Make the message
-generic over a payload `P: Tag<Kind>`, whose kind has the type `P::Tag`, and give each payload
-the values of the kind that select it with [`tag`][macro@Pun#tag]. The page of [`Tag`] declares
-such a `Message`, its `Kind` and a `Ping`. A view then reads a message of any kind:
+A message often starts with a kind, which selects the type of what follows. Make the message generic
+over a payload `P: Tag<Kind>`, whose kind has the type `P::Tag`, and give each payload the values of
+the kind that select it with [`tag`][macro@Pun#tag]. The page of [`Tag`] declares such a `Message`,
+its `Kind` and a `Ping`. A view then reads a message of any kind:
 
 ```rust
 use puns::{Pun, Tag, num::{u8c, u16be}};
@@ -226,9 +225,9 @@ view functions check][macro@Pun#what-the-view-functions-check]).
 ## Reading again after a write
 
 The attributes describe the bytes that `puns` reads. They are
-[requirements][how_puns_decides#requirements], and the fields stay writable. So the bytes of a
-value that [`as_bytes`] returns may fail the check of [`from_bytes`] for the same type, once a
-write has broken a requirement:
+[requirements][how_puns_decides#requirements], and the fields stay writable, so the bytes of a value
+that [`as_bytes`] returns may fail the check of [`from_bytes`] for the same type, once a write has
+broken a requirement:
 
 ```rust
 use puns::{Pun, num::u16be};

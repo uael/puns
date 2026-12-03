@@ -1,67 +1,58 @@
 //! The layout of an enum of the `Rust` representation, found by experiments in const evaluation on
 //! a sample of each variant.
 //!
-//! Rust does not specify the layout of an enum with fields, of the `Rust` representation. Stable
-//! Rust names neither where its tag is nor its values. `offset_of!` on variants,
+//! Rust does not specify the layout of an enum with fields of the `Rust` representation, and
+//! stable Rust names neither where its tag is nor its values: `offset_of!` on variants,
 //! [`mem::variant_count`] and [`discriminant_value`] are unstable, and nothing tells a niche. But
 //! const evaluation runs code on values of the enum. `#[derive(Pun)]` makes a *sample* of each
 //! variant ([`sample`]), with every scalar of each field at the least of its values and the padding
-//! uninitialized. It finds the offsets of the fields by matching on the sample. [`discover`] finds
-//! the rest by experiments on copies of the samples, which read the variant with
-//! [`mem::discriminant`] and read bytes. Every conclusion is either observed, or a hypothesis that
-//! an experiment verifies. When a hypothesis is wrong, the experiment gives another answer, and the
-//! enum is refused with a message ("no tag found", "unsupported layout", and so on), or it is an
-//! error of const evaluation, and the build fails. It never finds a wrong layout. Most experiments
-//! copy a sample, change some of its bytes, and read the variant of the copy. The others read bytes
-//! of a sample. The number of experiments grows with the number of variants and of the scalars that
-//! may hold a niche, not with the size of the fields.
+//! uninitialized, and finds the offsets of the fields by matching on it. [`discover`] finds the
+//! rest by experiments on copies of the samples: most copy a sample, change some of its bytes, and
+//! read the variant of the copy with [`mem::discriminant`], and the others read bytes of a sample.
+//! Every conclusion is observed, or a hypothesis that an experiment verifies. A wrong hypothesis
+//! gives another answer, and the enum is refused with a message ("no tag found", "unsupported
+//! layout", and so on), or const evaluation fails the build, so a wrong layout is never found. The
+//! number of experiments grows with the number of variants and of the scalars that may hold a
+//! niche, not with the size of the fields.
 //!
 //! # Cases
 //!
 //! - **No variant has values.** The enum has no tag and no value.
 //! - **One variant has values**, and either no other variant is laid out, or the fields of that
 //!   variant start at 0. `rustc` lays out a variant without values only if one of its fields has a
-//!   size. Fields at 0 mean a niche in its own fields, or none. The enum is then a struct of the
-//!   fields of that variant. Its gaps are filled with zeros, then with ones, and it must stay that
-//!   variant.
+//!   size, and fields at 0 mean a niche in its own fields, or none. The enum is then a struct of
+//!   the fields of that variant.
 //! - **A direct tag** is used when the fields of no variant start at 0. `rustc` puts the tag before
-//!   the fields, widened to all the bytes before the first field of any variant. For example, `enum
-//!   { A(u16), B(u32) }` has a tag of 2 bytes, in which the high byte of each value is 0. Those
-//!   bytes are *read* in every sample. A byte that is not part of the tag would be padding,
-//!   uninitialized, and reading it fails the build ([Const evaluation fails on what is not a
-//!   value][fails], [A fresh value has uninitialized padding][fresh]). So the tag is exact on
-//!   either byte order. No claim is made of a byte that may be padding, and the tag is an integer
-//!   of native byte order wherever its low byte is.
-//! - **A niche** is used when some field starts at 0. The candidates are the scalars of the fields
-//!   of each variant that the type restricts, and that the fields of no other variant cover. The
-//!   scalars that the type restricts are `bool`, `char`, `NonZero`, enums without fields, and tags
-//!   of enums, but not a `valid(..)`, which safe code can break. They are tried for the largest
-//!   variant first, the *dataful* one. The bytes of the scalar are moved from the sample of each
-//!   variant to the sample of a variant that does not hold them, which must become that variant. A
-//!   wrong scalar changes nothing there, and is dropped without failing. Then the tag of each other
-//!   variant is read there. It is initialized, so it is the tag ([fresh]). The dataful variant has
-//!   the values of that scalar, which the tags of the other variants must not be.
+//!   the fields, widened to all the bytes before the first field of any variant:
+//!   `enum { A(u16), B(u32) }` has a tag of 2 bytes, in which the high byte of each value is 0.
+//!   These bytes are read in every sample, so the tag is exact on either byte order. No claim is
+//!   made of a byte that may be padding, and the tag is an integer of native byte order wherever
+//!   its low byte is.
+//! - **A niche** is used when some field starts at 0. The candidates are the scalars of each
+//!   variant's fields that the type restricts (`bool`, `char`, `NonZero`, enums without fields, and
+//!   tags of enums, but not a `valid(..)`, which safe code can break), and that the fields of no
+//!   other variant cover. They are tried for the largest variant first, the *dataful* one. The
+//!   bytes of the scalar are moved from the sample of each variant to that of a variant that does
+//!   not hold them, and then the tag of each other variant is read there. The dataful variant has
+//!   the values of that scalar.
 //!
-//! In both cases, the gaps of each variant that has one tag, outside the tag, are filled with zeros
-//! and then with ones, which must leave it that variant, since a byte of a tag outside would give
-//! two values to one variant. All the gaps of the dataful variant of a niche are filled the same
-//! way, since its scalar must tell it alone, and a layout in which another place takes part, such
-//! as an encoding in two levels, is refused. The tags must differ, and what is found is checked
-//! against the size and the alignment of the enum (`Layout::enumeration`).
+//! A layout in which a place other than the tag takes part, such as an encoding in two levels, is
+//! refused, and what is found is checked against the size and the alignment of the enum
+//! (`Layout::enumeration`).
 //!
-//! Such an enum is then what an enum of a specified layout is. It is proven variant by variant, and
+//! Such an enum is then what an enum of a specified layout is: proven variant by variant, and
 //! checked by its tag and its variant, with the same precision. A variant whose fields have no
 //! value is in the layout, with no tag. A variant that holds a union none of whose fields has
 //! values has no sample either, but a value of it may exist, with a tag that no experiment can
-//! find, so the enum is refused. The lists of fields and variants are the declared ones. A
-//! field of a variant without values is not in the layout, and its entry in the list says so (its
+//! find, so the enum is refused. The lists of fields and variants are the declared ones, and a
+//! field of a variant without values is not in the layout, which its entry in the list says (its
 //! `FIELD` is `None`). `Option<T>` and `Result<T, E>` are found the same way (`std_enums.rs`).
 //!
-//! Without the `unstable` feature, the layout found is compared with the one that `puns` assumes
-//! of such an enum ([`assume`](crate::assume)), where the assumption applies. The two must be the
-//! same, or the build fails, and the layout is then used as a layout that does not depend on the
-//! choices of the compiler. Where the assumption does not apply, it is a layout that Rust leaves
-//! to the compiler, which only the same type proves.
+//! Without the `unstable` feature, the layout found is compared with the one that `puns` assumes of
+//! such an enum ([`assume`](crate::assume)), where the assumption applies. The two must be the
+//! same, or the build fails, and the layout is then used as one that does not depend on the choices
+//! of the compiler. Where the assumption does not apply, it is a layout that Rust leaves to the
+//! compiler, which only the same type proves.
 //!
 //! # What the experiments rely on
 //!
@@ -105,9 +96,9 @@
 //! ## The valid values of a layout are valid for `rustc`
 //!
 //! The valid values of a type, as `Pun::LAYOUT` gives them, are valid for `rustc`, as `Pun`
-//! promises. So the values that `rustc` gives to the other variants of a niche, which are invalid
-//! for the field that holds the niche, are not values of that field in its layout. "Each other
-//! value" is then the dataful variant once its fields are valid.
+//! promises. So the values that `rustc` gives the other variants of a niche, which are invalid for
+//! the field that holds it, are not values of that field in its layout, and "each other value" is
+//! the dataful variant once its fields are valid.
 //!
 //! # What each experiment holds
 //!
@@ -115,8 +106,9 @@
 //!   that the samples are values.
 //! - The bytes of the tag, moved from the sample of each variant to the sample of another
 //!   ([`try_tag`]), make it that variant. This verifies [One scalar tells the variant][one]: the
-//!   tag is there. A wrong candidate changes nothing, and is dropped. A byte that is moved and is
-//!   padding stays padding. The experiment relies on [the variant is read from the tag][tag].
+//!   tag is there. A wrong candidate changes nothing, and is dropped without failing. A byte that
+//!   is moved and is padding stays padding. The experiment relies on [the variant is read from the
+//!   tag][tag].
 //! - The gaps of each variant that has one tag, outside the tag, filled with zeros and then with
 //!   ones, leave it that variant ([`decided_by`]). This verifies [one]: nothing else tells the
 //!   variant, since a byte of a tag outside would take two values for one variant. The same is
@@ -145,9 +137,8 @@ use core::mem::{self, MaybeUninit};
 use crate::layout::{Endian, Field, Kind, Layout, Spec, Valid, load, max_value};
 
 /// Returns a `T` that is valid in the sense of the Rust Reference, whose rules may not hold, in
-/// which every scalar is the least of its values and padding is uninitialized.
-///
-/// Of an enum, the sample is its first variant that has values.
+/// which every scalar is the least of its values and padding is uninitialized. Of an enum, it is
+/// the first variant that has values.
 ///
 /// # Panics
 ///
@@ -236,9 +227,8 @@ const unsafe fn write(layout: &Layout, ptr: *mut u8) {
   }
 }
 
-/// Writes the integer `value` as `size` bytes at `ptr`, in `endian` byte order.
-///
-/// Bytes beyond the 16 of a `u128`, in a scalar wider than that, are 0.
+/// Writes the integer `value` as `size` bytes at `ptr`, in `endian` byte order, with 0 in the bytes
+/// past the 16 of a `u128` in a wider scalar.
 ///
 /// # Safety
 ///
@@ -270,10 +260,10 @@ const unsafe fn store(ptr: *mut u8, size: usize, endian: Endian, value: u128) {
 
 /// Returns the index of the variant of the `E` at `ptr`.
 ///
-/// In const evaluation, it fails the build if the tag is not the tag of a variant that has values
+/// In const evaluation, it fails the build if the tag is not that of a variant that has values
 /// ([const evaluation fails on what is not a
 /// value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)), and otherwise reads the
-/// variant from the tag alone, whatever the other bytes hold ([the variant is read from the
+/// variant from the tag alone ([the variant is read from the
 /// tag](crate::discover#the-variant-is-read-from-the-tag)).
 ///
 /// # Panics
@@ -390,9 +380,9 @@ impl<E> Buf<E> {
   ///
   /// # Safety
   ///
-  /// The call must be evaluated at compile time, in a `const` item or block. The tag of the value
+  /// The call must be evaluated at compile time, in a `const` item or block: the tag of the value
   /// may be uninitialized, or not the tag of a variant, and reading the variant of such a value is
-  /// undefined behavior at run time. Const evaluation reports an error instead ([const evaluation
+  /// undefined behavior at run time, where const evaluation reports an error ([const evaluation
   /// fails on what is not a value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)).
   const unsafe fn variant(&self) -> usize {
     // SAFETY: `as_ptr` of the `MaybeUninit<E>` of the buffer is not null, is aligned for `E`, and
@@ -407,9 +397,8 @@ impl<E> Buf<E> {
 #[doc(hidden)]
 #[derive(Copy, Clone, Debug)]
 pub struct Desc<const V: usize> {
-  /// The offset and the size of the tag, or `(0, 0)` if there is none.
-  ///
-  /// There is none for a single variant laid out as a struct, or if no variant has values.
+  /// The offset and the size of the tag, or `(0, 0)` if there is none: for a single variant laid
+  /// out as a struct, or if no variant has values.
   tag: (usize, usize),
   /// The variant that holds the tag in a niche, or `V` if none does.
   dataful: usize,
@@ -420,10 +409,8 @@ pub struct Desc<const V: usize> {
   /// The tags of the dataful variant, every value but the tags of the others, and their number.
   dataful_tags: ([(u128, u128); V], usize),
   /// The values of the niche scalar, in the field of the dataful variant that holds it, if they are
-  /// known as a tag is read.
-  ///
-  /// These are the tags of the dataful variant, more exactly than `dataful_tags`. The tags of the
-  /// other variants are none of them, by [one scalar tells the
+  /// known as a tag is read: the tags of the dataful variant, more exactly than `dataful_tags`. The
+  /// tags of the other variants are none of them, by [one scalar tells the
   /// variant](crate::discover#one-scalar-tells-the-variant), and because the valid values of a
   /// layout are a subset of those of `rustc`.
   dataful_known: Option<&'static [(u128, u128)]>,
@@ -527,9 +514,8 @@ const fn covers(fields: &[Field], offset: usize, len: usize) -> bool {
   false
 }
 
-/// Writes `byte` over the bytes of `buf` that no field of `fields` covers, but `skip..skip + len`.
-///
-/// It makes one write for each gap.
+/// Writes `byte` over the bytes of `buf` that no field of `fields` covers, but `skip..skip + len`,
+/// in one write for each gap.
 const fn fill_gaps<E>(buf: &mut Buf<E>, fields: &[Field], skip: usize, len: usize, byte: u8) {
   let (size, mut pos) = (size_of::<E>(), 0);
   while pos < size {
@@ -566,16 +552,15 @@ const fn fill_gaps<E>(buf: &mut Buf<E>, fields: &[Field], skip: usize, len: usiz
   }
 }
 
-/// Returns whether nothing but `offset..offset + len` tells the variant `v` from the others.
-///
-/// It is so if the gaps of `v` outside these bytes, filled with zeros and then with ones, leave it
-/// the same variant. A byte of a tag that tells `v` has one value in `v`, not two.
+/// Returns whether nothing but `offset..offset + len` tells the variant `v` from the others: the
+/// gaps of `v` outside these bytes, filled with zeros and then with ones, leave it the same
+/// variant, since a byte of a tag that tells `v` has one value in `v`, not two.
 ///
 /// # Safety
 ///
-/// The call must be evaluated at compile time, in a `const` item or block. A fill may make the tag
-/// invalid, and reading the variant of such a value is undefined behavior at run time. Const
-/// evaluation reports an error instead ([const evaluation fails on what is not a
+/// The call must be evaluated at compile time, in a `const` item or block: a fill may make the tag
+/// invalid, and reading the variant of such a value is undefined behavior at run time, where const
+/// evaluation reports an error ([const evaluation fails on what is not a
 /// value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)).
 const unsafe fn decided_by<E>(
   sample: &MaybeUninit<E>,
@@ -596,8 +581,8 @@ const unsafe fn decided_by<E>(
 ///
 /// In const evaluation, it fails the build if one of the bytes is not initialized ([const
 /// evaluation fails on what is not a
-/// value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)). So a byte that is read
-/// outside the fields of the variant of the sample is a byte of the tag ([a fresh value has
+/// value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)), so a byte that it reads
+/// outside the fields of the sample's variant is a byte of the tag ([a fresh value has
 /// uninitialized padding](crate::discover#a-fresh-value-has-uninitialized-padding)).
 ///
 /// # Panics
@@ -606,10 +591,9 @@ const unsafe fn decided_by<E>(
 ///
 /// # Safety
 ///
-/// The call must be evaluated at compile time, in a `const` item or block. The bytes may be
-/// uninitialized, and reading them is undefined behavior at run time. Const evaluation reports an
-/// error instead ([const evaluation fails on what is not a
-/// value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)).
+/// The call must be evaluated at compile time, in a `const` item or block: the bytes may be
+/// uninitialized, and reading them is undefined behavior at run time, where const evaluation
+/// reports an error.
 const unsafe fn read<E>(sample: &MaybeUninit<E>, offset: usize, len: usize) -> u128 {
   assert!(offset + len <= size_of::<E>() && len <= 16);
   // SAFETY: `offset + len` is at most the size of an `E`, and `len` at most 16, which is asserted
@@ -623,8 +607,8 @@ const unsafe fn read<E>(sample: &MaybeUninit<E>, offset: usize, len: usize) -> u
 
 /// Returns the layout of the enum `E`, found from a sample of each variant and the fields of each.
 ///
-/// `samples[v]` is a sample of the `v`th variant in the order of declarations, or anything if
-/// that variant has no value. `fields[v]` are its fields, at the offsets observed on its sample.
+/// `samples[v]` is a sample of the `v`th variant in the order of declarations, or anything if that
+/// variant has no value, and `fields[v]` are its fields, at the offsets observed on its sample.
 ///
 /// # Panics
 ///
@@ -634,9 +618,9 @@ const unsafe fn read<E>(sample: &MaybeUninit<E>, offset: usize, len: usize) -> u
 ///
 /// # Safety
 ///
-/// The call must be evaluated at compile time, in a `const` item or block. The experiments read
+/// The call must be evaluated at compile time, in a `const` item or block: the experiments read
 /// bytes that may be uninitialized, and the variants of values whose tags may be invalid, which is
-/// undefined behavior at run time. Const evaluation reports an error instead ([const evaluation
+/// undefined behavior at run time, where const evaluation reports an error ([const evaluation
 /// fails on what is not a value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)).
 #[expect(
   clippy::many_single_char_names,
@@ -786,13 +770,13 @@ pub const unsafe fn discover<E, const V: usize>(
 /// Returns whether the bytes `offset..offset + len` of `window` are the tag, and fills `desc` if
 /// they are.
 ///
-/// The tag is in the fields of `dataful`, a niche, or in the fields of none if `dataful` is `V`,
-/// a direct tag. The last element of `window` is the values of the scalar of a niche, if they are
-/// known. The bytes are the tag if all of the following hold:
+/// The tag is a niche in the fields of `dataful`, or a direct tag in the fields of none if
+/// `dataful` is `V`. The last element of `window` is the values of the scalar of a niche, if they
+/// are known. The bytes are the tag if all of the following hold:
 ///
 /// - Moving them from the sample of each variant to the sample of another variant makes it that
-///   variant. This does not fail the build, since a byte of a niche is moved from a variant to
-///   one where it is not a field.
+///   variant. This does not fail the build, since a byte of a niche is moved from a variant to one
+///   where it is not a field.
 /// - Nothing else tells a variant from the others.
 /// - Each variant but the dataful one has one value there, all of whose bytes are initialized ([a
 ///   fresh value has uninitialized
@@ -805,10 +789,7 @@ pub const unsafe fn discover<E, const V: usize>(
 ///
 /// # Safety
 ///
-/// The call must be evaluated at compile time, in a `const` item or block. The experiments read
-/// bytes that may be uninitialized, and the variants of values whose tags may be invalid, which is
-/// undefined behavior at run time. Const evaluation reports an error instead ([const evaluation
-/// fails on what is not a value](crate::discover#const-evaluation-fails-on-what-is-not-a-value)).
+/// The requirements of [`discover`].
 const unsafe fn try_tag<E, const V: usize>(
   desc: &mut Desc<V>,
   samples: &[MaybeUninit<E>; V],
@@ -936,11 +917,9 @@ const unsafe fn try_tag<E, const V: usize>(
   true
 }
 
-/// The scalars of a field that may hold a niche.
-///
-/// These are the scalars whose values the type of the field restricts, and the tags of enums. A
-/// `valid(..)` that safe code can break is not one. Each comes with its values, if they are known
-/// as a tag is read, in native byte order.
+/// The scalars of a field that may hold a niche: those whose values the type of the field
+/// restricts, and the tags of enums, but not a `valid(..)`, which safe code can break. Each comes
+/// with its values, if they are known as a tag is read, in native byte order.
 struct Candidates {
   /// The candidates, of which the first `len` are used.
   list: [Candidate; 16],
@@ -955,9 +934,8 @@ impl Candidates {
   /// No candidate.
   const NEW: Self = Self { list: [(0, 0, None); 16], len: 0 };
 
-  /// Adds the scalar `spec` at `offset`, if there is room and it is 1 to 16 bytes.
-  ///
-  /// Its values are known as a tag is read if it is one byte, or of native byte order.
+  /// Adds the scalar `spec` at `offset`, if there is room and it is 1 to 16 bytes, with its values
+  /// known as a tag is read if it is one byte, or of native byte order.
   const fn push(&mut self, offset: usize, spec: Spec) {
     if self.len < self.list.len() && spec.size > 0 && spec.size <= 16 {
       let native = spec.size == 1 || spec.endian.equals(Endian::NATIVE);
@@ -970,10 +948,9 @@ impl Candidates {
     }
   }
 
-  /// Adds the candidates of `layout`, at `base`.
-  ///
-  /// These are its scalars whose values are restricted, the first element of an array, the
-  /// fields of a struct that `valid(..)` does not restrict, and the tags of enums.
+  /// Adds the candidates of `layout`, at `base`: its scalars whose values are restricted, the
+  /// first element of an array, the fields of a struct that `valid(..)` does not restrict, and the
+  /// tags of enums.
   const fn collect(&mut self, layout: &'static Layout, base: usize) {
     match layout.kind {
       Kind::Scalar(spec) => {
