@@ -30,6 +30,11 @@
 //! works on GitHub lands at the top of the page on docs.rs. So each heading of an included file
 //! must have its anchor as an `id` of the page that rustdoc wrote.
 //!
+//! rustdoc reports an intra-doc link to an item that is not there, but not one to a section that
+//! is not there. So the check also reads the doc comments of `puns/src`, and requires the section
+//! of each intra-doc link to a page of `puns` to be an `id` of that page. And the table of contents
+//! of the README links every chapter and each of its headings of level 2, in their order.
+//!
 //! `cargo xtask links` writes the version into the links. A release PR changes the version, and
 //! the workflow `release-plz.yml` runs it on the branch of the PR. With `--check`, it fails if a
 //! link is not pinned, if its target is not there (a file of the repository, a heading of a
@@ -50,6 +55,8 @@ const README: &str = "README.md";
 const DOCS: &str = "docs";
 /// The documentation that `cargo doc --no-deps` writes for `puns`.
 const RUSTDOC: &str = "target/doc/puns";
+/// The sources whose doc comments link to sections of the documentation.
+const SOURCES: &str = "puns/src";
 
 /// A link that names a version: the text before the version, and the version in it, from the
 /// version of `puns` (`{v}`).
@@ -114,10 +121,238 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
       println!("wrote {}", file.display());
     }
   }
+  if check {
+    fragments(root, &mut faults)?;
+    contents(root, &version, &mut faults)?;
+  }
   if !faults.is_empty() {
     bail!("{}", faults.join("\n"));
   }
   Ok(())
+}
+
+/// Records in `faults` each intra-doc link of the doc comments of [`SOURCES`] whose section is not
+/// an `id` of the page of `puns` that it names. A link to a page that the documentation does not
+/// have, such as one of a private module, is left to rustdoc.
+fn fragments(root: &Path, faults: &mut Vec<String>) -> Result<()> {
+  let mut files = vec![];
+  sources(&root.join(SOURCES), &mut files)?;
+  files.sort();
+  for path in files {
+    let text = fs::read_to_string(&path)?;
+    let file = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+    let module = module_of(&file);
+    for (line, target) in doc_links(&text) {
+      let Some((item, section)) = target.split_once('#') else { continue };
+      if section.is_empty() || item.contains("://") {
+        continue;
+      }
+      let Some(page) = page_of(root, item, &module) else { continue };
+      let html = fs::read_to_string(&page)?;
+      if !html.contains(&format!("id=\"{section}\"")) {
+        faults.push(format!(
+          "{}:{line}: {target}: no such section in the documentation",
+          file.display()
+        ));
+      }
+    }
+  }
+  Ok(())
+}
+
+/// Pushes to `files` each `.rs` file under `dir`, at any depth.
+fn sources(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+  for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+    let path = entry?.path();
+    if path.is_dir() {
+      sources(&path, files)?;
+    } else if path.extension().is_some_and(|e| e == "rs") {
+      files.push(path);
+    }
+  }
+  Ok(())
+}
+
+/// Returns the path of the module of a file of [`SOURCES`]: `lib.rs` is the root, `x.rs` and
+/// `x/mod.rs` are `x`.
+fn module_of(file: &Path) -> Vec<String> {
+  let relative = file.strip_prefix(SOURCES).unwrap_or(file);
+  let mut module: Vec<String> =
+    relative.with_extension("").iter().map(|s| s.to_string_lossy().into_owned()).collect();
+  if module.last().is_some_and(|last| last == "lib" || last == "mod") {
+    module.pop();
+  }
+  module
+}
+
+/// Returns the targets of the links of the doc comments (`///`, `//!`) of a source, with the line
+/// of each, from 1, outside the blocks of code of the comments.
+fn doc_links(text: &str) -> Vec<(usize, String)> {
+  let mut out = vec![];
+  let mut code = false;
+  for (at, line) in text.lines().enumerate() {
+    let trimmed = line.trim_start();
+    let Some(doc) = trimmed.strip_prefix("///").or_else(|| trimmed.strip_prefix("//!")) else {
+      continue;
+    };
+    let doc = doc.strip_prefix(' ').unwrap_or(doc);
+    if doc.trim_start().starts_with("```") {
+      code = !code;
+      continue;
+    }
+    if code {
+      continue;
+    }
+    if let Some((_, target)) = definition(doc) {
+      out.push((at + 1, target.to_string()));
+      continue;
+    }
+    let mut rest = doc;
+    while let Some(start) = rest.find("](") {
+      let after = &rest[start + 2..];
+      let end = after.find(')').unwrap_or(after.len());
+      out.push((at + 1, after[..end].to_string()));
+      rest = &after[end..];
+    }
+  }
+  out
+}
+
+/// Returns the page that rustdoc wrote for the intra-doc path `item`, written in the module
+/// `module`, if it is there: a module, or an item of a kind that its disambiguator allows.
+fn page_of(root: &Path, item: &str, module: &[String]) -> Option<PathBuf> {
+  let (kind, path) = match item.split_once('@') {
+    Some((name, path)) => (self::kind(name), path),
+    None => (None, item),
+  };
+  let segments: Vec<&str> = path.split("::").filter(|s| !s.is_empty()).collect();
+  let mut candidates: Vec<Vec<String>> = vec![];
+  match segments.first() {
+    Some(&"crate") => candidates.push(segments[1..].iter().map(|s| (*s).to_string()).collect()),
+    Some(&"super") => {
+      let mut base = module.to_vec();
+      base.pop();
+      base.extend(segments[1..].iter().map(|s| (*s).to_string()));
+      candidates.push(base);
+    }
+    Some(&"self") => {
+      let mut base = module.to_vec();
+      base.extend(segments[1..].iter().map(|s| (*s).to_string()));
+      candidates.push(base);
+    }
+    _ => {
+      let mut local = module.to_vec();
+      local.extend(segments.iter().map(|s| (*s).to_string()));
+      candidates.push(local);
+      candidates.push(segments.iter().map(|s| (*s).to_string()).collect());
+    }
+  }
+  let docs = root.join(RUSTDOC);
+  let prefixes: Vec<&str> = match kind {
+    Some("macro") => vec!["derive", "macro"],
+    Some("mod") => vec![],
+    Some(other) => vec![other],
+    None => vec!["struct", "enum", "trait", "fn", "constant", "derive", "macro", "type", "union"],
+  };
+  for candidate in candidates {
+    let module_page = candidate.iter().fold(docs.clone(), |dir, s| dir.join(s)).join("index.html");
+    if kind.is_none_or(|k| k == "mod") && module_page.is_file() {
+      return Some(module_page);
+    }
+    let Some((name, parent)) = candidate.split_last() else { continue };
+    let dir = parent.iter().fold(docs.clone(), |dir, s| dir.join(s));
+    for prefix in &prefixes {
+      let page = dir.join(format!("{prefix}.{name}.html"));
+      if page.is_file() {
+        return Some(page);
+      }
+    }
+  }
+  None
+}
+
+/// Records in `faults` each chapter of `docs/`, and each heading of level 2 of a chapter, that the
+/// table of contents of the README does not link, or links out of order. The table is what the
+/// README holds before its first heading of level 2.
+fn contents(root: &Path, version: &str, faults: &mut Vec<String>) -> Result<()> {
+  let readme = fs::read_to_string(root.join(README))?;
+  let defined: Vec<(String, String)> = readme
+    .lines()
+    .filter_map(definition)
+    .map(|(label, target)| (key(label), target.to_string()))
+    .collect();
+  let blob = format!("https://github.com/uael/puns/blob/v{version}/{DOCS}/");
+  let mut listed: Vec<(String, Option<String>)> = vec![];
+  for line in readme.lines().take_while(|line| !line.starts_with("## ")) {
+    let Some(target) = toc_target(line, &defined) else { continue };
+    let Some(file) = target.strip_prefix(&blob) else { continue };
+    let (file, anchor) =
+      file.split_once('#').map_or((file, None), |(f, a)| (f, Some(a.to_string())));
+    listed.push((file.to_string(), anchor));
+  }
+  let mut chapters = vec![];
+  for entry in fs::read_dir(root.join(DOCS))? {
+    let path = entry?.path();
+    if path.extension().is_some_and(|e| e == "md") {
+      chapters.push(path);
+    }
+  }
+  chapters.sort();
+  for path in chapters {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    if !listed.iter().any(|(file, anchor)| *file == name && anchor.is_none()) {
+      faults.push(format!("{README}: the table of contents does not link {DOCS}/{name}"));
+      continue;
+    }
+    let text = fs::read_to_string(&path)?;
+    let want = level_two(&text);
+    let have: Vec<String> =
+      listed.iter().filter(|(file, _)| *file == name).filter_map(|(_, a)| a.clone()).collect();
+    if have != want {
+      faults.push(format!(
+        "{README}: the table of contents lists {have:?} for {DOCS}/{name}, whose headings of \
+         level 2 are {want:?}"
+      ));
+    }
+  }
+  Ok(())
+}
+
+/// Returns the target of the first link of a line of the table of contents: inline, by reference
+/// (`[text][label]`), or by its text alone (`[label]`), resolved by the `defined` labels.
+fn toc_target(line: &str, defined: &[(String, String)]) -> Option<String> {
+  let open = line.find('[')?;
+  let after = &line[open + 1..];
+  let close = after.find(']')?;
+  let text = &after[..close];
+  let rest = &after[close + 1..];
+  if let Some(inline) = rest.strip_prefix('(') {
+    return Some(inline[..inline.find(')')?].to_string());
+  }
+  let label = match rest.strip_prefix('[') {
+    Some(reference) => match &reference[..reference.find(']')?] {
+      "" => text,
+      label => label,
+    },
+    None => text,
+  };
+  defined.iter().find(|(l, _)| *l == key(label)).map(|(_, target)| target.clone())
+}
+
+/// Returns the anchors of the headings of level 2 of a Markdown text, in order.
+fn level_two(text: &str) -> Vec<String> {
+  let mut out = vec![];
+  let mut code = false;
+  for line in text.lines() {
+    if line.trim_start().starts_with("```") {
+      code = !code;
+      continue;
+    }
+    if !code && let Some(title) = line.strip_prefix("## ") {
+      out.extend(headings(&format!("# {title}")));
+    }
+  }
+  out
 }
 
 /// Returns the version of `puns`, from `puns/Cargo.toml`.
