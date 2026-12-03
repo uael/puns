@@ -3,12 +3,13 @@
 //! The functions recurse over types, not values, in `const fn` instances that hold the layout and
 //! the marks of the analysis as constants, and each check is behind an `if const { .. }` on the
 //! marks ([What a check reads](crate::analysis#what-a-check-reads)). What reads a pointee finds it
-//! as the check does ([`region_at`], [`pointer_at`]).
+//! as the check does ([`region_at`], [`pointer_at`], [`value_of`], [`own_length`]). Nothing that a
+//! list of fields or rules says is trusted: where it is used, it is checked against the layout.
 //!
 //! # Where a check fails
 //!
-//! A check returns the address of the innermost part that is not valid, or null ([`Fault`]), rather
-//! than write it into [`Input`], which made the check of an IPv6 packet 19 instructions longer.
+//! A check returns the address of the innermost part that is not valid, or null ([`Fault`]).
+//! Writing it into [`Input`] instead made the check of an IPv6 packet 19 instructions longer.
 //!
 //! # The stack of a check
 //!
@@ -61,8 +62,8 @@ impl Checks for All {
   type Loop<Q: ?Sized + Pointee> = Looped<Q>;
 }
 
-/// The [`Checks`] of a value in the loop of `P` ([`run`]), where a pointee of type `P` waits. With
-/// `SHARED`, nothing is claimed.
+/// The [`Checks`] of a value in the loop of `P` ([`run`]), where a pointee of type `P` waits, so
+/// that loop must be the innermost one ([`waits`]). With `SHARED`, nothing is claimed.
 pub struct Looped<P: ?Sized, const SHARED: bool = false>(PhantomData<P>);
 
 impl<P: ?Sized + Pointee, const SHARED: bool> Checks for Looped<P, SHARED> {
@@ -98,7 +99,8 @@ impl Checks for Shared {
   type Loop<Q: ?Sized + Pointee> = Looped<Q, true>;
 }
 
-/// The address of the part that a check found not valid, or null.
+/// The address of the part that a check found not valid, or null. A part that a check reads is
+/// within the bytes that it checks, at or after their start.
 pub type Fault = *const u8;
 
 /// No failure.
@@ -850,7 +852,8 @@ const unsafe fn check_shared<T: ?Sized + Pun, L: Rules>(
 }
 
 /// Returns where the value of the pointee of the aim at a stored place `L` is, from the start of
-/// `input`, and its [`Size`], if it is within the bytes, aligned, and its sized part fits.
+/// `input`, and its [`Size`], if it is within the bytes, after its prefix ([`stored_at`]), aligned,
+/// and its sized part fits.
 ///
 /// # Safety
 ///
@@ -918,7 +921,8 @@ const unsafe fn check_placed<C: Checks, P: ?Sized + Pointee>(
 /// Returns where the value of the pointee `P` at `addr`, of tail length `len` and size `size`, is
 /// not valid ([`Fault`]).
 ///
-/// If its type holds an eager aim and has an identity, and it may wait (`WAITS`), it waits for the
+/// If its type holds an eager aim and has an identity, and it may wait (`WAITS`: just claimed, or
+/// within what a shared aim reaches, where nothing is claimed), it waits for the
 /// loop of its type ([`waits`]): in a value of a loop, where its parts are not left, as a chain
 /// link past [`IN_PLACE`] parts, or where a `const` would leave no frame for that loop
 /// ([`in_place`]).
@@ -1534,7 +1538,8 @@ struct Running {
 }
 
 /// Returns where the pointee of type `P` at `value`, or one that waits for a loop, is not valid
-/// ([`Fault`]): the first loop, whose frame holds the entries. Cold, so that they are on the stack
+/// ([`Fault`]): the first loop, whose frame holds the loops of the check ([`Loops`]) and their
+/// entries. Cold, so that they are on the stack
 /// only while loops run.
 ///
 /// # Safety
@@ -1795,9 +1800,13 @@ pub struct Step {
 /// bytes, is, after the aims at the cursor that end at `cursor` in the tail of `tail` bytes from
 /// `head`.
 ///
-/// Without `STRICT`, it never fails: a pointee that does not fit, or whose expression fails, takes
-/// the rest of the tail, since safe code may have written the fields after the check
-/// ([Regions](crate::reference::aims#regions)).
+/// The value of the pointee starts at the cursor, after its prefix, rounded up to its alignment by
+/// its offset from the start of the struct. With `STRICT`, the step fails where the pointee does
+/// not fit in the tail, or its expression fails. Without it, the step never fails: a pointee that
+/// would start past the tail is empty at its end, and one that does not fit, or whose expression
+/// fails, takes the rest of the tail, since safe code may have written the fields after the check
+/// ([Regions](crate::reference::aims#regions)). Either way, the pointee ends within the tail, and
+/// its length is `None` where its size is not one of its type.
 ///
 /// # Safety
 ///
@@ -1969,7 +1978,8 @@ const unsafe fn stored_length<P: ?Sized + Pointee>(addr: *const u8) -> Option<u1
   Some(value)
 }
 
-/// Returns the length of the tail that the pointee `P` at `addr` stores, or 0 if it is sized.
+/// Returns the length of the tail that the pointee `P` at `addr` stores, as [`measure`] finds it,
+/// or 0 if it is sized.
 ///
 /// # Safety
 ///
@@ -2031,7 +2041,8 @@ pub const fn sized_as<P: ?Sized + Pun>(size: usize) -> Option<usize> {
 }
 
 /// Returns where the value of the pointee of the aim at a stored place `L` of the struct `T` at
-/// `base` is, from the start of `input`, and how large the aim says it is.
+/// `base` is, from the start of `input`, and how large the aim says it is. It returns `None` unless
+/// the value starts within the bytes of `input`, after its prefix.
 ///
 /// # Safety
 ///
@@ -2114,9 +2125,10 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// A check that reaches no shared aim takes at most 36.7 KiB of stack on x86-64 and 38.1 KiB on
 /// aarch64 without optimizations, and 2.9 KiB and 3.0 KiB with them, at any depth. One that reaches
 /// a shared aim takes at most twice that, plus what the parts nest of one pointee without eager
-/// aims and of each loop of another type within a loop. The most, 49.2 KiB and 51.3 KiB, or 5.2 KiB
-/// and 5.4 KiB, is for a cycle of three types whose last value lends another such cycle. One that
-/// takes no loop takes at most 30 KiB, or 1.2 KiB.
+/// aims and of each loop of another type within a loop. The most, 49.2 KiB on x86-64 and 51.3 KiB
+/// on aarch64 without optimizations, or 5.2 KiB and 5.4 KiB with them, is for a cycle of three
+/// types whose last value lends another such cycle. One that takes no loop takes at most 30 KiB
+/// without optimizations, or 1.2 KiB with them.
 ///
 /// These are the deepest byte of the stack that the check changed, on each shape of
 /// `tests/aims.rs`, 3 to 100,000 deep, on 2026-12-01 at commit `4afca0d` with Rust 1.99.1 on the
@@ -2185,8 +2197,8 @@ impl Input {
     }
   }
 
-  /// Returns the error of a check that found `fault`: `Error::Limit` if it stopped at a budget, or
-  /// else `Error::Validity` where `fault` is.
+  /// Returns the error of a check of these bytes that found `fault`, which is not null:
+  /// `Error::Limit` if it stopped at a budget, or else `Error::Validity` where `fault` is.
   #[inline(always)]
   pub const fn error(&self, fault: Fault) -> crate::Error {
     if self.limit {
@@ -2413,7 +2425,7 @@ const unsafe fn length_listed<T: ?Sized + Pun, L: Rules>(
 
 /// Returns the step of the cursor ([`cursor_step`] without `STRICT`, which never fails) to the
 /// pointee of the aim at the cursor `rule` of the struct `T` at `base`, from the rule `L` and the
-/// cursor `cursor` on.
+/// cursor `cursor` on. The pointee ends within the tail, at most `size` bytes from `base`.
 ///
 /// # Safety
 ///
@@ -2658,7 +2670,9 @@ const unsafe fn walk<X: Ops, W: Steps>(
 // -------------------------------------------------------------------------------------------------
 
 /// Returns the tail length of the struct at `ptr`, the tail's size, and the struct's
-/// [extent](crate::reference::layouts#padding-and-extent).
+/// [extent](crate::reference::layouts#padding-and-extent): its size if it is sized, whose tail is
+/// its last field, and otherwise the offset of its slice plus the slice's size. The tail starts at
+/// `Layout::tail_shape`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn tail_of<T: ?Sized + Pun>(ptr: *const T) -> (usize, usize, usize) {
   let (layout, shape) = const { (T::LAYOUT, T::LAYOUT.tail_shape()) };

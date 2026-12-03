@@ -22,7 +22,7 @@ mod seal {
 }
 
 /// The metadata of a pointer to a [`Pun`] type: `()` exactly when it is sized, else `usize`, the
-/// tail length.
+/// tail length. The trait is sealed to these two, and the derive asserts this of every struct.
 ///
 /// # Examples
 ///
@@ -49,6 +49,8 @@ impl Metadata for usize {
 
 /// The pointee of an aim: a [`Pun`] type, or a [`Thin<T, M>`], whose read returns a `&Self::Value`.
 ///
+/// The trait is sealed to these, and `Thin` is not a `Pun` type.
+///
 /// # Examples
 ///
 /// ```
@@ -65,7 +67,8 @@ impl Metadata for usize {
 pub trait Pointee: seal::Pointee {
   /// What a check checks and a read returns.
   type Value: ?Sized + Pun;
-  /// What is stored before the value and checked with it.
+  /// What is stored before the value and checked with it: the `M` of a `Thin<T, M>` of an unsized
+  /// `T`, and `()` otherwise.
   type Prefix: Pun;
   /// The identity that proofs compare.
   #[doc(hidden)]
@@ -99,10 +102,12 @@ impl<T: ?Sized + Pun> Pointee for T {
 
 /// The pointee of a thin pointer to a `T`: the metadata of the pointer, stored before the `T`.
 ///
-/// For an unsized `T`, it is the tail length, the integer that ends an `M`, at which the pointer
-/// points, and the value follows it with no padding, aligned for `T`, `M` and the length's size
-/// rounded up to a power of two. `M` is checked with the value, and may be a struct that ends with
-/// the length, such as a capacity then a length. For a sized `T`, nothing is stored.
+/// For an unsized `T`, the metadata is its tail length, an integer of the sign and byte order of
+/// its type, at which the pointer points. `M` is the length or a struct that ends with it, such as
+/// a capacity then a length, and is checked with the value before the length is read. The value
+/// follows the length with no padding. It is aligned for `T`, for `M` and to the length's size
+/// rounded up to a power of two, so that its place does not depend on the length's byte order.
+/// Any padding is before `M`. For a sized `T`, nothing is stored.
 ///
 /// No value of type `Thin` is made: [`Thin::get`] reads its value.
 ///

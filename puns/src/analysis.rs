@@ -10,16 +10,20 @@
 //!
 //! # Cost
 //!
-//! A [`Cursor`] walks a layout as runs, so a part without constraint is one step whatever its
-//! size. One period of two repetitions is analyzed and the rest skipped ([`find_skip`]), which also
-//! makes two slice tails terminate. So the cost grows with the fields, variants, ranges of values
-//! and automaton states of the types, and a search that would grow with their size stops at a bound
-//! ([`PLACES`], [`KNOWN`], [`CUT_ELEMENTS`], budgets of boxes and runs), as [Bounds of the
+//! A [`Cursor`] walks a layout as runs, so a part without constraint is one step whatever its size.
+//! Scalars are compared as sets of values, through boxes of bytes where they are misaligned or of
+//! other byte orders ([`digit_box`]), so `NonZero<u16>` in little endian is known to be
+//! `NonZero<u16>` in big endian, and `u32 >= 0x100` is known not to be. One period of two
+//! repetitions is analyzed and the rest skipped ([`find_skip`]), which also makes two slice tails
+//! terminate. So the cost grows with the fields, variants, ranges of values and automaton states of
+//! the types, and a search that would grow with their size stops at a bound ([`PLACES`], [`KNOWN`],
+//! [`CUT_ELEMENTS`], budgets of boxes and runs), as [Bounds of the
 //! analysis](crate::reference::how_puns_decides#bounds-of-the-analysis) states.
 //!
 //! # Enums and unions
 //!
-//! Two enums are related variant by variant ([`relate_enums`]), and another source with the
+//! Two enums are related variant by variant ([`relate_enums`]), where knowing both tags proves a
+//! niche of the target that the source variant holds as padding. Another source is related with the
 //! variants whose tags it may hold ([`relate_enum_from`]). A source enum is known by its tag and by
 //! the bytes that each variant with values initializes. Unions follow
 //! [Unions](crate::reference::layouts#unions) ([`relate_union_from`]), and the marks cannot tell
@@ -36,8 +40,9 @@
 //!
 //! A [`Spec::maybe_uninit`] scalar is padding wherever a source is read: in [`atom_relation`], in a
 //! run of the target without constraints, in a pattern up to its end, and in [`Layout::segment`].
-//! [`Layout::equals`] requires the same required and guaranteed values, so two such scalars are
-//! never equal, and `V(#[pun(valid(0..=1))] u8)` is not `V(bool)`.
+//! Two such scalars are never equal ([`Layout::equals`]), since one may be padding where the other
+//! may not. Two layouts are equal only if they require and guarantee the same values, so
+//! `V(#[pun(valid(0..=1))] u8)` is not `V(bool)`.
 //!
 //! # Shifted relations
 //!
@@ -53,16 +58,17 @@
 //! [`mutable_part`] checks [Writes leave a valid
 //! source](crate::reference::api#writes-leave-a-valid-source): the reverse relation over the
 //! covered bytes is infallible, and nothing outside them depends on them ([`cut`]). It refuses a
-//! rule that does not read the bytes, and an enum all of whose variants accept what is written,
-//! which the model check counts as imprecise, never unsound.
+//! struct with a rule that does not read the bytes, and an enum all of whose variants accept what
+//! is written, which the model check counts as imprecise, never unsound.
 //!
 //! # Rules
 //!
 //! Each rule of a struct is a leaf, proven as [Why the pair
 //! decides](crate::reference::how_puns_decides#why-the-pair-decides) states ([`proves_rule`]). The
 //! step of a proven aim at the cursor is still taken where a checked one follows it, so
-//! `Frame<Ipv4<Udp>>` proves the rules of `Frame<Ipv4>`. A rule that reads the bytes of its struct
-//! reads its padding, so the same tests decide both ([`Cursor::padding_is_read`]).
+//! `Frame<Ipv4<Udp>>` proves the rules of `Frame<Ipv4>`, whose payload is a region of its bytes. A
+//! rule that reads the bytes of its struct reads its padding, so the same tests decide both
+//! ([`Cursor::padding_is_read`]).
 //!
 //! # Layouts that Rust leaves to the compiler
 //!
@@ -71,15 +77,17 @@
 //! [`RunKind::Opaque`] run, unless its size is the same in every layout, it has no rule, and its
 //! bytes are all of any value or all padding. It is proven as [How a part with an unspecified
 //! layout is proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven)
-//! states ([`equal`], [`relate_fields`]), and what is not proven is [`Relation::unspecified`]. No
-//! search looks through an opaque node:
+//! states ([`equal`], [`relate_fields`]). What is not proven is [`Relation::unspecified`], which
+//! whatever reads a relation reads, the variants of a view and an enum or union checked whole
+//! included, so the marks are at places that every layout shares. Elsewhere:
 //!
 //! - A check reads no byte that may hold another field ([`reads_moved`]).
 //! - No rule is looked for in it ([`proves_rules`], [`covered`], [`same_elements`]).
 //! - A `&mut` covers it whole, by the same type, or not at all ([`cut`]).
 //! - A size that Rust does not specify needs the same type on both sides ([`sizes_kept`]).
 //! - The pointee of an eager aim has nothing to check in it ([`Layout::checks_kept`]).
-//! - [`zeroed`](crate::zeroed) makes none other than a struct or a tuple (`Stable::specified`).
+//! - [`zeroed`](crate::zeroed) refuses zeros that make an opaque part other than a struct or a
+//!   tuple (`Stable::specified`).
 
 use crate::layout::{
   Dfa, Endian, Kind, Layout, Op, Rule, Spec, Tags, UNSTABLE, Uniform, Valid, max_value,
@@ -605,6 +613,8 @@ impl Relation {
     }
   }
 
+  /// Returns whether every value of the source is a valid value of the target, with nothing to
+  /// check.
   pub(crate) const fn infallible(&self) -> bool {
     self.uninit.is_none()
       && self.disjoint.is_none()
@@ -1103,8 +1113,9 @@ const PLACES: usize = 1024;
 /// A struct is valid if each field is ([A value whose fields are
 /// valid](crate::reference::soundness#a-value-whose-fields-are-valid)), so proving each field at
 /// each offset that it may have is exact: the multiples of its alignment, or, where no order needs
-/// padding, of the greatest common divisor of the sizes. Some are in no order, so more is
-/// required, never less. It fails for a rule, and past [`PLACES`].
+/// padding, of the greatest common divisor of the sizes. Some are in no order, such as the second
+/// byte of a `(bool, [u8; 3])`, so more is required, never less. It fails for a rule, and past
+/// [`PLACES`].
 const fn relate_fields(
   a: &Cursor,
   b: &Cursor,
@@ -2761,7 +2772,8 @@ pub const fn mutable_part(
 }
 
 /// The most array elements with rules that [`cut`] and [`unreadable_rules`] look at one by one,
-/// past which `cut` refuses and `unreadable_rules` counts every byte under the array.
+/// past which `cut` refuses and `unreadable_rules` counts every byte under the array. A period, as
+/// in the analysis, would lift this limit.
 const CUT_ELEMENTS: usize = 64;
 
 /// Returns why something of `layout`, at `base`, depends on the bytes `lo..hi` without lying

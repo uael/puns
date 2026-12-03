@@ -1,9 +1,12 @@
 //! Raw pointers to sized and *slice-tailed* types, split and made in `const fn`. A slice-tailed
 //! type is a slice, `str`, or a struct whose last field is slice-tailed.
 //!
-//! Stable Rust cannot do this for a generic `T`, so this module reinterprets a `*const T` as a
-//! `*const [u8]` of the tail length, which Rust does not guarantee. [`verify`] checks it at compile
-//! time for each unsized type against `Pun::PROBE`, made with `as` casts.
+//! Stable Rust cannot do this for a generic `T`: `core::ptr::metadata` is unstable, and `as` casts
+//! between wide pointers compile only for concrete types. So this module reinterprets a `*const T`
+//! as a `*const [u8]` of the tail length, which Rust does not guarantee. [`verify`] checks it at
+//! compile time for each unsized type against `Pun::PROBE`, made with `as` casts. [`metadata`] and
+//! [`from_raw_parts`] take the tail length as a `usize`, not a `Pun::Metadata`, since no trait
+//! method is a `const fn` in stable Rust.
 
 use crate::Pun;
 
@@ -69,7 +72,8 @@ pub const unsafe fn raw_with_len<T: ?Sized>(ptr: *const T, len: usize) -> *const
 }
 
 /// Asserts that pointers to `T` are represented as pointers to slices, as [`raw_len`] and
-/// [`raw_with_len`] use them.
+/// [`raw_with_len`] use them: it compares the size, alignment, tail length and address of `probe`
+/// with those of what they read of it and make of it.
 ///
 /// # Panics
 ///
@@ -171,7 +175,7 @@ pub const unsafe fn field<T: ?Sized + Pun, F: ?Sized + Pun>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that `T` is `Sized`, or that it is a slice-tailed struct and `probe`
+/// The caller must ensure that `T` is `Sized`, or that it is slice-tailed and `probe`
 /// meets the requirements of [`verify`] for `T`.
 pub const unsafe fn with_empty_tail<T: ?Sized>(addr: *const u8, probe: *const T) -> *const T {
   if size_of::<*const T>() == size_of::<*const u8>() {

@@ -185,8 +185,9 @@ impl Scope {
   }
 }
 
-/// The steps of a walk under Miri, where a step to the limit of the library takes milliseconds.
-/// Both evaluations take the same steps, so a walk that does not end fails in both.
+/// The steps of a walk under Miri, where a step to the limit of the library (`walk_limit`, 640
+/// steps for 64 bytes) takes milliseconds. Both evaluations take the same steps, so a walk that
+/// does not end fails in both.
 const MIRI_WALK_STEPS: usize = 16;
 
 fn constant(random: &mut Random) -> u128 {

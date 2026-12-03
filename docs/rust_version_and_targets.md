@@ -21,7 +21,8 @@ three rows.
 
 The last row sets the minimum version: `puns` reads in `const` the layout of an unsized type, a
 struct that ends with a slice or a `str`, from a raw pointer with an arbitrary length, which
-`size_of_val` cannot do without a valid value. CI tests the crate on 1.99, so that its constants are
+`size_of_val` cannot do without a valid value. On 1.98, `puns` does not build, since
+`layout_for_ptr` is unstable there. CI tests the crate on 1.99, so that its constants are
 evaluated by that version too, and builds the library and its examples on 1.100.
 
 ## Limits of Rust
@@ -32,23 +33,29 @@ evaluated by that version too, and builds the library and its examples on 1.100.
   for each element of an array, and its searches stop at the
   [bounds][how_puns_decides#bounds-of-the-analysis].
 - **No function that a type chooses.** The check of a [rule][rules] is generic `const fn` code,
-  where stable Rust refuses a call through a function pointer or a trait (E0015), since const traits
-  are unstable. So a rule calls only the functions of rules, while a [getter][macro@Pun#get],
+  where stable Rust refuses a call through a function pointer ("function pointer calls are not
+  allowed in constant functions") or a trait (E0015), since const traits are unstable (E0658), on
+  Rust 1.99.0 and 1.100.0 alike. A function of the user could be called only outside `const`. So a
+  rule calls only the functions of rules, while a [getter][macro@Pun#get],
   written in the deriving crate, may call any `const fn`. For the same reason, the implementations
   of standard traits, such as `Display` for [`Error`] and `From` for the types of [`num`], are not
   `const`.
 - **No comparison of types in `const`.** So `puns` tells types apart by an
   [identity][layouts#the-same-type], which some types lack.
-- **No unsized value by value.** No function returns a new value of an unsized type, since `puns`
-  never allocates. To make one, write its bytes, and read them with [`from_bytes`].
+- **No unsized value by value.** Rust cannot return an unsized value, and `puns` never allocates, so
+  no function returns a new value of an unsized type. To make one, write its bytes, and read them
+  with [`from_bytes`].
 - **The tag of an enum of the `Rust` representation is found on values.** Stable Rust does not tell
-  it, so the derive reads it on a value of each variant, and refuses an enum where it cannot make
-  one ([conditions][macro@Pun#enums-with-fields]).
+  it (`offset_of!` on variants, `mem::variant_count` and `discriminant_value` are unstable), so the
+  derive reads it on a value of each variant. It refuses an enum where it cannot make one, as for a
+  variant that holds a union none of whose fields has values
+  ([conditions][macro@Pun#enums-with-fields]).
 - **The recursion limit.** The check of a struct recurses over its fields, and that of an enum over
   its variants. With the default [`recursion_limit`] of 128, on Rust 1.100.0, [`from_bytes`] of a
   `repr(C)` struct of 127 `bool`s compiles, and of 128 fails ("reached the recursion limit while
-  instantiating"), as does a `repr(u16)` enum of 129 variants that each hold a `bool`. Each level of
-  nesting lowers these numbers. A larger type needs a higher `#![recursion_limit]` in the crate that
+  instantiating"), and of a `repr(u16)` enum of 128 variants that each hold a `bool` compiles, and
+  of 129 fails. A struct that holds the struct lowers that number by 1, and by 1 more for each field
+  before it. A larger type needs a higher `#![recursion_limit]` in the crate that
   calls the function.
 
 ## Targets
@@ -58,7 +65,6 @@ targets without `std`: `thumbv7em-none-eabihf`, and, on the pinned nightly, `msp
 `usize` has 16 bits. Miri cannot run a 16-bit target, so what must hold there is asserted at compile
 time. An offset, a length or a range that a rule reads is compared with the size of the value as a
 `u128` before it becomes a `usize`, so no width overflows.
-
 
 What `unsafe` code assumes of the target (the alignment of a primitive, the width of `usize` and of
 `isize`, the byte order) is asserted in a `const` where it is used, or derived from the target.

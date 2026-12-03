@@ -24,13 +24,15 @@ keep their fields private, and their constructors check these invariants.
 
 What a struct asks of its values with `#[pun(valid(..))]` and with its rules is a *requirement*. The
 type does not enforce it, since code can write any field, so a field `#[pun(valid(0..=1))] u8` is
-not a `bool`. `puns` checks a requirement only when it reads bytes, so after a write a getter may
-panic and a [region][aims#regions] may no longer fit in its field.
+not a `bool`. `puns` checks a requirement only when it reads bytes, so after a write a
+[getter][macro@Pun#get] may panic and a [region][aims#regions] may no longer fit in its field. An
+eager [aim][aims] is not a requirement but a guarantee ([Eager aims][soundness#eager-aims]).
 
 A pun makes a `D` only from bytes that are a valid `D`, at an address [properly aligned] for `D` if
 it gives a reference, and the requirements of `D` hold if those of the source held. But a
-requirement never proves what another type guarantees: bytes that a struct requires to be ASCII are
-not a `str`, since code may have written 0xff to one of them after the check:
+requirement never proves what another type guarantees, since two types have the same layout only if
+they require and guarantee the same values. Bytes that a struct requires to be ASCII are not a
+`str`, since code may have written 0xff to one of them after the check:
 
 ```rust,compile_fail,E0080
 use puns::Pun;
@@ -41,6 +43,12 @@ struct Required(#[pun(valid(..=0x7f))] pub u8);
 
 let required: &[Required] = puns::from_bytes(b"hi").unwrap();
 let text: &str = puns::pun_ref(required); // Refused.
+```
+
+```text
+cannot pun: some values of the source are not valid for the target, or do not prove one of its rules.
+Use a `try_*` function to check them at run time.
+This is at byte 0 of the target.
 ```
 
 To fix this pun, check it at run time, or read the bytes as a type that guarantees ASCII:
@@ -67,16 +75,14 @@ At compile time, `puns` puts each pun in one of three kinds:
 
 - *Proven*: every value of the source is a valid target, and proves its requirements. Nothing is
   checked at run time.
-- *Checked*: the `try_` and `from_` functions check at run time what could not be proven, and return
-  an [`Error`] if the bytes fail. A check never allocates and never panics.
-- *Refused*: the pun does not compile, since the pair can never be valid, some part of it can be
-  neither proven nor checked, such as a byte that may be padding in the source, or it needs a check
-  and the function checks nothing.
-
+- *Checked*: some values of the source are not valid targets, or may not meet its requirements. The
+  `try_` and `from_` functions check them at run time, and return an [`Error`] if the bytes fail. A
+  check never allocates and never panics.
+- *Refused*: the pun does not compile. The pair can never be valid, or some part of it can be
+  neither proven nor checked, such as a byte that may be padding in the source, or the pair needs a
+  check and the function checks nothing.
 
 A proven pun compiles to no check:
-
-
 
 ```rust
 // Proven, since every `u16` is two initialized bytes. The length of the result is computed.
@@ -99,14 +105,18 @@ though the part that holds the byte is proven ([Not done yet][not_yet]).
 ## Why the pair decides
 
 The kind of a pun depends on its function and on both of its types. With the `Switch` of the [crate
-page][crate], `&[Switch]` as `&[bool]` is proven by [`pun_ref`] and [`try_pun_ref`] alike, while
-`&[u8]` as `&[bool]` is refused by `pun_ref` and checked by `try_pun_ref`, since a byte may be 2.
+page][crate], `&[Switch]` as `&[bool]` is proven by [`pun_ref`] and [`try_pun_ref`] alike, since a
+pair that is proven is proven with either function. `&[u8]` as `&[bool]` is refused by `pun_ref`
+and checked by `try_pun_ref`, since a byte may be 2. The two layouts tell what holds of every value
+of the source, and what depends on one value, such as a length that a rule reads, is left to a
+check.
 
 A `#[pun(valid(..))]` of the target is proven by any source whose values it accepts, as a `bool`
-proves `#[pun(valid(0..=1))]`. A rule is proven only by the same rule of the source, at the same
-place, in a struct with the same sized part and trailing slice, and without the `unstable` feature,
-of the same type or of layouts that Rust specifies. The names of the fields do not matter, but the
-aims at the [cursor][aims] before the rule must be the same, since they decide where it is.
+proves `#[pun(valid(0..=1))]`. A rule is proven only by the same rule of the source at the same
+place. The two structs must have the same sized part and trailing slice, and without the `unstable`
+feature, be of the same type or have layouts that Rust specifies. The other rules of the two structs
+and the names of their fields do not matter, but the aims at the [cursor][aims] before the rule must
+be the same, since they decide where it is.
 
 ```rust
 use puns::Pun;
@@ -148,14 +158,13 @@ with, and a refused pun is a panic of it ([Compile-time errors][api#compile-time
 Const evaluation is bounded ([Limits of Rust][rust_version_and_targets#limits-of-rust]), so the
 analysis stops at bounds, past which what is not proven is checked, or refused where it cannot be.
 
-
 - **Nesting.** At most 31 levels of arrays, slices and structs around a scalar: `try_pun` of
   `[u8; 1]` as 31 nested arrays around a `bool` compiles, and as 32 is refused ("type is nested too
   deeply").
 - **Fields of a `Rust` struct.** Without the `unstable` feature, another type proves such a struct
   only if its fields have at most 1,024 possible offsets in all. `puns` tries every order of up to 6
-  fields larger than 1 byte; with more, unless no order needs padding, the struct is proven only by
-  itself.
+  fields that are not of size 0 and alignment 1. With more, unless no order needs padding, the
+  struct is proven only by itself.
 - **A scalar over several fields**, such as a `u16` over two `u8`s, is proven only if its values are
   found within 16,384 combinations of the ranges of those fields.
 - **A string over the source.** A `str`, or another type that an automaton accepts, is proven over
@@ -163,8 +172,8 @@ analysis stops at bounds, past which what is not proven is checked, or refused w
   Over any bytes, the automaton is followed for at most 257 bytes, and the string is checked if its
   possible states still change after them.
 - **The values of a tag.** The analysis knows the values that the source holds at the tag of a
-  target enum as at most 8 ranges, past which what only they prove is not proven.
-
+  target enum as at most 8 ranges, past which what only they prove, such as a niche of the target
+  over padding of the source variant, is not proven.
 - **Elements under a `&mut`.** A `&mut` to a part of an array whose elements have rules looks at no
   more than 64 elements, and is refused past them.
 - **What a check can single out.** The analysis tells apart the first 1,024 parts of a target that a
@@ -194,4 +203,6 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 [rules#limits-of-the-evaluator]: rules.md#limits-of-the-evaluator
 [rules#walks]: rules.md#walks
 [rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
+[soundness#eager-aims]: soundness.md#eager-aims
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
+[macro@Pun#get]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#get

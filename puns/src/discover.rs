@@ -1,22 +1,27 @@
 //! The layout of an enum of the `Rust` representation, found by experiments in const evaluation on
 //! a sample of each variant.
 //!
-//! Stable Rust names neither where the tag of such an enum is nor its values. `#[derive(Pun)]`
-//! makes a *sample* of each variant ([`sample`]), and finds the offsets of the fields by matching
-//! on it. [`discover`] finds the rest by experiments, most of which change bytes of a copy of a
-//! sample and read its variant with `mem::discriminant`. Every conclusion is observed or verified,
-//! and a wrong one refuses the enum or fails the build. Their number grows with the variants and
-//! the candidate niches, not with the size of the fields.
+//! Stable Rust names neither where the tag of such an enum is nor its values: `offset_of!` on
+//! variants, `mem::variant_count` and `discriminant_value` are unstable, and nothing tells a niche.
+//! `#[derive(Pun)]` makes a *sample* of each variant ([`sample`]), and finds the offsets of the
+//! fields by matching on it. [`discover`] finds the rest by experiments, most of which change bytes
+//! of a copy of a sample and read its variant with `mem::discriminant`. Every conclusion is
+//! observed or verified, and a wrong one refuses the enum or fails the build. Their number grows
+//! with the variants and the candidate niches, not with the size of the fields.
 //!
 //! # Cases
 //!
 //! - **No variant has values.** The enum has no tag.
-//! - **One variant has values**, and no other variant is laid out or its fields start at 0. The
-//!   enum is a struct of its fields.
+//! - **One variant has values**, and either no other variant is laid out or its fields start at 0.
+//!   The enum is a struct of its fields. `rustc` lays out a variant without values only if one of
+//!   its fields has a size, and fields at 0 mean that the niche, if any, is in its own fields.
 //! - **A direct tag**, where no fields start at 0: every byte before the first field of any
 //!   variant, since `rustc` widens the tag to them, read as an integer of native byte order.
-//! - **A niche**, where some field starts at 0: a restricted scalar ([`Candidates`]) of the largest
-//!   variant, the *dataful* one, that no field of another variant covers.
+//!   `enum { A(u16), B(u32) }` has a tag of 2 bytes whose high byte is 0. These bytes are read in
+//!   every sample, so the tag is exact on either byte order.
+//! - **A niche**, where some field starts at 0: a restricted scalar ([`Candidates`]) of one
+//!   variant, the *dataful* one, that no field of another variant covers. The scalars of every
+//!   variant are tried, those of the largest first.
 //!
 //! Any other layout is refused, and the result is checked against the size and the alignment of
 //! the enum (`Layout::enumeration`). A variant that holds a union none of whose fields has values
@@ -26,37 +31,40 @@
 //!
 //! # What the experiments rely on
 //!
-//! The experiments rely on facts of [What no documentation
-//! states](crate::reference::soundness#what-no-documentation-states), such as the four below, and
-//! on the valid values of a
+//! The experiments rely on the facts below, each a section of [What no documentation
+//! states](crate::reference::soundness#what-no-documentation-states), and on the valid values of a
 //! layout being valid for `rustc`, as `Pun` promises, so that the tags of the other variants of a
-//! niche are not values of its field. They verify these facts:
-//!
-//! - Every sample is its own variant, and its discriminant is its index.
-//! - The bytes of the tag, moved from the sample of each variant to that of another, make it that
-//!   variant ([`try_tag`]), while a wrong candidate changes nothing.
-//! - Nothing outside the tag tells the variant: the gaps filled with zeros and then with ones leave
-//!   it the same ([`decided_by`]).
-//! - The tag of each variant but the dataful one is initialized in its sample, so it is not
-//!   padding, and the tags differ and are not values of the niche scalar.
+//! niche are not values of its field.
 //!
 //! ## One scalar tells the variant
 //!
 //! [The tag of an enum of the `Rust`
-//! representation](crate::reference::soundness#the-tag-of-an-enum-of-the-rust-representation).
+//! representation](crate::reference::soundness#the-tag-of-an-enum-of-the-rust-representation):
+//! a direct tag or a niche, and nothing outside it. The bytes of the tag, moved from the sample of
+//! each variant to that of another, make it that variant ([`try_tag`]), while a wrong candidate
+//! changes nothing. The gaps of each variant, filled with zeros and then with ones, leave it that
+//! variant ([`decided_by`]). The tags differ, and are not values of the niche scalar.
+//!
+//! ## The variant is read from the tag
+//!
+//! [The variant read from the tag](crate::reference::soundness#the-variant-read-from-the-tag).
+//! [`try_tag`] relies on it, and a byte that it moves and is padding stays padding.
 //!
 //! ## Const evaluation fails on what is not a value
 //!
-//! [Errors of const evaluation](crate::reference::soundness#errors-of-const-evaluation).
+//! [Errors of const evaluation](crate::reference::soundness#errors-of-const-evaluation). With the
+//! next fact, the build fails if the tag of a variant but the dataful one, read in its sample, is
+//! padding.
+//!
+//! ## A fresh value has uninitialized padding
+//!
+//! [The padding of a new value](crate::reference::soundness#the-padding-of-a-new-value).
 //!
 //! ## The discriminant is the index
 //!
 //! [The discriminant of an enum of the `Rust`
 //! representation](crate::reference::soundness#the-discriminant-of-an-enum-of-the-rust-representation).
-//!
-//! ## A fresh value has uninitialized padding
-//!
-//! [The padding of a new value](crate::reference::soundness#the-padding-of-a-new-value).
+//! [`variant`] reads it, and every sample is checked to be its own variant.
 
 use core::mem::{self, MaybeUninit};
 

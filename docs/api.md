@@ -9,9 +9,8 @@ checked and refused][how_puns_decides#proven-checked-and-refused]).
 ## Reinterpreting a value
 
 For a typed value, [`pun_ref`] and [`pun_mut`] return a reference to the same bytes, and [`pun`] a
-copy. [`pun`], [`try_pun`], [`head`] and [`tail`] take values of `Copy` types. Where some values of
-the source are not valid targets, the `try_` form checks them at run time:
-
+copy. [`pun`], [`try_pun`], [`head`] and [`tail`] take and return values, both of `Copy` types.
+Where some values of the source are not valid targets, the `try_` form checks them at run time:
 
 ```rust
 // Reinterpret an `f32` as its bits. A `u32` is a `char` only if it is a Unicode scalar value.
@@ -64,8 +63,9 @@ let (data, checksum) = puns::from_tail::<u32le>(&file).unwrap();
 assert_eq!((data, checksum.get()), (&b"data"[..], 0x1234_5678));
 ```
 
-The `from_` functions check the size, the address, the values that the bytes do not prove, and the
-pointees of the target's eager [aims], at any depth up to a bound. A view has its own `from_bytes`
+The `from_` functions check the size, then the address if the target's alignment is over 1, in the
+order that each function's page gives, then the values that the bytes do not prove, and the pointees
+of the target's eager [aims], at any depth up to a bound. A view has its own `from_bytes`
 and `from_head` ([Views][macro@Pun#views]).
 
 ## Taking the front or the back
@@ -73,7 +73,6 @@ and `from_head` ([Views][macro@Pun#views]).
 [`head`], [`head_ref`] and [`head_mut`] take the first `size_of::<D>()` bytes of a typed value, or
 as many elements of a slice target as fit, and [`tail`], [`tail_ref`] and [`tail_mut`] the last.
 Each byte order keeps the low half of a number at one end:
-
 
 ```rust
 use puns::num::{u16be, u32be, u32le};
@@ -148,13 +147,35 @@ const NEW_GAME: &Save = match puns::from_bytes(b"SAVE\x02\x01\x0a\x00") {
 assert_eq!((NEW_GAME.level, NEW_GAME.hp.get()), (1, 10));
 ```
 
-With 11 hp at level 1, the rule fails, and so does the build ("evaluation panicked: the built-in
-save is invalid").
+With 11 hp at level 1, the rule fails, and so does the build:
+
+```rust,compile_fail,E0080
+use puns::{Pun, num::{u16le, u32bec}};
+#[derive(Pun)]
+#[repr(C)]
+#[pun(assert(hp <= level * 10))]
+struct Save {
+  magic: u32bec<0x5341_5645>,
+  version: u8,
+  #[pun(valid(1..=99))]
+  level: u8,
+  hp: u16le,
+  bag: [u8],
+}
+const NEW_GAME: &Save = match puns::from_bytes(b"SAVE\x02\x01\x0b\x00") {
+  Ok(save) => save,
+  Err(_) => panic!("the built-in save is invalid"),
+};
+let _ = NEW_GAME;
+```
+
+```text
+error[E0080]: evaluation panicked: the built-in save is invalid
+```
 
 A check of an address does not compile in a constant ([The address read as an
 integer][soundness#the-address-read-as-an-integer]), so a checked function compiles there only where
-no pointee of an eager aim in `D` has an alignment over 1, and:
-
+no pointee of an eager aim in `D`, at any depth, has an alignment over 1, and:
 
 - [`try_pun_ref`] and [`try_pun_mut`] where `D` is no more aligned than `S`;
 - [`from_bytes`] and [`from_bytes_mut`] where `D` has an alignment of 1;
@@ -167,8 +188,9 @@ Most refusals are panics of `const` blocks in the generic functions of `puns` (e
 `rustc` evaluates only when it generates code for an instance of the function. So `cargo build`
 reports them, but not `cargo check` or an editor, and a generic function that calls `puns` compiles
 until it is instantiated with a refused pun. Stable Rust cannot state these conditions as trait
-bounds. The derive reports its own errors ([Compile-time errors of the
-derive][macro@Pun#compile-time-errors]).
+bounds, which `cargo check` would report, since that needs the unstable `generic_const_exprs`
+([Minimum Rust version][rust_version_and_targets#minimum-rust-version]). The derive reports its own
+errors ([Compile-time errors of the derive][macro@Pun#compile-time-errors]).
 
 Reinterpreting a struct with padding as bytes is a common mistake with `transmute`, which `puns`
 refuses:
@@ -196,10 +218,14 @@ note: the above error was encountered while instantiating `fn pun_ref::<Header, 
   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-Byte 1 of the target is the first byte of padding after `kind`. The last note gives the line of the
-call, and the lines before it can be skipped. An optimized build may name only the types, as in
-`Plan::<Header, [u8; 8]>`. The message names only the first cause that `puns` finds, so fixing one
-may reveal the next.
+Where `u32` has alignment 4, byte 1 of the target is the first byte of padding after `kind`. The
+last note gives the line of the call, and the lines before it can be skipped. An optimized build may
+name only the types, as in `Plan::<Header, [u8; 8]>`. The message names the byte of the target where
+the cause is, if it is at one byte. It names only the first cause that `puns` finds, in this order:
+an eager aim that the function cannot keep, the sizes, an unspecified layout, padding, no value of
+the source valid for the target, a check that the function cannot make, then the alignment. For a
+`&mut`, an eager aim of the source or the target, then what a write leaves, come last. So fixing one
+cause may reveal the next.
 
 ## The conditions of the functions
 
@@ -214,7 +240,8 @@ the first or last for [`head`], [`tail`] and their forms.
 - *Same extent*: every value of `S` has an [extent][layouts#padding-and-extent] that a `D` can have.
   For sized types, `size_of::<S>() == size_of::<D>()`.
 - *An extent in common*: some length of the slice of `S` gives it an extent that a `D` can have,
-  which the check at run time tests, with the padding of `D` after its slice.
+  which the check at run time tests, with the padding of `D` after its slice. For sized types,
+  `size_of::<S>() == size_of::<D>()`.
 - *Room for the target*: every value of `S` has an extent at least that of the smallest `D`. For
   sized types, `size_of::<S>() >= size_of::<D>()`.
 - *Sized source and target*: `S` and `D` are sized, since the end of an unsized value is known only
@@ -352,7 +379,8 @@ This is at byte 0 of the target.
 ### Inhabited target
 
 `D` is [inhabited][layouts#uninhabited-types], and the elements of its trailing slice have a value
-or size 0, with the message of [Accepted by a check](#accepted-by-a-check).
+or size 0, since no bytes are such an element. The message is that of [Accepted by a
+check](#accepted-by-a-check).
 
 ### Writes leave a valid source
 
@@ -361,13 +389,13 @@ always its rules ([Writing through `&mut`](#writing-through-mut)):
 
 - For [`pun_mut`] and [`try_pun_mut`], every value of `D` is such an `S`, and initializes every byte
   that `S` requires initialized.
-
 - For [`head_mut`] and [`tail_mut`], every value of `D`, written over the covered bytes, leaves such
   an `S`, whatever its other bytes hold. A struct of `S` with a rule that overlaps the covered bytes
   lies within them, in no enum, with the same rules at the same place in `D`. Each enum of `S` lies
-  wholly within or wholly outside them. For [`head_mut`], this holds whatever the length of the
-  slice of `S`, and if the end of `D` may move with it, `S` holds no enum with fields, union or
-  `str`.
+  wholly within or wholly outside them, since its tag tells what its other bytes may hold. For
+  [`head_mut`], this holds whatever the length of the slice of `S`, and if the end of `D` may move
+  with it, `S` holds no enum with fields, union or `str`, since the end of `D` could fall within
+  one.
 - For [`from_bytes_mut`], [`from_head_mut`] and [`from_tail_mut`], every byte of `D` is initialized.
 
 A `&mut [u8]` to a `str` could write bytes that are not UTF-8:
@@ -470,7 +498,6 @@ Check the bytes of the source instead, with `from_bytes` or `from_head`.
 
 Check bytes instead ([Reading a pointee][aims#reading-a-pointee]).
 
-
 [`aim_mut`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.aim_mut.html
 [`as_bytes`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.as_bytes.html
 [`from_bytes_mut`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_bytes_mut.html
@@ -507,5 +534,6 @@ Check bytes instead ([Reading a pointee][aims#reading-a-pointee]).
 [layouts#the-same-type]: layouts.md#the-same-type
 [layouts#uninhabited-types]: layouts.md#uninhabited-types
 [rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
+[rust_version_and_targets#minimum-rust-version]: rust_version_and_targets.md#minimum-rust-version
 [soundness#eager-aims]: soundness.md#eager-aims
 [soundness#the-address-read-as-an-integer]: soundness.md#the-address-read-as-an-integer

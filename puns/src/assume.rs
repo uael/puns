@@ -2,18 +2,21 @@
 //! compile time against what the experiments find.
 //!
 //! [What `puns` assumes](crate::reference::layouts#what-puns-assumes) and
-//! [Niches](crate::reference::layouts#niches) state the rule and its words. [`assume`] and
-//! [`fieldless`] compute the layout from the layouts of the fields and the alignments of the
-//! target's integers, and [`holds`] fails the build if [`discover`](crate::discover) finds
-//! another. Elsewhere, the layout is unspecified ([`Layout::unspecified`]).
+//! [Niches](crate::reference::layouts#niches) state the rule. [`assume`] and [`fieldless`] compute
+//! the layout from the layouts of the fields and the alignments of the target's integers, and
+//! [`holds`] fails the build if [`discover`](crate::discover) finds another. Where the rule does
+//! not apply ([`shape`], [`Niche::Unknown`]), the layout is unspecified ([`Layout::unspecified`]).
+//! In the words of the rule, whether a variant is *absent* and what the rule takes from its fields
+//! is [`Shape`], the *valid range* of a scalar is [`arc`], and the values that the other variants
+//! take outside it are [`reserve`].
 //!
 //! # How the rule was measured
 //!
-//! On Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout` and with it under 16
-//! seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and `s390x-unknown-linux-gnu`. Only
-//! the variants of several fields vary: the order of their fields, and the width of the tag where
-//! their alignments differ, which is why the rule requires one alignment. The targets differ only
-//! by the alignments of their integers, which the rule reads.
+//! The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout`
+//! and with it under 16 seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
+//! `s390x-unknown-linux-gnu`. Only the variants of several fields vary: the order of their fields,
+//! and the width of the tag where their alignments differ, which is why the rule requires one
+//! alignment. The targets differ only by the alignments of their integers, which the rule reads.
 
 use crate::{
   discover::Desc,

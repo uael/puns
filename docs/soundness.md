@@ -13,29 +13,37 @@ Unsafe code may rely on what a type guarantees, never on what it [requires][requ
 that it did not check itself. `puns` proves or checks the requirements of a type whenever it makes a
 value of it, except that [`zeroed`] checks no rule. A requirement proven by the source ([Why the
 pair decides][pair]) is not checked again, so a source that safe code or `zeroed` left breaking its
-own requirements gives a target that breaks them too.
+own requirements gives a target that breaks them too. Such a part is still read where it [shares a
+check][kinds] with another part, and that check fails.
 
 ## Eager aims
 
 The safe method that reads the pointee of an eager [aim][aims] follows it without a check, so an
 eager aim is a guarantee of its type, which holds because:
 
-- No safe code makes a value that holds one, since the field of the aim is an [`InPlace`].
-- No function of `puns` returns such a value by value, nor gives a `&mut` to or from one.
+- No safe code makes a value that holds one, since the field of the aim is an [`InPlace`], which
+  no safe code makes.
+- No function of `puns` returns such a value by value, since the copy would not be where its
+  pointee was checked, nor gives a `&mut` to or from one, through which a write could move it away
+  from its pointee ([No eager aim][api#no-eager-aim]).
 - `puns` gives a `&` to such a value only after its check found the pointee in the bytes that hold
-  both, or where the same aim of the source proves it ([Checking an aim][aims#checking-an-aim]).
+  both, which must then all be initialized ([Bytes for a pointee][api#bytes-for-a-pointee]), or
+  where the same aim at the same place of the source proves it ([Checking an
+  aim][aims#checking-an-aim]).
 - The read follows the reference to the value, whose provenance covers the pointee under the model
   that `puns` follows ([The provenance of a reference to a value with an eager
   aim](#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
-- Unsafe code that makes such a value takes the obligation that [`InPlace`] states ([Values made by
-  unsafe code][in-place-unsafe]), and writes a pointee with [`aim_mut`].
+- Unsafe code that makes such a value, or gives a `&mut` to one, takes the obligation that
+  [`InPlace`] states ([Values made by unsafe code][in-place-unsafe]), and writes a pointee with
+  [`aim_mut`], under its `# Safety`.
 
 The `# Safety` of [`Pun`] states this guarantee for every `Pun` type.
 
 ## What deriving `Pun` means
 
 Deriving `Pun` makes every field as accessible as if it were public: a value can be made from any
-bytes that are valid for its fields and meet its rules, since `puns` never knows what a constructor
+bytes that are valid for its fields and meet its rules, reinterpreted as any type that its bytes
+are, and written through a `&mut` to another type, since `puns` never knows what a constructor
 checks:
 
 ```rust
@@ -65,10 +73,10 @@ assert_eq!(odd.get(), 3);
 So a type whose private fields keep an invariant that unsafe code relies on must not derive `Pun`,
 and a derived type cannot guarantee a pattern as `str` does.
 
-
-Nor should a type whose parameters mark something about its values, such as a unit or an invariant
-lifetime, since [`PhantomData`][layouts#maybeuninit-and-phantomdata] has no bytes. The pun is sound,
-but the marker no longer means anything:
+Nor should a type whose parameters mark something about its values, such as a unit, an invariant
+lifetime or what a value was checked against. [`PhantomData`][layouts#maybeuninit-and-phantomdata]
+has no bytes, so types that differ only in such parameters convert to each other freely. The pun is
+sound, but the marker no longer means anything:
 
 ```rust
 use core::marker::PhantomData;
@@ -104,27 +112,27 @@ or an identity:
 - The field of each eager aim is tied to the [`InPlace`] of `puns`.
 - A macro in the type of a field gives the field one type, or the type does not compile.
 
-The derive trusts the compiler for what it parses, such as `repr`, and trusts that the arguments of
-its process, if they name a crate, are those of the `rustc` that compiles it. `Pun` must not be
-implemented by hand.
+The derive trusts the compiler for what it parses, such as `repr`, from which it takes whether Rust
+specifies the layout ([Layout independence][layouts#layout-independence]). It trusts that the
+arguments of its process, if they name a crate, are those of the `rustc` that compiles it. `Pun`
+must not be implemented by hand.
 
 An attribute macro below `#[derive(Pun)]` runs after the derive read the item. The build fails if it
 adds, removes or renames a field or a variant, reorders the variants, or changes a discriminant or
-the type of a field, except that a field added to a union is accepted, which is sound. Under a new
-order of the fields or a new `repr`, the layout is that of the type as compiled, or the build fails.
-Two changes are not caught: the offsets of a variant without a value to measure on, with the width
-of the tag of an enum none of whose variants has one; and the offsets of a struct or a union whose
-`repr(C)` it removes, then taken to hold in every compilation, which Rust does not promise.
+the type of a field, except that a field added to a union is accepted. Under a new order of the
+fields or a new `repr`, the layout is that of the type as compiled, or the build fails. Two changes
+are not caught: the offsets of a variant without a value to measure on, with the width of the tag of
+an enum none of whose variants has one; and the offsets of a struct or a union whose `repr(C)` it
+removes, then taken to hold in every compilation, which Rust does not promise.
 
-The crate documentation of `puns-derive` says how the derive meets each claim, and [The derive
-against other paths and rewritten items][testing#the-derive-against-other-paths-and-rewritten-items]
-how each is tested.
+The [crate documentation of `puns-derive`][puns-derive] says how the derive meets each claim, and
+why a field added to a union is sound. [The derive against other paths and rewritten
+items][testing#the-derive-against-other-paths-and-rewritten-items] says how each claim is tested.
 
 ## What `puns` relies on
 
-A message of the derive that starts with "unsupported compiler", or says that the discriminant of an
-enum is not what `puns` takes it to be, means that `rustc` does not behave as this section says, and
-no change of the type fixes it.
+The layouts that `puns` builds in `const fn`s come from what the compiler reports, and what it
+concludes from them relies on what Rust documents, and on facts that no documentation states.
 
 ### What Rust documents
 
@@ -166,8 +174,10 @@ version of `puns`.
 
 Which bytes a union may hold is not decided ([Unions][layouts#unions]). An "option-like" enum, as
 [`core` defines it][abi compatibility], is ABI-compatible with the type that it holds, which gives
-its size but not its other variant, so `puns` assumes such layouts and checks them when compiling
-([What `puns` assumes][layouts#what-puns-assumes]).
+its size but not its other variant. `Option<bool>` is one byte with `None` at 2 only because `rustc`
+does it today, and the documentation of `MaybeUninit` and `UnsafeCell` says that such layouts vary.
+So `puns` assumes these layouts and checks them when compiling ([What `puns`
+assumes][layouts#what-puns-assumes]).
 
 ### What no documentation states
 
@@ -179,22 +189,24 @@ The Rust Reference lists what validity requires of a struct, a tuple, an array a
 list that "is not exhaustive; it may grow or shrink" ([`r-undefined`][undefined]). `puns` takes it
 as complete: such a value is valid if its fields or elements are, whatever its padding holds, and an
 enum if its tag is that of a variant whose fields are valid. Only arrays, slices, tuples, `Option`,
-`Result` and derived types are described by their fields; `NonZero` by its documentation. No test
-checks this, since the oracles of the model check and Miri take it too.
+`Result` and derived types are described by their fields. `NonZero` restricts its field with an
+attribute that stable Rust does not accept, so `puns` describes it by its documentation. No test
+checks this, since the oracles of the model check ([`types.rs`][model types]) and Miri take it too.
 
 #### The tag of a `repr(C)` enum
 
 The Rust Reference gives the tag of a `repr(C)` enum the size and the alignment of a C enum
 ([`r-layout.repr.c.enum`][c enum]), and does not say that its bytes are initialized. `rustc` stores
 it as an integer, so they are. The derive reads the tag at compile time, where an uninitialized byte
-fails the build, and so does a pun at run time, such as `pun::<C, u32>` for such an enum `C`, which
-Miri runs in the test `a_repr_c_tag_made_at_run_time` of `puns/tests/enums.rs`.
+fails the build. A pun reads it at run time, such as `pun::<C, u32>` for such an enum `C` without
+fields, which Miri runs in the test `a_repr_c_tag_made_at_run_time` of `puns/tests/enums.rs`.
 
 #### The layout in const evaluation
 
-`puns` measures offsets and finds tags in const evaluation, and uses them at run time, where `rustc`
-computes the layout with the same code. The tests and the model check use these layouts on values
-made at run time.
+`puns` measures offsets and finds tags in const evaluation, and uses them at run time. No
+documentation says that const evaluation sees the bytes of a value, such as the tag of an enum,
+where they are at run time, though `rustc` computes both layouts with the same code. The tests and
+the model check use these layouts on values made at run time.
 
 #### Pointers to unsized types
 
@@ -208,15 +220,15 @@ casts from a pointer to a slice, does not give back both.
 tags][layouts#enums-and-their-tags]), with a niche for several variants with fields since Rust 1.65
 ([#94075][niche-pr]). The derive finds the tag by *experiments* in const evaluation on a value of
 each variant. They verify what they assume, such as that no byte outside the tag tells the variant,
-and stop the build where it fails, as where `rustc` places the fields of an uninhabited variant
-before the others, which `puns` cannot observe.
+and one that fails stops the build, so no wrong layout is used and a layout of another shape is
+refused. The build also fails where `rustc` places the fields of an uninhabited variant before the
+others, which `puns` cannot observe.
 
 #### The size of an enum without variants
 
 An enum without variants, such as `Infallible`, has size 0, which the Rust Reference states from
 Rust 1.100 ([`r-layout.repr.rust.enum-empty-zst`][enum empty]) and `rustc` 1.99 gives. `puns` relies
 on it to count its size as the same in every layout, and asserts it.
-
 
 #### The discriminant of an enum of the `Rust` representation
 
@@ -228,9 +240,18 @@ experiments read it as an `isize`, assert its size, and check it against the ind
 
 Const evaluation reports an error where it would otherwise have undefined behavior: a read of an
 uninitialized byte, a read of the variant of a value whose tag is not that of a variant with values,
-and a slice larger than an object can be. The experiments of the derive, the check of pointers to
-unsized types, and the derive's checks of tags and of unsized structs rely on them, at compile time
-only. [Compile-fail tests][testing#compile-fail-tests] check each of the three.
+and a slice larger than an object can be. Code that relies on them runs only at compile time:
+
+- The experiments rely on the first two.
+- The check of [pointers to unsized types](#pointers-to-unsized-types) relies on the first.
+- The derive relies on the first where it reads all the bytes of an enum without fields, to refuse
+  one whose `align` gives it padding, and of one of `repr(C)` alone, and where it compares the tags
+  of an enum of a primitive or `C` representation with the first bytes of a value of each variant.
+- The derive relies on the second where it checks the width of the tag of such an enum.
+- The derive relies on the third where it compares an unsized struct with the sizes that `rustc`
+  gives for trailing slices of up to 8 elements, which may overflow an `isize`.
+
+[Compile-fail tests][testing#compile-fail-tests] check each of the three.
 
 #### The padding of a new value
 
@@ -256,7 +277,8 @@ through a union, since no stable `const fn` gives the address on Rust 1.99. Of t
 > originally created from an integer. [...] (And even outside `const`, such transmutation is
 > touching on many unspecified aspects of the Rust memory model and should be avoided. [...])
 
-No documentation promises that the integer is the address, which is never made into a pointer again.
+At run time, `core` does not call it undefined behavior, but says to avoid it, and no documentation
+promises that the integer is the address, which is never made into a pointer again.
 A check of an address does not compile in a constant ([In a constant][api#in-a-constant]), and runs
 under Miri with strict provenance.
 
@@ -275,8 +297,8 @@ the first offset that its alignment allows, so its possible sizes are those of t
 ([`r-layout.repr.rust.layout`][rust layout]). A compiler that put padding where no alignment needs
 it would give a size of no order, and the pun would fail to compile rather than change. The [record
 of verdicts][testing#the-record-of-verdicts] runs under [`-Zrandomize-layout`][randomize], which on
-`nightly-2026-11-17` only shuffles the order of the fields ([`rustc_abi`][shuffle]).
-
+`nightly-2026-11-17` only shuffles the order of the fields, so it changes no alignment
+([`rustc_abi`][shuffle]). Its comment says that it may do more in the future.
 
 [valid]: how_puns_decides.md#what-is-a-valid-value
 [rule]: rules.md
@@ -284,9 +306,13 @@ of verdicts][testing#the-record-of-verdicts] runs under [`-Zrandomize-layout`][r
 [pair]: how_puns_decides.md#why-the-pair-decides
 [aims]: aims.md
 [aims#checking-an-aim]: aims.md#checking-an-aim
+[api#bytes-for-a-pointee]: api.md#bytes-for-a-pointee
 [api#in-a-constant]: api.md#in-a-constant
+[api#no-eager-aim]: api.md#no-eager-aim
 [how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
+[kinds]: how_puns_decides.md#proven-checked-and-refused
 [layouts#enums-and-their-tags]: layouts.md#enums-and-their-tags
+[layouts#layout-independence]: layouts.md#layout-independence
 [layouts#maybeuninit-and-phantomdata]: layouts.md#maybeuninit-and-phantomdata
 [layouts#unions]: layouts.md#unions
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
@@ -302,6 +328,8 @@ of verdicts][testing#the-record-of-verdicts] runs under [`-Zrandomize-layout`][r
 [in-place-unsafe]: https://docs.rs/puns/0.3.0-beta.2/puns/struct.InPlace.html#values-made-by-unsafe-code
 [`Pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
 [`zeroed`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.zeroed.html
+[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.2/puns_derive/
+[model types]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns-model/src/types.rs
 
 [rust-reference]: https://doc.rust-lang.org/1.99.0/reference/
 [`core`]: https://doc.rust-lang.org/1.99.0/core/

@@ -1,9 +1,7 @@
 //! The derive macro `#[derive(Pun)]` of the `puns` crate, which documents it.
 //!
-//! The chapter Soundness of the reference of `puns`, in its section "What the derive trusts",
-//! states what the derive guarantees: the layout and the identity of a type depend on no path that
-//! the deriving crate can redefine, and an attribute macro below the derive cannot change them
-//! unnoticed. This page says how the derive meets each of these claims.
+//! [What the derive trusts] states what the derive guarantees, what it trusts and what it does not
+//! catch. This page says how the derive meets each claim.
 //!
 //! # Sizes and offsets
 //!
@@ -19,8 +17,8 @@
 //!
 //! # Enums with fields
 //!
-//! The derive reads offsets and tags on the *sample* of each variant, its least value, which a
-//! function of `Layout` makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
+//! The derive reads offsets and tags on the [sample] of each variant, which a function of `Layout`
+//! makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
 //! type that the functions of `Layout` take or return, and does not compile.
 //!
 //! With a primitive or `C` representation, the derive computes the layout that RFC 2195 specifies
@@ -36,13 +34,13 @@
 //! so such a discriminant, or reordered variants, fail the build.
 //!
 //! A variant without a sample holds a union none of whose fields has values. If a value of it may
-//! exist, its tag must be known from its declaration, or the build fails (E0080) with "the tag of a
-//! variant without a sample is not known". Such a tag has the same value in both enums, because the
-//! items that the derive declares there all have names that start with `__Pun`, which it refuses in
-//! the input.
+//! exist, its tag must be known from its declaration, as [the derive's conditions][sample] say, or
+//! the build fails (E0080) with "the tag of a variant without a sample is not known". Such a tag
+//! has the same value in both enums, because the items that the derive declares there all have
+//! names that start with `__Pun`, which it refuses in the input.
 //!
-//! With the `Rust` representation, the derive finds the layout that `rustc` chose by experiments on
-//! the samples. Each sample is a constructor expression, `Enum::Variant { field: .. }`, with the
+//! With the `Rust` representation, the derive finds the layout that `rustc` chose by [experiments]
+//! on the samples. Each sample is a constructor expression, `Enum::Variant { field: .. }`, with the
 //! names that the derive read, and the derive asserts that its discriminant is the index of its
 //! variant in the item it read, so reordered variants fail the build.
 //!
@@ -95,7 +93,7 @@
 //!
 //! # The identity of a type
 //!
-//! The identity of a type is a literal that the derive writes (`identity`), passed to an
+//! The [identity] of a type is a literal that the derive writes (`identity`), passed to an
 //! associated function of the type of identities, which `Layout::PIN` fixes, so no path chooses it,
 //! neither that of `puns` nor `::core`. The literal names:
 //!
@@ -120,14 +118,14 @@
 //! const parameters, in order. Its lifetimes do not count.
 //!
 //! So two types that derive `Pun` have two identities, unless two copies of the derive in one
-//! compilation have hashes of 64 bits that collide. The module `args` says on which systems the
-//! derive reads the arguments of `rustc`; CI runs it on Linux with glibc and with musl, and under
-//! Miri, and the other systems are not tested. Where it cannot read them as `rustc` does, a type
-//! that derives `Pun` has no identity, which only refuses:
+//! compilation have hashes of 64 bits that collide. The derive reads the arguments of `rustc` on
+//! Windows, Apple systems, Linux, Android and the BSDs. CI runs it on Linux with glibc and with
+//! musl, and under Miri, and the other systems are not tested. Where it cannot read them as `rustc`
+//! does, a type that derives `Pun` has no identity, which only refuses:
 //!
-//! - It cannot read them: where rust-analyzer expands the derive, on a system that `args` does not
-//!   know, or where `/proc/self/cmdline` may be cut (a length that is a multiple of 4096 bytes, as
-//!   before Linux 4.2).
+//! - It cannot read them: where rust-analyzer expands the derive, on another system (illumos and
+//!   Solaris without such a `/proc`, Haiku, AIX), or where `/proc/self/cmdline` may be cut (a
+//!   length that is a multiple of 4096 bytes, as before Linux 4.2).
 //! - They are not what `rustc` reads: not exactly one `--crate-name`, an argument that is not
 //!   UTF-8, an `@file` that cannot be read, an `@shell:` file after `-Z shell-argfiles`, or an
 //!   option that no `rustc` from 1.99 to 1.100 has, such as one of a later version.
@@ -168,8 +166,18 @@
 //! byte of padding or of a field where the derive reads its tag, so the comparison with the samples
 //! or the size of the enum fails the build.
 //!
-//! A field that such a macro adds to a union is not refused, and is sound: the layout does not
-//! accept the field's values in a target union, and guarantees nothing of a source union.
+//! A field that such a macro adds to a union is sound: the layout does not accept the field's
+//! values in a target union, and guarantees nothing of a source union.
+#![doc = concat!(
+  "\n[What the derive trusts]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/soundness/index.html#what-the-derive-trusts\n",
+  "[sample]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/derive.Pun.html#enums-with-fields\n",
+  "[experiments]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/soundness/index.html#the-tag-of-an-enum-of-the-rust-representation\n",
+  "[identity]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/layouts/index.html#the-same-type",
+)]
 
 use std::{
   any::TypeId,
@@ -2406,8 +2414,7 @@ fn read_aim(
       let doc = format!(
         "Returns the bytes of the `{name}` region of the tail, truncated if the fields that size \
          the regions give more bytes than the tail holds. The region takes the rest of the tail \
-         if its expression fails. [Bit fields and \
-         regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions) shows an \
+         if its expression fails. [`regions`]({DOCS}derive.Pun.html#regions) shows an \
          example.{check}"
       );
       quote! {
@@ -2423,9 +2430,8 @@ fn read_aim(
         "Returns the `{name}` region of the tail as the type it holds, checked as \
          `puns::from_bytes` checks bytes, with the pointees of its eager aims in the bytes of the \
          value. The region is truncated if the fields that size the regions give more bytes than \
-         the tail holds, and takes the rest of the tail if its expression fails. [A region with \
-         a type]({DOCS}reference/in_practice/index.html#a-region-with-a-type) shows an \
-         example.\n\n# Errors\n\nReturns the error of `puns::from_bytes` if the bytes of the \
+         the tail holds, and takes the rest of the tail if its expression fails. \
+         [`regions`]({DOCS}derive.Pun.html#regions) shows an example.\n\n# Errors\n\nReturns the error of `puns::from_bytes` if the bytes of the \
          region are not a value of that type.{check} It also compiles only under the \
          compile-time conditions of `puns::from_bytes` for the type of the region."
       );
@@ -2443,7 +2449,7 @@ fn read_aim(
          with the value, or which unsafe code that made the value put there: no safe code makes \
          a value with an eager aim.\n\nThe pointee is read through the reference to the value \
          ([The provenance of a reference to a value with an eager \
-         aim]({DOCS}reference/what_puns_relies_on/index.html\
+         aim]({DOCS}reference/soundness/index.html\
          #the-provenance-of-a-reference-to-a-value-with-an-eager-aim)). \
          [Aims]({DOCS}reference/aims/index.html#reading-a-pointee) shows an example.\n\n\
          # Compile-time errors\n\nA call compiles only if the pointee is sized, a `Thin`, or \
@@ -2826,9 +2832,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     let (name, ty, vis) = (&getter.name, &getter.ty, &input.vis);
     let expr = rust(&getter.expr, &fields, &root, repr.packed.is_some());
     let doc = format!(
-      "Returns `{}`, computed from the fields of the value, as a `{}`. [Bit fields and \
-       regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions) shows an \
-       example.\n\n# Panics\n\nPanics where the expression, evaluated as Rust code, panics, \
+      "Returns `{}`, computed from the fields of the value, as a `{}`. \
+       [`get`]({DOCS}derive.Pun.html#get) shows an example.\n\n# Panics\n\nPanics where the expression, evaluated as Rust code, panics, \
        such as on a division by zero.\n\n# Compile-time errors\n\nA call compiles only if each \
        field that the expression names is an unsigned integer, or a sized struct whose only \
        field with a size is one and is as large as the struct.",
@@ -4294,7 +4299,7 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       // those first bytes by writing that field, which is valid [2]. That the bytes after them may
       // be any bytes is not established: it holds under every proposal for the validity of unions,
       // the narrowest of which asks only that the bytes of one field are a valid value of it
-      // (`docs/soundness.md`, "Unions"). As a source, the layout guarantees nothing, not even that
+      // (`docs/layouts.md`, "Unions"). As a source, the layout guarantees nothing, not even that
       // a byte is initialized, which every value holds. `Variants` lists the fields in order. The
       // other lists are `()`. Each field is `Pun`, so no byte is in an `UnsafeCell`. The union is
       // sized, so `Metadata` and `PROBE` meet the conditions common to every implementation

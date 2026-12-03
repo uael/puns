@@ -67,9 +67,8 @@ pub(crate) enum Valid {
 
 /// The size, the byte order and the valid values of a scalar.
 ///
-/// A `Spec` is the [`SPEC`](crate::Scalar::SPEC) of a [`Scalar`](crate::Scalar). The value of a
-/// scalar is its bytes read as an unsigned integer in its byte order: `bool` is `0..=1`, `char` two
-/// ranges, and `NonZero` `1..`. A scalar that restricts its values is 1 to 16 bytes.
+/// A `Spec` is the [`SPEC`](crate::Scalar::SPEC) of a [`Scalar`](crate::Scalar)
+/// ([Scalars](crate::reference::layouts#scalars)).
 ///
 /// # Examples
 ///
@@ -158,11 +157,23 @@ impl Spec {
   /// # Examples
   ///
   /// ```
-  /// use puns::layout::{Layout, Spec};
+  /// use core::mem::MaybeUninit;
   ///
-  /// // Not plain data, since its bytes may be uninitialized.
-  /// assert!(!Layout::scalar::<u16>(Spec::uninit::<u16>()).is_plain());
-  /// assert!(Layout::scalar::<u16>(Spec::any::<u16>()).is_plain());
+  /// use puns::{Scalar, layout::Spec};
+  ///
+  /// /// A `u16` that may not be set yet.
+  /// #[derive(Clone, Copy)]
+  /// #[repr(transparent)]
+  /// struct Slot(MaybeUninit<u16>);
+  ///
+  /// // SAFETY: `Slot` has the layout of a `u16`, any bytes are a valid `Slot`, and it holds no
+  /// // `UnsafeCell`.
+  /// unsafe impl Scalar for Slot {
+  ///   const SPEC: Spec = Spec::uninit::<Slot>();
+  /// }
+  ///
+  /// // The padding byte of the tuple may be in a `Slot`.
+  /// let _: [Slot; 2] = puns::pun((1u8, 2u16));
   /// ```
   #[inline]
   #[must_use]
@@ -267,11 +278,24 @@ impl Spec {
   /// # Examples
   ///
   /// ```
-  /// use puns::layout::{Endian, Layout, Spec};
+  /// use core::mem::MaybeUninit;
   ///
-  /// let tag = Spec::ranges::<u8>(Endian::NATIVE, &[(0, 2)]).maybe_uninit();
-  /// assert!(tag.contains(2) && !tag.contains(3));
-  /// assert!(!Layout::scalar::<u8>(tag).is_plain());
+  /// use puns::{Scalar, layout::{Endian, Spec}};
+  ///
+  /// /// A byte that a target requires to be 0, and that a source may hold uninitialized.
+  /// #[derive(Clone, Copy)]
+  /// #[repr(transparent)]
+  /// struct Zero(MaybeUninit<u8>);
+  ///
+  /// // SAFETY: `Zero` has the layout of a `u8`, any byte is a valid `Zero`, and it holds no
+  /// // `UnsafeCell`.
+  /// unsafe impl Scalar for Zero {
+  ///   const SPEC: Spec = Spec::ranges::<u8>(Endian::NATIVE, &[(0, 0)]).maybe_uninit();
+  /// }
+  ///
+  /// // Checked as a target, but proven of nothing as a source.
+  /// assert!(puns::from_bytes::<Zero>(&[0]).is_ok() && puns::from_bytes::<Zero>(&[3]).is_err());
+  /// let _: MaybeUninit<u8> = puns::pun(Zero(MaybeUninit::uninit()));
   /// ```
   #[must_use]
   pub const fn maybe_uninit(self) -> Self {
@@ -294,9 +318,16 @@ impl Spec {
   ///
   /// # Examples
   ///
-  /// ```should_panic
+  /// ```compile_fail,E0080
   /// // The `SPEC` of `f32` is `Spec::any::<f32>().not_a_number()`: a rule does not read it.
-  /// let _ = puns::layout::Op::load::<f32>(0);
+  /// #[derive(puns::Pun)]
+  /// #[repr(C)]
+  /// #[pun(assert(x > 0))]
+  /// struct Reading {
+  ///   x: f32,
+  /// }
+  ///
+  /// let _ = puns::from_bytes::<Reading>(&[0; 4]);
   /// ```
   #[must_use]
   pub const fn not_a_number(self) -> Self {
@@ -338,7 +369,8 @@ impl Spec {
 
   /// Returns the same scalar, whose bytes are a value of the type `T`, of the same size.
   ///
-  /// Declare it for a `repr(transparent)` struct around a type with a niche, such as a `NonZero`:
+  /// Declare it for a `repr(transparent)` or `repr(C, packed)` struct around a type with a niche,
+  /// such as a `NonZero`, since the alignment of `T` does not matter:
   /// an `Option` of the scalar then has the layout that `puns`
   /// [assumes](crate::reference::layouts#what-puns-assumes), which is otherwise unspecified without
   /// the `unstable` feature. A false declaration fails to compile, so it is not a condition of the
@@ -447,10 +479,28 @@ impl Spec {
   /// # Examples
   ///
   /// ```
-  /// use puns::{layout::Op, num::u16be};
+  /// use puns::{Pun, Scalar, layout::{Endian, Spec}};
   ///
-  /// // The `SPEC` of `u16be` is `Spec::any::<u16be>().with_endian(Endian::Big)`.
-  /// assert_eq!(Op::load::<u16be>(0), Op::Load { offset: 0, size: 2, big: true, signed: false });
+  /// /// Two bytes that a rule reads as a big-endian number.
+  /// #[derive(Clone, Copy)]
+  /// #[repr(transparent)]
+  /// struct Port([u8; 2]);
+  ///
+  /// // SAFETY: `Port` has the layout of a `[u8; 2]`, any two bytes are a valid `Port`, and it
+  /// // holds no `UnsafeCell`.
+  /// unsafe impl Scalar for Port {
+  ///   const SPEC: Spec = Spec::any::<Port>().with_endian(Endian::Big);
+  /// }
+  ///
+  /// #[derive(Pun)]
+  /// #[repr(C)]
+  /// #[pun(assert(port == 80))]
+  /// struct Http {
+  ///   port: Port,
+  /// }
+  ///
+  /// assert!(puns::from_bytes::<Http>(&[0, 80]).is_ok());
+  /// assert!(puns::from_bytes::<Http>(&[80, 0]).is_err());
   /// ```
   #[inline]
   #[must_use]
@@ -1060,6 +1110,10 @@ impl Tags {
 impl Variant {
   /// Returns the variant whose tag is `tag`, and whose fields are `layout`.
   ///
+  /// # Examples
+  ///
+  /// [`Layout::enumeration`] refuses two variants with the same tag:
+  ///
   /// ```compile_fail,E0080
   /// # use core::mem::offset_of;
   /// #
@@ -1100,18 +1154,18 @@ impl Variant {
   /// Returns the tags of the variants of `E`, an enum with fields and a primitive or `C`
   /// representation, as unsigned integers in the target's byte order.
   ///
+  /// # Panics
+  ///
+  /// Panics if `T` is larger than 16 bytes, or larger than `E`, if a sample does not start with the
+  /// bytes of its variant of `T`, or if a variant of which a value may exist has no sample and a
+  /// tag that is not known.
+  ///
   /// # Safety
   ///
   /// The caller must ensure that:
   ///
   /// - Every byte of each of `tags` is initialized.
   /// - The first `size_of::<T>()` bytes of each sample are initialized.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `T` is larger than 16 bytes, or larger than `E`, if a sample does not start with the
-  /// bytes of its variant of `T`, or if a variant of which a value may exist has no sample and a
-  /// tag that is not known.
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn declared_tags<E, T, const N: usize>(
@@ -1265,6 +1319,7 @@ pub struct Layout {
   pub(crate) align: usize,
   /// The size of an element of the tail slice, or 0 if the type is `Sized`.
   pub(crate) tail: usize,
+  /// Whether the type is unsized, ending with a slice or a pattern.
   pub(crate) unsized_: bool,
   /// The number of leaves, the parts that the validation may have to check.
   pub(crate) leaves: usize,
@@ -1378,17 +1433,19 @@ impl Layout {
   }
 
   /// Returns a pointer to a `T` at the start of `memory`, whose slice tail, if any, has no element,
-  /// in which `Offsets` measures the offsets of the fields.
+  /// in which `Offsets` measures the offsets of the fields. Every place of that `T` is in the
+  /// allocation of `memory`, so a pointer to a field made with `&raw const`, and `byte_offset_from`
+  /// between it and the result, are defined.
+  ///
+  /// # Panics
+  ///
+  /// Panics if such a `T` is larger than `N` bytes.
   ///
   /// # Safety
   ///
   /// The caller must ensure that either `T` is `Sized`, or `T` is a struct whose last field is a
   /// slice, `str`, or a struct whose last field is one of these, at any depth, and `probe` is
   /// `<[E] as Pun>::PROBE` cast to `*const T` with `as` casts only.
-  ///
-  /// # Panics
-  ///
-  /// Panics if such a `T` is larger than `N` bytes.
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn measure_base<T: ?Sized, const N: usize>(
@@ -1407,6 +1464,11 @@ impl Layout {
   /// Returns what the experiments find of the layout of the enum `E` of the `Rust` representation
   /// (`discover`).
   ///
+  /// # Panics
+  ///
+  /// Panics, with the reason, if the experiments find no layout of a shape that `rustc` gives, or
+  /// if a sample is not its own variant.
+  ///
   /// # Safety
   ///
   /// The call must be evaluated at compile time, in a `const` item or block. The experiments read
@@ -1414,11 +1476,6 @@ impl Layout {
   /// is undefined behavior at run time, and an error of const evaluation at compile time, which no
   /// documentation promises ([Errors of const
   /// evaluation](crate::reference::soundness#errors-of-const-evaluation)).
-  ///
-  /// # Panics
-  ///
-  /// Panics, with the reason, if the experiments find no layout of a shape that `rustc` gives, or
-  /// if a sample is not its own variant.
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn discover<E, const V: usize>(
@@ -1643,7 +1700,7 @@ impl Layout {
   }
 
   /// Returns the same scalar, which requires its value to be in one of `ranges`, as a field with
-  /// `#[pun(valid(..))]` does.
+  /// `#[pun(valid(..))]` does. It guarantees the same values as `self`, and accepts fewer.
   ///
   /// # Panics
   ///
@@ -1688,7 +1745,13 @@ impl Layout {
   }
 
   /// Returns the layout of the unsized type `T`, whose values are the bytes that `dfa` accepts, as
-  /// `str` is.
+  /// `str` is. The layout has size 0 and alignment 1: its bytes start at offset 0.
+  ///
+  /// # Panics
+  ///
+  /// Panics if pointers to `T` are not represented as pointers to slices, or if a value of `T` is
+  /// not its bytes alone. Also panics if `dfa` has no state or more than 64, or if an edge of a
+  /// state is empty, leads to no state, or does not follow the edge before it.
   ///
   /// # Safety
   ///
@@ -1699,12 +1762,6 @@ impl Layout {
   ///   `*const T` with `as` casts only.
   /// - The size of a value of `T` whose tail has the length of the tail of `probe` is at most
   ///   `isize::MAX`.
-  ///
-  /// # Panics
-  ///
-  /// Panics if pointers to `T` are not represented as pointers to slices, or if a value of `T` is
-  /// not its bytes alone. Also panics if `dfa` has no state or more than 64, or if an edge of a
-  /// state is empty, leads to no state, or does not follow the edge before it.
   pub const unsafe fn pattern<T: ?Sized>(probe: *const T, dfa: &'static Dfa) -> Self {
     // SAFETY: By contract on the caller, `T` is a slice, `str`, or a struct whose last field is
     // one of these, and `probe` is `<[u8] as Pun>::PROBE` cast to `*const T` with `as` casts
@@ -1785,7 +1842,7 @@ impl Layout {
   }
 
   /// Returns the layout of an array of `len` elements of the layout `elem`, one after another, the
-  /// size of `elem` apart.
+  /// size of `elem` apart, with the alignment of `elem`.
   ///
   /// # Panics
   ///
@@ -1813,16 +1870,16 @@ impl Layout {
 
   /// Returns the layout of the slice `[T]`, whose elements have the layout `elem`.
   ///
+  /// # Panics
+  ///
+  /// Panics if `elem` is unsized or does not have the size of `T`, or if pointers to `[T]` are not
+  /// represented as `probe` says.
+  ///
   /// # Safety
   ///
   /// The caller must ensure that:
   ///
   /// - `probe` is `<[T] as Pun>::PROBE`, a null `*const [T]` whose length is 3.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `elem` is unsized or does not have the size of `T`, or if pointers to `[T]` are not
-  /// represented as `probe` says.
   pub const unsafe fn slice<T>(probe: *const [T], elem: &'static Layout) -> Self {
     assert!(!elem.unsized_ && elem.size == size_of::<T>());
     // SAFETY: `[T]` is a slice, and `probe` is `<[T] as Pun>::PROBE` by contract on the caller,
@@ -1844,19 +1901,8 @@ impl Layout {
 
   /// Returns the layout of the struct `T`, of the fields `fields` and the rules `rules`.
   ///
-  /// # Safety
-  ///
-  /// The caller must ensure that:
-  ///
-  /// - If `T` is unsized, it is a struct whose last field is a slice, `str`, or a struct whose last
-  ///   field is one of these, at any depth.
-  /// - If `T` is unsized, `probe` is `<[E] as Pun>::PROBE`, a null `*const [E]` whose length is 3,
-  ///   for the element type `E` of its tail (`u8` for `str`), cast to `*const T` with `as` casts
-  ///   only. Otherwise `probe` may be any pointer, which is not read.
-  /// - If `T` is unsized, the size of a value of `T` whose tail has 8 elements is at most
-  ///   `isize::MAX`.
-  ///
-  /// [limit of the evaluator]: crate::reference::rules#limits-of-the-evaluator
+  /// The size and alignment of `T` come from the compiler, and the bytes that `fields` do not cover
+  /// are padding.
   ///
   /// # Panics
   ///
@@ -1872,6 +1918,20 @@ impl Layout {
   /// - The size of `T` is not the one that the layout computes, as for a `packed` struct that ends
   ///   with an aligned unsized field.
   /// - `T` is unsized, and pointers to `T` are not represented as `probe` says.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure that:
+  ///
+  /// - If `T` is unsized, it is a struct whose last field is a slice, `str`, or a struct whose last
+  ///   field is one of these, at any depth.
+  /// - If `T` is unsized, `probe` is `<[E] as Pun>::PROBE`, a null `*const [E]` whose length is 3,
+  ///   for the element type `E` of its tail (`u8` for `str`), cast to `*const T` with `as` casts
+  ///   only. Otherwise `probe` may be any pointer, which is not read.
+  /// - If `T` is unsized, the size of a value of `T` whose tail has 8 elements is at most
+  ///   `isize::MAX`.
+  ///
+  /// [limit of the evaluator]: crate::reference::rules#limits-of-the-evaluator
   pub const unsafe fn structure<T: ?Sized>(
     probe: *const T,
     fields: &'static [Field],
@@ -2523,7 +2583,7 @@ impl Layout {
   }
 
   /// Returns the layout of `T`, an enum without variants such as `Infallible`, which is uninhabited
-  /// and has size 0.
+  /// and has size 0: an enum with no variant, whose tag has size 0.
   ///
   /// # Panics
   ///
@@ -2614,7 +2674,11 @@ impl Layout {
   ///
   /// Panics if `layout` is not the layout of a union as `#[derive(Pun)]` makes it, if the layout of
   /// a variant does not have the size of `T` or has more than one field, or if a field is not at
-  /// offset 0, is larger than `T`, or is unsized.
+  /// offset 0, is larger than `T`, is unsized, or holds an eager aim.
+  ///
+  /// # Examples
+  ///
+  /// As a source, nothing is known of a union, not even that its byte is initialized:
   ///
   /// ```compile_fail,E0080
   /// # use puns::{Pun, num::u8in};
@@ -2683,7 +2747,9 @@ impl Layout {
   }
 
   /// Returns whether the bytes from `offset` are initialized, and the offset where this may stop
-  /// being so.
+  /// being so. With `always`, they are initialized in every value, as a source guarantees, and
+  /// without it in some value, as a target may require. With `checked` and without `always`, the
+  /// padding of a struct whose rules read its bytes counts as required.
   ///
   /// # Panics
   ///
@@ -2905,6 +2971,10 @@ impl Layout {
     }
   }
 
+  /// Returns how many elements of this layout the check of a slice takes at a time: as many as fit
+  /// in 64 bytes if an element is 1 to 16 bytes and cheap ([`Layout::is_cheap`]), and otherwise 1.
+  /// An element with an eager aim is checked alone, since its pointee is claimed once, and a block
+  /// that is not valid is checked again an element at a time, to find where.
   pub(crate) const fn block(&self) -> usize {
     if self.size == 0
       || self.size > 16
@@ -2917,6 +2987,8 @@ impl Layout {
     64 / self.size
   }
 
+  /// Returns whether checking a value takes a few comparisons: a scalar, an array of at most 16
+  /// such elements, or a struct of such fields whose rules compute on its fields alone.
   const fn is_cheap(&self) -> bool {
     match self.kind {
       Kind::Scalar(_) => true,
@@ -3057,6 +3129,8 @@ impl Layout {
     }
   }
 
+  /// Returns the number of parts of the layout: itself, and the parts of its fields, rules, element
+  /// and variants. The stack of a check grows with the parts ([`AIM_PARTS`](crate::AIM_PARTS)).
   pub(crate) const fn parts(&self) -> usize {
     let mut parts = 1;
     match self.kind {
@@ -3081,6 +3155,8 @@ impl Layout {
     parts
   }
 
+  /// Returns the `size` or `len` rule that gives the length of a value from its first bytes: the
+  /// struct's first one, or, if it is unsized, that of its last field, and so on.
   pub(crate) const fn length_rule(&self) -> Option<LengthRule> {
     let (mut layout, mut base) = (self, 0);
     loop {
@@ -3102,6 +3178,9 @@ impl Layout {
     }
   }
 
+  /// Returns whether a value of the layout tells the length of its tail from its sized fields: it
+  /// is sized, or its `size` or `len` rule reads only its sized fields. The check of an aim and the
+  /// read of its pointee both evaluate that rule, so they agree.
   pub(crate) const fn stores_length(&self) -> bool {
     match self.length_rule() {
       _ if !self.unsized_ => true,
@@ -3110,7 +3189,9 @@ impl Layout {
     }
   }
 
-  /// Returns the scalar of the unsigned integer that the layout is, if it is one.
+  /// Returns the scalar of the unsigned integer that the layout is, if it is one: a scalar for
+  /// which `Spec::is_integer` is `true`, or a sized struct whose only field with a size is one, at
+  /// offset 0 and as large as the struct.
   #[doc(hidden)]
   #[must_use]
   pub const fn as_integer(&self) -> Option<Spec> {
@@ -3120,6 +3201,10 @@ impl Layout {
     }
   }
 
+  /// Returns the scalar that ends a sized layout, if it is an integer of 1 to 8 bytes with no
+  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. Its
+  /// valid values may be fewer than its type's, since what is stored before a value is checked
+  /// before its length is read.
   pub(crate) const fn last_integer(&self) -> Option<Spec> {
     match self.kind {
       Kind::Scalar(spec)
@@ -3211,6 +3296,9 @@ impl Layout {
     }
   }
 
+  /// Returns the tail of a struct as rules see it: its slice if it is unsized, else its last
+  /// declared field. Another layout, or a struct without fields, has an empty tail that starts at
+  /// its size.
   pub(crate) const fn tail_shape(&self) -> TailShape {
     let mut shape = TailShape { start: self.size, bytes: 0, len: 0, array: false };
     let Kind::Struct(fields, _) = self.kind else { return shape };
@@ -3245,6 +3333,9 @@ impl Layout {
     self.size
   }
 
+  /// Returns whether all-zero bytes are a valid value of the layout that meets its `valid(..)`
+  /// ranges. With `strict`, it is also `false` where zero bytes make a part whose layout Rust
+  /// leaves to the compiler and `puns` does not assume.
   pub(crate) const fn zeroable(&self, strict: bool) -> bool {
     if strict && !self.stable.specified && !matches!(self.kind, Kind::Struct(..)) {
       return false;
@@ -3452,7 +3543,8 @@ const fn offsets_in<T: ?Sized + Offsets<N, C>, const N: usize, const C: usize>()
 macro_rules! offsets {
   ($($k:literal)*; $last:literal) => {
     impl Layout {
-      /// Returns the offsets of the `C` fields of `T`, measured on `T` as compiled.
+      /// Returns the offsets of the `C` fields of `T`, measured on `T` as compiled, in memory that
+      /// holds a `T` with an empty tail, whatever its size.
       ///
       /// # Safety
       ///
@@ -3823,6 +3915,11 @@ impl Dfa {
 // `Rule`
 
 /// An operation of the expression of a [`Rule`], in postfix order.
+///
+/// # Examples
+///
+/// [`Layout::structure`] refuses operations that do not make one value, such as a `Shortcut` that
+/// skips less than its right side and `Both`:
 ///
 /// ```compile_fail,E0080
 /// use puns::layout::{Field, Layout, Op, Rule, Spec};
@@ -4576,16 +4673,16 @@ pub enum Varint {
 impl Varint {
   /// Returns the value of the integer at `ptr`, of at most `size` bytes, and its length in bytes.
   ///
+  /// # Errors
+  ///
+  /// Returns `None` if the integer does not end within `size` bytes, does not fit in a `u128`, or
+  /// is in LEB128 and longer than 19 bytes.
+  ///
   /// # Safety
   ///
   /// The caller must ensure that:
   ///
   /// - `ptr` is valid for reads of `size` bytes, which are initialized.
-  ///
-  /// # Errors
-  ///
-  /// Returns `None` if the integer does not end within `size` bytes, does not fit in a `u128`, or
-  /// is in LEB128 and longer than 19 bytes.
   #[inline]
   const unsafe fn read(self, ptr: *const u8, size: usize) -> Option<(u128, usize)> {
     // SAFETY: As in `Dfa::matches`: `ptr` is valid for reads of `size` initialized bytes, by
@@ -4658,6 +4755,11 @@ pub(crate) const fn same_ops(a: &[Op], b: &[Op]) -> bool {
 }
 
 /// A rule of a struct, what a value requires beyond the validity of its fields.
+///
+/// # Examples
+///
+/// [`Layout::structure`] refuses a `len` rule on a struct that does not end with an array, a slice
+/// or a `str`:
 ///
 /// ```compile_fail,E0080
 /// use puns::layout::{Field, Layout, Op, Rule, Spec};
@@ -5650,15 +5752,15 @@ pub const fn merge_ranges<const N: usize>(
 /// Returns the bytes of `value`, of at most 16 bytes, as an unsigned integer in the target's byte
 /// order.
 ///
+/// # Panics
+///
+/// Panics if `T` is larger than 16 bytes.
+///
 /// # Safety
 ///
 /// The caller must ensure that:
 ///
 /// - Every byte of `value` is initialized.
-///
-/// # Panics
-///
-/// Panics if `T` is larger than 16 bytes.
 #[doc(hidden)]
 pub const unsafe fn bits_of<T>(value: T) -> u128 {
   assert!(size_of::<T>() <= 16, "an enum without fields cannot be larger than 16 bytes");

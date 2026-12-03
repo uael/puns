@@ -8,7 +8,18 @@
 //! proven, and from which [`try_pun_ref`](crate::try_pun_ref) to it compiles. Bytes that are not a
 //! value of the base are not one of the variant, and bytes that are need only the marks of
 //! `try_pun_ref` from the base: for a packet, its protocol, not its checksums again. [`Known`]
-//! records what is decided, so a shared base is decided once.
+//! records what is decided, so a shared base is decided once. Each variant is a function that the
+//! derive writes, which calls the function of its base, chosen by a `match` on a constant, so once
+//! inlined no state remains at run time. For `from_head`, a base must take the same bytes as the
+//! variant (`same_extent`), whose extent it then gives.
+//!
+//! # Why the answer is that of trying each variant in turn
+//!
+//! Every value of the variant is one of the base, so bytes that are not a value of the base are not
+//! one of the variant. From a value of the base, `try_pun_ref` checks exactly what the variant
+//! requires beyond it, which the model check checks of every pair. A base is a later variant,
+//! decided early only as a step of an earlier one, and returned only in its turn. The error is
+//! `Error::Validity` at 0: a view does not tell why no variant fits.
 //!
 //! # Soundness
 //!
@@ -428,7 +439,8 @@ where
 }
 
 /// Returns the variant `I` at the start of the bytes and its size, if the bytes are one
-/// ([`decide`]).
+/// ([`decide`]): a pointer at the address of the bytes, to a valid value of the type at `I`, of a
+/// size at most the length of the bytes.
 ///
 /// # Compile-time errors
 ///

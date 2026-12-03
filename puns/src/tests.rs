@@ -912,8 +912,8 @@ fn heading_ids(text: &str) -> Vec<String> {
     .collect()
 }
 
-/// A README heading takes the id of a heading elsewhere in the crate documentation, which becomes
-/// `id-1`, so a link to that one would lead to the README.
+/// A README heading with the id of a heading elsewhere in the crate documentation takes that id,
+/// and the other becomes `id-1`, so a link to the other one would lead to the README.
 #[test]
 #[cfg_attr(
   miri,

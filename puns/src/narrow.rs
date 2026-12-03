@@ -1,8 +1,9 @@
 //! The value ranges of rule expressions, computed at compile time.
 //!
 //! An expression means what it means on `u128`, but most of its values are much smaller. On a
-//! 64-bit target a `u128` is two registers, slower to add, multiply and divide, and in a loop the
-//! optimizer does not know that its high half is zero. So each operation is computed on the
+//! 64-bit target a `u128` is two registers: its addition carries from one into the other (`adc`),
+//! its product is three multiplications and its division a call, and in a loop the optimizer does
+//! not know that its high half is zero. So each operation is computed on the
 //! narrowest of `u32`, `u64` and `u128` that holds its values, but not narrower than a register
 //! ([`Range::fits`]), with the same result and the same failure as on `u128`.
 //!
@@ -35,8 +36,10 @@
 //! # Tests
 //!
 //! `narrow_tests.rs` and `tests/rules_are_rust.rs` compare the narrowed evaluation with the one on
-//! `u128` and with Rust. They cannot catch a bound of `isize::MAX` taken too small, since no value
-//! of the tests is large enough to tell.
+//! `u128` and with Rust. They catch an analysis that does not test a carry, takes no fixed point or
+//! does not join what follows a part, and a wrong range of a product, a remainder or a shift. They
+//! cannot catch a bound of `isize::MAX` taken too small, since no value of the tests is large
+//! enough to tell.
 
 use crate::{
   layout::{self, MAX_OPS, Op, STACK, VARIABLES, Varint},

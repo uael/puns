@@ -1,7 +1,8 @@
 //! The examples of the items of `puns::layout` that only the code of `#[derive(Pun)]` calls,
 //! hidden from the documentation: each builds layouts by hand and checks what they say.
 
-// Not for Miri: the layouts are constants, which the compiler evaluates, not Miri.
+// Not for Miri: the layouts are constants, which the compiler evaluates, and the few checks at run
+// time reach the unsafe code that the other test files run under Miri.
 #![cfg(not(miri))]
 #![expect(
   dead_code,

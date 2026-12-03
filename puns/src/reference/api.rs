@@ -36,6 +36,7 @@
 //! [layouts#the-same-type]: super::layouts#the-same-type
 //! [layouts#uninhabited-types]: super::layouts#uninhabited-types
 //! [rust_version_and_targets#limits-of-rust]: super::rust_version_and_targets#limits-of-rust
+//! [rust_version_and_targets#minimum-rust-version]: super::rust_version_and_targets#minimum-rust-version
 //! [soundness#eager-aims]: super::soundness#eager-aims
 //! [soundness#the-address-read-as-an-integer]: super::soundness#the-address-read-as-an-integer
 #![doc = include_str!("../../docs/api.md")]

@@ -8,9 +8,8 @@ The library: `#![no_std]`, no dependency but the derive.
   `src/reference/<chapter>.rs`, which only documents, and imports the crate under `#[cfg(doc)]`
   where its links name items.
 - The derive page, on `pub use puns_derive::Pun` in [`src/lib.rs`](src/lib.rs), states each
-  attribute, [The language of rules](../docs/rules.md) what a rule means and reads, and
-  [What the derive trusts](../docs/soundness.md#what-the-derive-trusts) what the derive trusts,
-  and the crate docs of `puns-derive` how it meets each claim.
+  attribute, and [The language of rules](../docs/rules.md) what a rule means and reads.
+  [`puns-derive/CLAUDE.md`](../puns-derive/CLAUDE.md) says where what the derive trusts is written.
 - `Scalar`, in [`src/lib.rs`](src/lib.rs), states the contract of a scalar declared by hand, and
   [Aims](../docs/aims.md) what `puns` guarantees a type that holds an eager aim, such as a
   self-relative pointer, which derives `Pun` with `#[pun(pointer(..))]`.
@@ -307,7 +306,8 @@ the title of the item there.
   reads, so `analysis::cut` could allow a rule over other fields only, and an enum all of whose
   variants accept what is written. A `pun_mut` of a whole value does not require this of rules, so
   the parts and `pun_mut` would be made consistent, by allowing more of the parts or by requiring
-  more of `pun_mut`.
+  more of `pun_mut`. The bound of 64 elements with rules (`analysis::CUT_ELEMENTS`) would be lifted
+  by a period of the array, as the analysis finds it.
 - **Ranges from conditions.** Narrowing (`narrow.rs`) uses how a value is computed and the reads
   that succeeded, not a comparison that held. It would follow the branches of a comparison. The
   walks of `Font` in `examples/images.rs` show the case: their states are a power of two and its
@@ -328,7 +328,7 @@ the title of the item there.
   integer.
 - **`repr(transparent)` enums with fields.** The derive would read the representation and give the
   enum the layout of its field, as it does for a `repr(transparent)` struct.
-- **A rule that two variants of a view share, where neither accepts every value of the other.** The
+- **A rule that two variants of a view share.** Where neither accepts every value of the other, the
   later variants with a rule that failed, over the same extent at the same place
   (`Layout::same_extent`, `Layout::has_rule`), could be skipped at once, and the validation would
   then report which rule failed. Every check would carry that report, where it is now a `bool` that

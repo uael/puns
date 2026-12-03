@@ -128,7 +128,7 @@ This is at byte 0 of the target.
 ```
 
 `cargo build` reports refusals, but `cargo check`, and therefore your editor, doesn't. [Compile-time
-errors][api#compile-time-errors] says why, and explains each message.
+errors][api#compile-time-errors] says why, and how to read the messages.
 
 ```sh
 cargo add puns
@@ -319,7 +319,8 @@ compute, for your own code.
   [`AimOf`][AimOf] and [`AIM_PARTS`][AIM_PARTS] declare and bound the aims of a struct
   ([Aims][aims]).
 - [`num`][num] has numbers of a fixed byte order, and integers restricted to some values.
-- [`layout`][layout] has the types that declare a scalar by hand, and the checksums.
+- [`layout`][layout] has the types that declare a scalar by hand, the checksums, the automata of
+  patterns, and `UNSTABLE`, which says whether the `unstable` feature is on.
 - The [reference] explains how `puns` decides and the language of rules, and says what its
   soundness rests on. The [derive's documentation][derive] shows each attribute.
 
@@ -369,8 +370,9 @@ Rust's own Safe Transmute project compares the two types as well, inside the com
   if `rustc` ever lays one out otherwise. For data that leaves the program, use the integers of
   [`puns::num`][num], like `u32be`, whose byte order is the same on every target.
 
-[Not done yet][not-yet] lists what is planned, and [Compile-time
-errors][api#compile-time-errors] what to expect of the messages.
+[Not done yet][not-yet] lists what is planned, [Limits of
+Rust][rust_version_and_targets#limits-of-rust] and [Bounds of the analysis][bounds] what can't be
+done today, and [Compile-time errors][api#compile-time-errors] what to expect of the messages.
 
 ### Performance
 
@@ -567,3 +569,4 @@ additional terms or conditions.
 [rust_version_and_targets#limits-of-rust]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rust_version_and_targets.md#limits-of-rust
 [rust_version_and_targets#targets]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rust_version_and_targets.md#targets
 [not-yet]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/not_yet.md
+[bounds]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#bounds-of-the-analysis

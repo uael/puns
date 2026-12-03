@@ -128,8 +128,9 @@ pub use layout::{crc32, sum16};
 ///
 /// - A struct whose last field is unsized is `repr(C)` or `repr(transparent)`, which say where that
 ///   field is.
-/// - A `packed` struct does not end with an unsized field more aligned than the packing, since
-///   `puns` takes an unsized value to end at its trailing slice rounded up to its alignment.
+/// - A `packed` struct does not end with an unsized field more aligned than the packing. Such a
+///   field ends with its own padding, while `puns` takes an unsized value to end at its trailing
+///   slice rounded up to its alignment.
 ///
 /// # Enums without fields
 ///
@@ -150,23 +151,26 @@ pub use layout::{crc32, sum16};
 /// # Enums with fields
 ///
 /// An enum with fields may be `repr(C)`, of a primitive representation, both, or of the `Rust`
-/// representation. Its layout is the one that [RFC 2195] specifies, or with the `Rust`
-/// representation the one that `rustc` chose, which is
-/// [unspecified](crate::reference::layouts#unspecified-layouts): without the `unstable` feature,
-/// `puns` uses it only where [What `puns` assumes](crate::reference::layouts#what-puns-assumes)
-/// applies, and otherwise only the same type proves the enum. A `repr(transparent)` enum is read as
-/// one of the `Rust` representation.
+/// representation. With `repr(C)` or a primitive representation, its layout is the one that
+/// [RFC 2195] specifies. With the `Rust` representation, it is the one that `rustc` chose, which is
+/// [unspecified](crate::reference::layouts#unspecified-layouts). Without the `unstable` feature,
+/// `puns` uses that layout only where [What `puns`
+/// assumes](crate::reference::layouts#what-puns-assumes) applies, and otherwise only the same type
+/// proves the enum. A `repr(transparent)` enum is read as one of the `Rust` representation ([Not
+/// done yet](crate::reference::not_yet)).
 ///
-/// The derive finds the tag and the fields of a variant on its *sample*, its least value. It
-/// compiles an enum with fields only if:
+/// The derive finds the tag and the fields of a variant on its *sample*: its least value, which
+/// holds the least value of each field. It compiles an enum with fields only if:
 ///
 /// - With the `Rust` representation, `rustc` tells the variant by a tag of 1, 2, 4, 8 or 16 bytes
 ///   before the fields of every variant, or by a niche in a scalar of one variant.
-/// - With a primitive or `C` representation, a variant that may have a value but holds a union none
-///   of whose fields has values, so that it has no sample, has its discriminant written without a
-///   macro or an attribute, or left out after a variant whose tag the derive reads.
+/// - With a primitive or `C` representation, a variant that holds a union none of whose fields has
+///   values has no sample. If it may have a value, its discriminant is written without a macro or
+///   an attribute, or left out after a variant whose tag the derive reads, since Rust then gives it
+///   the tag before it plus one.
 ///
-/// The `dead_code` lint never reports a field of such an enum as never read.
+/// The `dead_code` lint never reports a field of such an enum as never read, since the derive binds
+/// these fields in a pattern to measure their offsets.
 ///
 /// [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
 ///
@@ -180,7 +184,8 @@ pub use layout::{crc32, sum16};
 ///   `bytes` start with, and the bytes that follow it.
 /// - `from_bytes(bytes: &[u8]) -> Result<Self, Error>` returns the first variant that `bytes` are.
 ///
-/// Both return [`Error::Validity`] at 0 if no variant fits, without saying why. A view has no
+/// Both return [`Error::Validity`] at 0 if no variant fits, even for bytes too short or misaligned
+/// for every variant, without saying why. A view has no
 /// `from_tail`, since its variants may be unsized.
 ///
 /// A format that gives its byte order in its bytes, as TIFF does, has one type for each byte order,
@@ -283,8 +288,9 @@ pub use layout::{crc32, sum16};
 ///
 /// `#[pun(len = EXPR)]`, on the last field of a struct: `EXPR` is the number of elements, not
 /// bytes, of the field, which is or ends with an array, a slice or a `str` (whose elements are its
-/// bytes). A record of this format is a kind from 1 to 3, a big-endian length of at most 64, and
-/// that many bytes:
+/// bytes), or the derive fails with "`len` is about a last field that is or ends with an array, a
+/// slice or a `str`". A record of this format is a kind from 1 to 3, a big-endian length of at most
+/// 64, and that many bytes:
 ///
 /// ```
 /// use puns::{Pun, num::u16be};
@@ -332,17 +338,19 @@ pub use layout::{crc32, sum16};
 ///
 /// The derive compiles an aim whose size is what its pointee stores only if the pointee is sized,
 /// a [`Thin`], or stores its length in a `size` or `len` rule that reads no byte by offset. A
-/// method of a region, where used, compiles only if the struct has no padding before its trailing
-/// slice, in every layout without the `unstable` feature, and the region's type meets the
-/// compile-time conditions of [`from_bytes`].
+/// method of a region, where used, compiles only if the region's type meets the compile-time
+/// conditions of [`from_bytes`], and the struct has no padding before its trailing slice, which
+/// without the `unstable` feature must hold in every layout that Rust allows.
 ///
 /// ### `pointer`
 ///
 /// `#[pun(pointer(name: Type = EXPR))]`, on a field: the struct points at a `Type` `EXPR` bytes
 /// from its start, where a `Thin` is with its length. `EXPR` is a rule whose value is read as an
 /// `i128` in two's complement, so that a pointee may be before the struct, and is the field's
-/// integer by default. After the type, `len = EXPR` gives the length of an unsized pointee. An aim
-/// that no method reads may leave out the name. [`InPlace`] shows a pointer.
+/// integer by default, so a signed field gives a negative distance. `EXPR` may read other fields
+/// instead, and the field is then still an `InPlace`. After the type, `len = EXPR` gives the length
+/// of an unsized pointee. An aim that no method reads may leave out the name. [`InPlace`] shows a
+/// pointer.
 ///
 /// ### `regions`
 ///
@@ -387,30 +395,50 @@ pub use layout::{crc32, sum16};
 /// `#[pun(valid(0x45..=0x4f, 0x60))]`, on a field of a struct, of an enum with fields that is not a
 /// view, or of a union: the field has one of these values ([the example of `len`](#len)), its bits
 /// read as an unsigned integer in its byte order, so `0xff` is `-1i8`. Each item is a value or a
-/// range of unsigned integer literals or constants. A range may omit either bound. Like a rule,
+/// range of unsigned integer literals or constants. A range may omit either bound, which is then 0
+/// or the greatest unsigned integer of the field's size. Like a rule,
 /// `valid` is a [requirement](crate::reference::how_puns_decides#requirements): safe code can write
 /// any value to the field. The derive compiles `valid` only if:
 ///
-/// - No range is empty or goes past the greatest unsigned integer of the field's size.
-/// - Each value is valid for the field's type, so `..` is refused on a `bool`.
+/// - No range is empty or goes past the greatest unsigned integer of the field's size ("empty
+///   range", "scalar range is empty or out of bounds").
+/// - Each value is valid for the field's type, so `..` is refused on a `bool` ("restricted to
+///   values that are not valid for the type").
 /// - The field's type is a scalar of 1 to 16 bytes that are always initialized, or `ManuallyDrop`
-///   of one, since `puns` reads it as an integer of at most 128 bits. `()` and `PhantomData`, which
-///   have no byte, are not.
+///   of one, since `puns` reads it as an integer of at most 128 bits ("a constrained scalar must be
+///   1 to 16 bytes wide", "only initialized scalars can be restricted"). `()` and `PhantomData`,
+///   which have no byte, are not.
 /// - Or the field's type is a struct whose layout Rust specifies, with no rule and no restricted
 ///   value, that is one such integer at offset 0 with the struct's size and fields of size 0, such
-///   as a `#[repr(transparent)]` struct around one. It is restricted as that integer.
+///   as a `#[repr(transparent)]` struct around one. It is restricted as that integer. Another type
+///   fails with "only scalars, and structs that Rust lays out as one integer and require nothing,
+///   can be restricted".
 ///
 /// ## `get`
 ///
 /// `#[pun(get(name: Type = EXPR, ..))]`, on a struct: generates `const fn name(&self) -> Type`, as
-/// visible as the struct, which returns `(EXPR) as Type`, such as a bit field. `EXPR` is any Rust
-/// expression that a `const fn` may evaluate, not a rule, in which a field's name, or `self.name`,
-/// is its value as a `u128`. The method panics where its code does, such as on a division by zero,
-/// even on a value that met the struct's rules when checked, since a write may break a rule.
+/// visible as the struct, which returns `(EXPR) as Type`, such as a bit field. `EXPR` is not a rule
+/// but any Rust expression that a `const fn` may evaluate, in which a field's name, or `self.name`,
+/// is its value as a `u128`, unless a `let` or a closure declares that name. The field is read by
+/// reference, or copied in a packed struct. The method panics where its code does, such as on a
+/// division by zero, even on a value that met the struct's rules when checked, since a write may
+/// break a rule.
 ///
 /// The method, where used, compiles only if each field that `EXPR` names is an unsigned integer, or
 /// a sized struct whose only field with a size is one and is as large as the struct. For a signed
-/// field, write the method by hand.
+/// field, it fails with "a getter reads the unsigned integer fields of its struct as `u128`s, and
+/// this field is not one". Write the method by hand instead:
+///
+/// ```compile_fail,E0080
+/// #[derive(puns::Pun)]
+/// #[repr(C)]
+/// #[pun(get(negative: bool = level >> 7 == 1))]
+/// struct Level {
+///   level: i8,
+/// }
+///
+/// let _ = puns::from_bytes::<Level>(&[0xff]).unwrap().negative();
+/// ```
 ///
 /// Getters read the values of a byte of flags, and [`regions`](#regions) split the rest:
 ///
@@ -444,7 +472,9 @@ pub use layout::{crc32, sum16};
 /// the bounds of the implementation of `Pun`, besides those of the type. They replace the bounds
 /// that the derive finds: `Pun` on each field type, and [`Pointee`] on each pointee type, that
 /// depends on a type parameter, except a field type that names the type being derived. The derive
-/// still requires each typed region's type to be `Pun`.
+/// still requires each typed region's type to be `Pun`, and a struct that is neither `repr(C)` nor
+/// `repr(transparent)` to be `Sized`. The bounds are written as given, so a bound that the type
+/// already states is not repeated there.
 ///
 /// Two generic types that point at each other, or an aim whose pointee needs a bound of its own,
 /// give "overflow evaluating the requirement" (E0275). They need `bound`, or `#[pun(bound())]` when
@@ -485,8 +515,8 @@ pub use layout::{crc32, sum16};
 /// ## `crate`
 ///
 /// `#[pun(crate = path)]`, on any type: the path of the `puns` crate, `::puns` by default.
-/// `#[pun(crate)]` is `#[pun(crate = crate)]`. A crate that reaches `puns` under another name
-/// gives that path:
+/// `#[pun(crate)]` is `#[pun(crate = crate)]`, for `puns` itself. A crate that reaches `puns`
+/// through another crate, or under another name, gives that path:
 ///
 /// ```
 /// use puns as bytes;
@@ -514,14 +544,18 @@ pub use layout::{crc32, sum16};
 /// - Every field type of a struct, an enum that is not a view, or a union is at least as visible as
 ///   the type (E0446), since the list of fields is an associated type.
 ///
-/// The derive reports at the fault, so `cargo check` reports them too, an option that is unknown,
-/// misplaced, repeated or does not parse, an expression that is not a rule (at the part that is not
-/// one, with what a rule computes) or exceeds a [limit of the
-/// evaluator](crate::reference::rules#limits-of-the-evaluator), a value of `valid` that is not an
-/// unsigned integer, a `pointer` with a size other than `len = EXPR` or with `len` or `regions` on
-/// its field, an identifier that starts with the
-/// reserved `__Pun`, a union that is not `repr(C)`, an unsized struct that is neither `repr(C)` nor
-/// `repr(transparent)`, and a view whose references do not have the same lifetime.
+/// The derive reports these at the fault, so `cargo check` reports them too:
+///
+/// - An option that is unknown, misplaced, repeated or does not parse.
+/// - An expression that is not a rule, at the part that is not one and with what a rule computes,
+///   or that exceeds a [limit of the evaluator](crate::reference::rules#limits-of-the-evaluator).
+/// - A value of `valid` that is not an unsigned integer.
+/// - A `pointer` with a size other than `len = EXPR`, or with `len` or `regions` on its field.
+/// - An identifier that starts with the reserved `__Pun`.
+/// - A union that is not `repr(C)`.
+/// - A struct whose last field is written as a slice, `str` or a trait object, and that is neither
+///   `repr(C)` nor `repr(transparent)`. Another unsized last field fails the build later.
+/// - A view whose references do not have the same lifetime.
 ///
 /// The other conditions are checked when the type's layout is evaluated (E0080): by `cargo check`
 /// for a type without generic parameters, and otherwise only by `cargo build`, for each used
@@ -644,13 +678,16 @@ use validate::{All, Checks, Input, validate};
 
 /// A type that is one scalar value, whose valid values a [`Spec`] describes.
 ///
-/// Every `Scalar` is a [`Pun`] type. `#[derive(Pun)]` implements `Scalar` for enums without fields.
-/// An implementation by hand defines `SPEC` only.
+/// Every `Scalar` is a [`Pun`] type. `puns` implements `Scalar` for the integer and floating-point
+/// types, `bool`, `char`, `NonZero`, `()`, `PhantomData<T>`, `PhantomPinned` and the types of
+/// [`num`], and `#[derive(Pun)]` for enums without fields. An implementation by hand defines `SPEC`
+/// only.
 ///
 /// # Safety
 ///
 /// `puns` checks at compile time that `SPEC` has the size of `Self`. It makes a `Self` from any
-/// bytes that `SPEC` accepts, so behavior is undefined unless:
+/// bytes that `SPEC` accepts, and takes every `Self` to hold what `SPEC` is known to hold, so
+/// behavior is undefined unless:
 ///
 /// - Every value of `Self`, read as an unsigned integer of the size and byte order of `SPEC`, is
 ///   one that `SPEC` accepts. With [`Spec::maybe_uninit`] or [`Spec::uninit`], it may be any bytes,
@@ -726,9 +763,11 @@ pub unsafe trait Scalar {
 
 /// A type whose layout and valid values `puns` knows at compile time.
 ///
-/// Every function of this crate takes `Pun` types. [`#[derive(Pun)]`](macro@Pun) implements `Pun`
-/// for structs, enums and unions. `puns` implements it for tuples of up to 12 elements, the arity
-/// up to which `core` implements its own traits for [tuples][core tuples].
+/// Every function of this crate takes `Pun` types. `puns` implements `Pun` for every [`Scalar`],
+/// arrays, slices, `str`, `Option` and `Result` of `Pun` types, `MaybeUninit`, `ManuallyDrop`,
+/// `Infallible`, and tuples of up to 12 elements, the arity up to which `core` implements its own
+/// traits for [tuples][core tuples]. [`#[derive(Pun)]`](macro@Pun) implements it for structs, enums
+/// and unions.
 ///
 /// # Safety
 ///
@@ -823,10 +862,12 @@ pub unsafe trait Pun {
 
 /// A type carried next to a tag `K`, and the values of that tag that select it.
 ///
-/// `K` names the tag, since one type may be carried next to several. By convention, `K` is the
-/// tag's type as read when the payload is not known, as `Kind` below. Bytes (`[u8]`) can be carried
-/// next to any tag, and accept every value of it. `#[pun(tag(K = T))]` implements `Tag`
-/// ([`macro@Pun`]).
+/// A payload is carried next to the field that tells its type, as a variant is next to its
+/// discriminant. `K` names the tag, since one type may be carried next to several. By convention,
+/// `K` is the tag's type as read when the payload is not known, as `Kind` below. Bytes (`[u8]`) can
+/// be carried next to any tag, and accept every value of it. `#[pun(tag(K = T))]` implements `Tag`
+/// ([`macro@Pun`]). The trait is safe, since the tag is a field like any other, whose values `puns`
+/// checks or proves.
 ///
 /// # Examples
 ///
@@ -857,6 +898,18 @@ pub unsafe trait Pun {
 /// assert_eq!(puns::try_pun_ref::<_, Message>(&[9u8, 0, 1]).unwrap().kind.0, 9);
 /// assert!(puns::try_pun_ref::<_, Message<Ping>>(&[9u8, 0, 1]).is_err());
 /// assert!(puns::try_pun_ref::<_, Message<Ping>>(&[7u8, 0, 1]).is_ok());
+///
+/// // A view reads a message of any kind. Every `Message<Ping>` is a `Message`, so the view checks
+/// // a ping only for its kind.
+/// #[derive(Pun)]
+/// enum Any<'a> {
+///   Ping(&'a Message<Ping>),
+///   Other(&'a Message),
+/// }
+///
+/// let ping = Any::from_bytes(&[7, 0, 1]);
+/// assert!(matches!(ping, Ok(Any::Ping(m)) if m.payload.sequence.get() == 1));
+/// assert!(matches!(Any::from_bytes(&[2, 0, 7]), Ok(Any::Other(m)) if m.kind.0 == 2));
 /// ```
 pub trait Tag<K: ?Sized>: Pun {
   /// The type of the tag next to a `Self`, whose valid values are those that mean `Self`.
@@ -990,9 +1043,10 @@ pub unsafe trait Fields {
 ///
 /// An implementation must ensure that the list, from `Self` through `Next`, is the variants of the
 /// layout of its enum, with their tags and their fields, in order, and that it ends with `()`,
-/// whose `TAG` is `None`. `puns` reads no list of variants of a type whose layout is not an enum or
-/// a union, which may then be anything ([`Pun`](trait@Pun), section Safety). Only `#[derive(Pun)]`
-/// and this crate implement this trait.
+/// whose `TAG` is `None`. For a union, each variant is one of its fields, alone, at offset 0.
+/// `puns` reads no list of variants of a type whose layout is not an enum or a union, which may
+/// then be anything ([`Pun`](trait@Pun), section Safety). Only `#[derive(Pun)]` and this crate
+/// implement this trait.
 #[doc(hidden)]
 pub unsafe trait Variants {
   /// First field of the variant.
@@ -1869,17 +1923,20 @@ pub enum Error {
   /// [requirements]: crate::reference::how_puns_decides#requirements
   /// [order of a copy]: crate::reference::aims#the-order-of-the-pointees
   Validity {
-    /// The offset, from the start of what the check reads, of the first part that the check found
-    /// not valid. A `size` or `len` rule read by `from_head` is at 0, and so is the error of a
-    /// [view](macro@Pun#views). The check visits a deep pointee after the ones that follow it, so
-    /// the first part it finds is not always the lowest.
+    /// The offset, from the start of what the check reads (the value of a `try_` function, the
+    /// bytes of a `from_` function, the value that holds a region that is read), of the first part
+    /// that the check found not valid. It does not say which field or rule. A `size` or `len` rule
+    /// read by `from_head` is at 0, and so is the error of a [view](macro@Pun#views). The check
+    /// visits a deep pointee after the ones that follow it, so the first part it finds is not
+    /// always the lowest.
     at: usize,
   },
   /// The check of the pointees of eager aims stopped at one of its bounds before it found the
   /// bytes valid or not:
   ///
   /// - The pointees of shared aims take in all more than twice the bytes that the function checks,
-  ///   plus [`AIM_PARTS`]. This bound ends the check of a cycle through shared aims.
+  ///   plus [`AIM_PARTS`], a pointee of no byte that holds an eager aim counting as 1. This bound
+  ///   ends the check of a cycle through shared aims.
   /// - The pointees nest deeper than the loops of the check can take ([`AIM_PARTS`]).
   Limit,
 }
@@ -2151,7 +2208,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   };
 
   /// Why the target cannot be taken from the end of the source (bytes) at run time, if it
-  /// cannot.
+  /// cannot: it is unsized, or `TRY_REF` refuses it.
   const fn check_from_tail() -> Option<Message> {
     if D::LAYOUT.is_unsized() {
       return Some(Message::new(
@@ -2201,7 +2258,8 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   };
 
   /// Pointer to the target at `source`, when there is nothing to check (`BY_REF`,
-  /// `HEAD_REF`).
+  /// `HEAD_REF`). Its tail length gives the target the extent of `source`, or, where the fit is not
+  /// exact, as many elements as fit.
   #[inline(always)]
   const fn cast(source: *const S) -> *const D {
     let (head, stride, exact) = const {
@@ -2238,8 +2296,10 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   /// are looked for in the bytes of `input`, or, without it, in those of `source`, which the
   /// target covers.
   ///
-  /// It is the one function between the public functions and [`validate`], so that a check in a
-  /// `const` takes few frames before the value at the top.
+  /// On `Ok`, the pointer is at the address of `source`, aligned for `D`, with the extent of
+  /// `source`, and the size of its target is at most that of `source`. It is the one function
+  /// between the public functions and [`validate`], so that a check in a `const` takes few frames
+  /// before the value at the top.
   ///
   /// # Safety
   ///
@@ -3080,7 +3140,8 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 /// - A `T` whose bytes are all zero is a [valid] `T` and meets its `valid(..)` ranges ("zero is not
 ///   a valid value of this type").
 /// - Without the `unstable` feature, the zero bytes make no enum of the `Rust` representation,
-///   `Option` or `Result` whose layout `puns` does not assume ([layout independence]). Give such an
+///   `Option` or `Result` whose layout `puns` does not assume ([layout independence]): "zero is a
+///   value of this type only by the tags that `rustc` chose". Give such an
 ///   enum a primitive representation, such as `#[repr(u8)]`, or enable the `unstable` feature.
 /// - `T` holds no eager [aim] ([no eager aim]).
 ///
@@ -3380,7 +3441,8 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   /// A `D` whose [extent](crate::reference::layouts#padding-and-extent) is not `extent` is
   /// not valid, unless `extent` is `usize::MAX`, which allows any extent.
   ///
-  /// It is the one function between the public functions and [`validate`], as `try_cast` is.
+  /// On `Ok`, the pointer is aligned for `D`. It is the one function between the public functions
+  /// and [`validate`], as `try_cast` is.
   ///
   /// # Safety
   ///

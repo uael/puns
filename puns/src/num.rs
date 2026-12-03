@@ -5,8 +5,9 @@
 //! [`u16le`] is a little-endian `u16`, and [`u16be`] a big-endian one. There are such types for
 //! the unsigned integers of 16, 24, 32, 48, 64 and 128 bits, for `i16` to `i128`, and for `f32` and
 //! `f64`. Each is a byte array, so any bytes of its size are a valid value, and its alignment is 1:
-//! a `repr(C)` struct of these types and bytes, without `align(..)`, has no padding and can be at
-//! any address.
+//! a `repr(C)` struct of these types, bytes and such structs, without `align(..)`, has no padding
+//! and can be at any address. A field of alignment 1 may still hold padding of its own, as a
+//! `repr(u8)` enum with fields may.
 //!
 //! Integers are compared, ordered and formatted as their values. Floating-point numbers have no
 //! order, and are equal if their bytes are, so a NaN equals a NaN of the same bytes, and `-0.0` is
@@ -709,7 +710,8 @@ mod seal {
 /// A `T` of this module that is not zero, as [`core::num::NonZero`] is for the byte order of the
 /// target.
 ///
-/// Its alignment is 1, and `Option<NonZero<T>>` has the size of `T`, with `None` as zeros. `core`
+/// Its bytes are those of the `T`, never all zero, and its alignment is 1. `Option<NonZero<T>>`
+/// has the size of `T`, with `None` as zeros. `core`
 /// does not document this niche of the packed `core::num::NonZero` that it holds, so `puns` assumes
 /// it and checks it when compiling ([`Spec::stored_as`]). It is compared, ordered and formatted as
 /// its value.

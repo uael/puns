@@ -16,6 +16,7 @@
 //! [aims#checking-an-aim]: super::aims#checking-an-aim
 //! [api#initialized-bytes]: super::api#initialized-bytes
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
+//! [macro@Pun#compile-time-errors]: macro@Pun#compile-time-errors
 //! [how_puns_decides#the-analysis]: super::how_puns_decides#the-analysis
 //! [rules]: super::rules
 //! [soundness#how-rustc-places-fields]: super::soundness#how-rustc-places-fields

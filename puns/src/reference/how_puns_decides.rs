@@ -18,7 +18,9 @@
 //! [rules#limits-of-the-evaluator]: super::rules#limits-of-the-evaluator
 //! [rules#walks]: super::rules#walks
 //! [rust_version_and_targets#limits-of-rust]: super::rust_version_and_targets#limits-of-rust
+//! [soundness#eager-aims]: super::soundness#eager-aims
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
+//! [macro@Pun#get]: macro@Pun#get
 #![doc = include_str!("../../docs/how_puns_decides.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

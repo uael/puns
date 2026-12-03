@@ -6,9 +6,13 @@
 //! [pair]: super::how_puns_decides#why-the-pair-decides
 //! [aims]: super::aims
 //! [aims#checking-an-aim]: super::aims#checking-an-aim
+//! [api#bytes-for-a-pointee]: super::api#bytes-for-a-pointee
 //! [api#in-a-constant]: super::api#in-a-constant
+//! [api#no-eager-aim]: super::api#no-eager-aim
 //! [how_puns_decides#bounds-of-the-analysis]: super::how_puns_decides#bounds-of-the-analysis
+//! [kinds]: super::how_puns_decides#proven-checked-and-refused
 //! [layouts#enums-and-their-tags]: super::layouts#enums-and-their-tags
+//! [layouts#layout-independence]: super::layouts#layout-independence
 //! [layouts#maybeuninit-and-phantomdata]: super::layouts#maybeuninit-and-phantomdata
 //! [layouts#unions]: super::layouts#unions
 //! [layouts#what-puns-assumes]: super::layouts#what-puns-assumes

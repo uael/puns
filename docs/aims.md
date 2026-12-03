@@ -10,8 +10,9 @@ the struct's tail, and the value that it points at is its *pointee*. An aim says
   pointee placed there.
 - How large the pointee is: what the pointee stores, a length that an expression gives, a size in
   bytes, or the rest of the tail.
-- When the pointee is checked: with the struct (*eager*), as a pointee at a stored place always is,
-  or when it is read (*lazy*).
+- When the pointee is checked: with the struct (*eager*), or when it is read (*lazy*). A pointee at
+  a stored place is eager, since it may be anywhere in the bytes that hold the struct, which a
+  reference to the struct does not bound.
 
 The type of a pointee is a [`Pointee`], either a [`Pun`][trait-pun] type or a
 [`Thin<T, M>`][`Thin`], which stores before it the metadata of a pointer to `T` as an `M`, so that a
@@ -30,17 +31,18 @@ pointees](#the-order-of-the-pointees)).
 A value that holds an eager aim exists only where its pointee was checked, so a safe method reads
 the pointee without a check ([Eager aims][soundness#eager-aims]). Only the same aim of the source,
 with a pointee of the same [identity][layouts#the-same-type], proves one, so a `Pair<O: Pun>` that
-points at a `Pair<O>` proves itself. A union holds no eager aim, since which field its bytes are
-would depend on pointees checked after it.
+points at a `Pair<O>` proves itself, but not with an unbounded `O`. A union holds no eager aim,
+since which field its bytes are would depend on pointees checked after it.
 
 ### Bounds of a check
 
-The stack of a check does not grow with the depth of the data, so a check fits an embedded target
-([`AIM_PARTS`]). It returns [`Error::Limit`] where the pointees of shared aims take too many bytes,
-so that a cycle through them ends, and where pointees nest deeper than `AIM_PARTS` allows. In a
-`const`, a check stays within the 128 frames that Rust allows by default if the pointees that hold
-eager aims are of one type, two values of which fit in them, and may otherwise need a higher
-[`recursion_limit`].
+The stack of a check does not grow with the depth of the data, so a check fits an embedded target,
+and it stops at the bounds of [`Error::Limit`]. In a `const`, a check stays within the 128 frames
+that Rust allows by default if the pointees that hold eager aims are of one type, two values of
+which fit in them, and the value at the top is no deeper than such a value. Otherwise it nests
+values in place, up to [`AIM_PARTS`] parts, which may need a higher [`recursion_limit`]. A pointee
+at the cursor is within its struct and shares no byte with the other pointees there, so regions
+nest as deep as the parts allow.
 
 ## The order of the pointees
 
@@ -67,13 +69,12 @@ each as large as its size rule or its type says, and the last one without a size
 ([`regions`][macro@Pun#regions]). A lazy region requires only that it fits in the tail, and that the
 length it stores, if any, which places the next, is read.
 
-
-The read of a region with a type checks it as [`from_bytes`] does. Since safe code may write the
-fields after the check, a lazy region that no longer fits is truncated, and one whose expression
-fails takes the rest of the field. The pointees of its eager aims are looked for within the struct,
-after the region unless the aim is shared, and each read is a check of its own, so the pointers of
-two regions may lead to one pointee.
-
+A struct may hold both regions and pointers, and so may the pointee of a region. The read of a
+region with a type checks it as [`from_bytes`] does. Since safe code may write the fields after the
+check, a lazy region that no longer fits is truncated, and one whose expression fails takes the rest
+of the field. The pointees of its eager aims are looked for within the struct, after the region
+unless the aim is shared, and each read is a check of its own, so the pointers of two regions may
+lead to one pointee, and a pointer of a region into a later region.
 
 ## Reading a pointee
 

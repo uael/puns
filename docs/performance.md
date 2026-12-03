@@ -109,9 +109,11 @@ The code by hand checks a slice with an iterator, such as `bytes.iter().all(|&b|
 computes CRC-32 and CRC-32C 16 bytes at a time, as `puns` does, unless the case says a byte at a
 time, and the two CRC-16s a byte at a time with a table, so their rows compare two algorithms.
 
-`puns` checks a slice of small elements, without rules beyond arithmetic on their fields, in blocks
-of up to 64 bytes without a branch. An enum with fields is checked one element at a time, so a slice
-of `MaybeFlag`, whose tag is a niche in a `bool`, is slower than by hand.
+`puns` checks a slice in blocks of up to 64 bytes without a branch where its elements are 1 to 16
+bytes of scalars, structs and arrays of at most 16 elements, hold no eager aim, and have no rule
+that reads bytes by offset, divides, or computes a variable-length integer, a checksum, a pattern or
+a walk. Other elements, such as an enum, are checked one at a time, so a slice of `MaybeFlag`, whose
+tag is a niche in a `bool`, is slower than by hand.
 
 ## Build time
 

@@ -6,12 +6,12 @@
 ## The model check
 
 The *model check*, the crate [`puns-model`][model], compares every verdict of the analysis with
-*oracles*, which decide from the language and the types' documentation whether bytes are a valid
-value, on every ordered pair of its types of the same size, with every source value up to 2 bytes.
-Its oracles of `Rust` enums follow `rustc`, so they also check what the
-[experiments][soundness#the-tag-of-an-enum-of-the-rust-representation] find. It runs in full every
-night, and in part on every push, with and without the `unstable` feature, as its crate
-documentation describes.
+*oracles*, which decide without the analysis, from the language and the types' documentation,
+whether bytes are a valid value. It takes every ordered pair of its types of the same size, with
+every source value up to 2 bytes and a chosen set above. Its oracles of `Rust` enums follow `rustc`,
+so they also check what the [experiments][soundness#the-tag-of-an-enum-of-the-rust-representation]
+find. It runs in full every night and on demand, and in part on every push, with and without the
+`unstable` feature, as its crate documentation describes.
 
 ## Miri
 
@@ -25,8 +25,9 @@ The safe reads of the pointees of [aims], the module `reads` of [`aims.rs`][aims
 tree borrows only ([The provenance of a reference to a value with an eager
 aim][soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]), on all three targets.
 CI does not use `-Zmiri-symbolic-alignment-check`, which cannot follow an address read as an
-integer. The model check runs under Miri on a selection of pairs that reaches each of its `unsafe`
-paths, which [`miri_sample.rs`][sample] names.
+integer. The model check runs under Miri, with tree borrows on x86-64 only, on a selection of pairs
+that reaches each of its `unsafe` paths, which [`miri_sample.rs`][sample] names. It does not check
+`pun`, `pun_mut`, the checked `_mut` functions or regions there, which the tests of `puns` run.
 
 ## The record of verdicts
 
@@ -40,12 +41,12 @@ The layout that `puns` [assumes][layouts#what-puns-assumes] is checked in every 
 it. `tests/assumed.rs` reads `Option`, `Result` and derived enums through it, and unit tests compare
 the values of niches with those that `rustc` gave in the measurements.
 
-
 ## Compile-fail tests
 
 The programs of [`puns/tests/`][compile-fail] must fail to compile, each with its expected message:
 those of `compile-fail` with and without the feature, of `compile-fail-kept` without it, and of
-`compile-fail-unstable` with it. `discover_reads_padding`, `discover_invalid_tag` and
+`compile-fail-unstable` with it. Those of `compile-pass` and `compile-pass-kept` must compile.
+`discover_reads_padding`, `discover_invalid_tag` and
 `structure_too_large` check the three [errors of const
 evaluation][soundness#errors-of-const-evaluation] that `puns` relies on.
 
@@ -53,10 +54,12 @@ evaluation][soundness#errors-of-const-evaluation] that `puns` relies on.
 
 Tests check each claim of [What the derive trusts][soundness#what-the-derive-trusts].
 `puns/tests/core_shadowed.rs` and `puns-model/tests/core_shadowed.rs` give `::core` another crate,
-whose `offset_of!` swaps two fields. The compile-fail cases `crate_path_*` and
+whose `offset_of!` swaps two fields and whose `PhantomData` is aligned to 16, and the case
+`core_usize_max` gives it a `usize::MAX` of 1. The compile-fail cases `crate_path_*` and
 `puns/tests/soundness.rs` give `#[pun(crate = ..)]` other items, and put `Self` or a macro in the
 type of a field. `aim_identity_of_another` and `puns-model/src/identity_test.rs` check identities,
-the second on Linux with glibc and with musl. `derive_item_rewritten`, `derive_enum_tag_rewritten`
+the second on Linux with glibc and with musl, and the unit tests of the derive check how it reads
+the arguments of `rustc`. `derive_item_rewritten`, `derive_enum_tag_rewritten`
 and the attribute of `puns-model/rewrite` change an item after the derive read it.
 
 ## Commands
