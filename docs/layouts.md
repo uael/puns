@@ -382,23 +382,23 @@ one.
 [`r-type.struct.layout`]: https://doc.rust-lang.org/1.99.0/reference/types/struct.html#r-type.struct.layout
 [`transmute`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [offset_of layout]: https://doc.rust-lang.org/1.99.0/core/mem/macro.offset_of.html#layout-is-subject-to-change
-[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.2/puns_derive/
+[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.3/puns_derive/
 
-[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.as_bytes.html
-[`Dfa`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Dfa.html
-[`from_head`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_head.html
-[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/constant.UNSTABLE.html
-[`num`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/index.html
-[`Pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
-[`Scalar`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Scalar.html
-[`Spec`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html
-[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html#method.maybe_uninit
-[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html#method.stored_as
-[`u8in`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/struct.u8in.html
+[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.as_bytes.html
+[`Dfa`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Dfa.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.from_head.html
+[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/constant.UNSTABLE.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.3/puns/num/index.html
+[`Pun`]: https://docs.rs/puns/0.3.0-beta.3/puns/trait.Pun.html
+[`Scalar`]: https://docs.rs/puns/0.3.0-beta.3/puns/trait.Scalar.html
+[`Spec`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Spec.html
+[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Spec.html#method.maybe_uninit
+[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/struct.Spec.html#method.stored_as
+[`u8in`]: https://docs.rs/puns/0.3.0-beta.3/puns/num/struct.u8in.html
 [aims#checking-an-aim]: aims.md#checking-an-aim
 [api#initialized-bytes]: api.md#initialized-bytes
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
-[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#compile-time-errors
+[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#compile-time-errors
 [how_puns_decides#the-analysis]: how_puns_decides.md#the-analysis
 [rules]: rules.md
 [soundness#how-rustc-places-fields]: soundness.md#how-rustc-places-fields

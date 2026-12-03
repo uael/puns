@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.3](https://github.com/uael/puns/compare/v0.3.0-beta.2...v0.3.0-beta.3) - 2026-12-03
+
+### Other
+
+- give each subject of the documentation one home ([#92](https://github.com/uael/puns/pull/92))
+- state each fact of the documentation once ([#90](https://github.com/uael/puns/pull/90))
+
 ## [0.3.0-beta.2](https://github.com/uael/puns/compare/v0.3.0-beta.1...v0.3.0-beta.2) - 2026-12-02
 
 ### Added
