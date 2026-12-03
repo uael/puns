@@ -8,9 +8,9 @@
 The *model check*, the crate [`puns-model`][model], compares every verdict of the analysis with
 *oracles*. An oracle decides whether some bytes are a valid value of a type from what the language
 and the type's documentation say, without the analysis. The model check takes every ordered pair of
-its types of the same size, and tries every value of the source up to 2 bytes and a chosen set of
-values above. Its oracles of enums of the `Rust` representation follow how `rustc` lays them out, so
-they also check the layouts that the
+its types of the same size, with every value of the source up to 2 bytes and a chosen set above. Its
+oracles of enums of the `Rust` representation follow how `rustc` lays them out, so they also check
+the layouts that the
 [experiments][what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation] find. The model
 check runs in full every night and on demand, and in part on every push, with and without the
 `unstable` feature. Its crate documentation describes its types, its oracles and what runs where.
@@ -19,10 +19,10 @@ check runs in full every night and on demand, and in part on every push, with an
 
 The tests of `puns` run under [Miri] on every push, with `-Zmiri-strict-provenance`. They run with
 tree borrows on x86-64, and with stacked borrows on `i686-unknown-linux-gnu`, where `usize` has 32
-bits and a `u64` is aligned to 4, and on `s390x-unknown-linux-gnu`, which is big-endian. A test
-file that reaches no `unsafe` code that the other files do not reach does not run there, such as
-the examples other than `ethernet`, and neither does the compile-fail test, since Miri cannot run
-the compiler. [Commands](#commands) gives the command of each run.
+bits and a `u64` is aligned to 4, and on `s390x-unknown-linux-gnu`, which is big-endian. A test file
+that reaches no `unsafe` code that the other files do not, such as the examples other than
+`ethernet`, does not run there, nor does the compile-fail test, since Miri cannot run the compiler.
+[Commands](#commands) gives the command of each run.
 
 The tests of the safe reads of the pointees of [aims], the module `reads` of
 [`aims.rs`][aims-tests], run with tree borrows only ([The provenance of a reference to a value with
@@ -30,11 +30,11 @@ an eager aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-
 why): on x86-64, and apart on the 32-bit and big-endian targets, whose runs with stacked borrows
 skip them.
 
-The model check runs under Miri too, with tree borrows on x86-64 only, on a selection of pairs
-that reaches each of its `unsafe` paths. [`miri_sample.rs`][sample] names the paths of `try_pun`
-and `try_pun_ref`, and `parts.rs`, `dst.rs`, `views.rs` and `shapes.rs` the others. There, it does
-not check `pun`, `pun_mut`, the checked `_mut` functions or regions, which the tests of `puns`
-already run under Miri, and it calls `pun_mut` only to fill a buffer.
+The model check runs under Miri too, with tree borrows on x86-64 only, on a selection of pairs that
+reaches each of its `unsafe` paths. [`miri_sample.rs`][sample] names the paths of `try_pun` and
+`try_pun_ref`, and `parts.rs`, `dst.rs`, `views.rs` and `shapes.rs` the others. There, it does not
+check `pun`, `pun_mut`, the checked `_mut` functions or regions, which the tests of `puns` run under
+Miri, and calls `pun_mut` only to fill a buffer.
 
 ## The record of verdicts
 
@@ -47,18 +47,17 @@ struct with an eager pointer and one with eager regions, and structs of the `Rus
 that hold these two. The layout of the enums of the `Rust` representation among them, `Option` and
 `Result` included, is one that `puns` [assumes][layouts#what-puns-assumes]. A rule and an enum
 checked as a whole each have a type there. CI makes the record without `-Zrandomize-layout` and
-under three seeds of it, and each must equal the one in the repository. This checks, for these
+under three seeds of it, and each must equal the one in the repository, which checks, for these
 pairs, that no verdict depends on an [unspecified layout][layouts] without the feature.
 
 The layout that `puns` assumes of an enum of the `Rust` representation is checked in every build
 that evaluates the layout of such an enum, the tests included. Without the feature,
 `tests/assumed.rs` reads `Option`, `Result` and derived enums of the `Rust` representation through
-it, and unit tests compare the values of niches with the ones that `rustc` gave in the
-measurements.
+it, and unit tests compare the values of niches with the ones that `rustc` gave in the measurements.
 
-With the feature, the tests that need it run too: enums of the `Rust` representation, `Option`
-and `Result`, and the tests of the layout that `rustc` chose. CI also builds the example
-`codegen`, which needs the feature, as does the benchmark, which is run by hand.
+With the feature, the tests that need it run too: enums of the `Rust` representation, `Option` and
+`Result`, and the layout that `rustc` chose. CI also builds the example `codegen`, which needs the
+feature, as does the benchmark, which is run by hand.
 
 ## Compile-fail tests
 
@@ -70,8 +69,7 @@ evaluation][what_puns_relies_on#errors-of-const-evaluation] that `puns` relies o
 
 ## The derive against other paths and rewritten items
 
-[What the derive trusts][trust] states what the code that the derive generates withstands, and
-these tests check it:
+[What the derive trusts][trust] states what the generated code withstands, and these tests check it:
 
 - `::core` that names another crate, through `extern crate .. as core;`: in
   `puns/tests/core_shadowed.rs` and `puns-model/tests/core_shadowed.rs`, its `offset_of!` swaps two
@@ -85,9 +83,9 @@ these tests check it:
 - The identity of a type, which no path chooses: the compile-fail case `aim_identity_of_another`,
   whose crate path names other items, and `identities_are_not_made_with_core` in
   `puns-model/tests/core_shadowed.rs`. The test `puns_model` of `puns-model`
-  (`puns-model/src/identity_test.rs`) checks that a library and an executable that include one
-  file give its type two identities, on Linux with glibc and with musl, and the unit tests of the
-  derive check how it reads the arguments of `rustc`.
+  (`puns-model/src/identity_test.rs`) checks that a library and an executable that include one file
+  give its type two identities, on Linux with glibc and with musl, and the unit tests of the derive
+  check how it reads the arguments of `rustc`.
 - An attribute below the derive that changes the item after the derive read it: the compile-fail
   cases `derive_item_rewritten` and `derive_enum_tag_rewritten`, and the tests of
   `puns/tests/soundness.rs` that use the attribute of `puns-model/rewrite`.
