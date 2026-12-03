@@ -237,8 +237,8 @@ reads.
 
 Without the feature, a part with an unspecified layout that is proven neither field by field nor by
 the layout that `puns` assumes is proven only by the same type at the same place. A type has one
-layout in a program, but two types, however alike, may be arranged differently ([`offset_of!`,
-"Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). For
+layout in a program, but two types, however alike, may be arranged differently
+([`offset_of!`, "Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). For
 `struct Wrapper<A, B> { a: A, b: B, c: u16 }`, `-Zrandomize-layout` on `nightly-2026-11-17` orders
 the fields of `Wrapper<u8, u8>` and `Wrapper<u8, i8>` alike under some seeds and differently under
 others, depending on the crate and the path of the type as well.
