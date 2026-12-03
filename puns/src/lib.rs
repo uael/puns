@@ -1912,14 +1912,14 @@ impl Need {
   const TRY_REF: Need = Need { fallible: true, ..Need::REF };
 }
 
-/// Why nothing proves a part that only the same type proves, for a refusal of [`UNSPECIFIED`] where
-/// the source or the target has such a part without an identity (`Layout::unidentified`). It goes
-/// on with [`NO_IDENTITY`].
+/// Why nothing proves a part that only the same type proves, after [`UNSPECIFIED`] where the source
+/// or the target has such a part without an identity (`Layout::unidentified`). [`NO_IDENTITY`]
+/// follows.
 const UNIDENTIFIED: &str = "The source or the target has such a part that has no identity, so \
   that not even the same type proves it: ";
 
-/// Why nothing proves an eager aim at a type that has no identity, for a refusal of a pun that
-/// does not prove a rule of the target (`Layout::holds_eager`). It goes on with [`NO_IDENTITY`].
+/// Why nothing proves an eager aim at a type without an identity, after the refusal of a pun that
+/// does not prove a rule of the target (`Layout::holds_eager`). [`NO_IDENTITY`] follows.
 const UNIDENTIFIED_AIM: &str = "The source or the target has an eager aim at a pointee whose type \
   has no identity, so that not even the same aim proves it: ";
 
@@ -3225,9 +3225,8 @@ pub const fn zeroed<T: Pun + Copy>() -> T {
 /// # Compile-time errors
 ///
 /// A call compiles only if `T` is an unsigned integer of 1 to 16 bytes, in any byte order, or a
-/// sized struct whose only field of nonzero size is such an integer and covers the struct. This
-/// is checked after monomorphization, as [the reference](crate::reference::errors)
-/// explains.
+/// sized struct whose only field of nonzero size is such an integer and covers the struct, which is
+/// checked after monomorphization ([the reference](crate::reference::errors)).
 #[doc(hidden)]
 #[inline(always)]
 pub const fn int<T: Pun>(value: &T) -> u128 {
@@ -3643,13 +3642,13 @@ pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&D, &[u8]), Err
   }
 }
 
-/// Returns `true` if `bytes` can neither be nor start with a `D`, as the first scalar that `D`
-/// restricts tells (an EtherType, a version), in which case [`from_bytes`] and [`from_head`] would
-/// check it, and fail.
+/// Returns `true` if the first scalar that `D` restricts (an EtherType, a version) tells that
+/// `bytes` can neither be nor start with a `D`, on which [`from_bytes`] and [`from_head`] would
+/// fail.
 ///
-/// A view ("Views" in `#[derive(Pun)]`) tests this before it decides each of its variants
-/// (`view::decide`). The same bytes are then compared with what each variant requires there, which
-/// the optimizer merges into one decision, instead of each conversion computing sizes and rules
+/// A view ("Views" in `#[derive(Pun)]`) tests this before it decides each variant
+/// (`view::decide`), so the optimizer merges the comparisons of the same bytes with what each
+/// variant requires there into one decision, instead of each conversion computing sizes and rules
 /// before it reads that scalar.
 #[doc(hidden)]
 #[inline(always)]
@@ -3874,11 +3873,11 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
 
 /// Returns the bytes of a region of the tail of `value`.
 ///
-/// The region is the one that the aim at the cursor that `K` names in the list of the rules of `S`
-/// ([`Item`]) cuts: a region of `#[pun(regions(..))]` without a type (see `#[derive(Pun)]`).
+/// The region is the one that the aim at the cursor that `K` names in the rules of `S` ([`Item`])
+/// cuts: a region of `#[pun(regions(..))]` without a type (see `#[derive(Pun)]`).
 ///
-/// The type system does not enforce regions. If the fields of `value` give regions that do not fit
-/// in its tail, they are truncated. A region whose expression fails takes the rest of the tail.
+/// The type system does not enforce regions: regions that do not fit in the tail are truncated,
+/// and a region whose expression fails takes the rest of the tail.
 ///
 /// # Compile-time errors
 ///
@@ -3938,16 +3937,15 @@ pub const fn region<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &[u8] {
   unsafe { core::slice::from_raw_parts(base.add(start), n) }
 }
 
-/// Returns the pointee of the lazy aim at the cursor that `K` names in the list of the rules of `S`
+/// Returns the pointee of the lazy aim at the cursor that `K` names in the rules of `S`
 /// ([`Item`]), in `value`, as a reference to its value if its bytes are one: a region of
 /// `#[pun(regions(..))]` with a type (see `#[derive(Pun)]`).
 ///
-/// The bytes of the region are found as [`region`] finds them, and checked as [`from_bytes`]
-/// checks bytes, after what the pointee stores before its value, but the pointees of the eager aims
-/// of the region are looked for in the bytes of `value`, after the region, in the order of a copy,
-/// so that a pointer in a region may point at a later region of the same struct, and a shared one
-/// anywhere in them. Each read is a check of its own, which does not know what another one
-/// claimed.
+/// The region's bytes are found as [`region`] finds them, and checked as [`from_bytes`] checks
+/// bytes, after what the pointee stores before its value, but with the pointees of the region's
+/// eager aims looked for in the bytes of `value` after the region, in the order of a copy: a
+/// pointer in a region may point at a later region of the same struct, and a shared one anywhere
+/// in them. Each read is a check of its own, which does not know what another claimed.
 ///
 /// # Errors
 ///
@@ -4042,9 +4040,8 @@ const unsafe fn lazy<P: ?Sized + Pointee>(
   unsafe { Plan::<[u8], P::Value>::try_cast_whole(bytes, input) }
 }
 
-/// Returns a pointer to the value of the pointee of the eager aim `L`, an item of the list of the
-/// rules of `S`, for the value of `S` at `holder`, with the length of its tail if it is unsized
-/// ([`aim_mut`]).
+/// Returns a pointer to the value of the pointee of the eager aim `L`, an item of the rules of
+/// `S`, for the value of `S` at `holder`, with its tail length if it is unsized ([`aim_mut`]).
 ///
 /// # Safety
 ///
@@ -4118,8 +4115,8 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
 
 /// Returns a reference to the pointee of an eager aim of `value`.
 ///
-/// The aim is the one that `K` names in the list of the rules of `S`. This function is the read of
-/// the method `name(&self)` that the derive writes for an eager aim with a name ([`macro@Pun`]).
+/// The aim is the one that `K` names in the rules of `S`. This function is the read of the method
+/// `name(&self)` that the derive writes for a named eager aim ([`macro@Pun`]).
 ///
 /// It is safe because `S` is a [`Pun`](trait@Pun) type, whose `# Safety` requires every value of
 /// `S` that safe code reaches to hold the pointee of each of its eager aims, as [`aim_mut`]
