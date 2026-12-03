@@ -1,11 +1,15 @@
 // The chapter is docs/testing.md, read on GitHub as well. Rustdoc keeps the first
-// definition of a link, so these, before it, make its links to chapters intra-doc.
+// definition of a link, so these, before it, make its links to items and chapters intra-doc.
 //! [aims]: super::aims
 //! [layouts]: super::layouts
 //! [layouts#what-puns-assumes]: super::layouts#what-puns-assumes
-//! [what_puns_relies_on#errors-of-const-evaluation]: super::what_puns_relies_on#errors-of-const-evaluation
-//! [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
-//! [what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation]: super::what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation
 //! [soundness]: super::soundness
-//! [trust]: super::trust
+//! [soundness#errors-of-const-evaluation]: super::soundness#errors-of-const-evaluation
+//! [soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
+//! [soundness#the-tag-of-an-enum-of-the-rust-representation]: super::soundness#the-tag-of-an-enum-of-the-rust-representation
+//! [soundness#what-the-derive-trusts]: super::soundness#what-the-derive-trusts
 #![doc = include_str!("../../docs/testing.md")]
+
+// The items of the crate, which the links of this chapter name. Only rustdoc reads them.
+#[cfg(doc)]
+use crate::*;

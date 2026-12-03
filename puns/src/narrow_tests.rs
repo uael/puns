@@ -1,9 +1,5 @@
-//! Tests that the narrowed evaluation of expressions (`narrow`) is the evaluation on `u128`,
-//! which is what they mean.
-//!
-//! The tests run each operation over values at the bounds of the ranges that the analysis finds
-//! of its operands. They also run random expressions, with variables, parts and walks, over
-//! random and boundary bytes.
+//! Tests that the evaluation that `narrow` plans is the one on `u128`: each operation at the
+//! bounds of the ranges of its operands, and random expressions over random and boundary bytes.
 
 use std::{cell::RefCell, collections::HashMap};
 
@@ -13,7 +9,7 @@ use crate::{
   steps::Entry,
 };
 
-/// A generator of random numbers (xorshift).
+/// A xorshift generator.
 struct Random(u64);
 
 impl Random {
@@ -32,7 +28,7 @@ impl Random {
     u128::from(self.next()) << 64 | u128::from(self.next())
   }
 
-  /// Returns a value of `lo..=hi`: one of its bounds, one next to a bound, or any.
+  /// Returns a value of `lo..=hi`: a bound, one next to a bound, or any.
   fn within(&mut self, lo: u64, hi: u64) -> u64 {
     match self.below(6) {
       0 => lo,
@@ -48,8 +44,8 @@ const P32: u128 = 1 << 32;
 const P64: u128 = 1 << 64;
 const SIZE: u128 = isize::MAX as u128;
 
-/// Returns ranges of operands: exact values, ranges at the bounds of the widths, and halves, with
-/// a number in each, as in the state of a walk.
+/// Returns ranges of operands: exact values, ranges at the bounds of the widths, and halves, as a
+/// walk's state.
 fn ranges() -> Vec<Range> {
   let mut ranges = vec![];
   for value in [0, 1, 2, 7, 63, 64, 65, 127, 128, 255, P32 - 1, P32, P64 - 1, P64, 1 << 127] {
@@ -91,7 +87,6 @@ fn ranges() -> Vec<Range> {
   ranges
 }
 
-/// Returns `count` values of `range`, at its bounds and anywhere in it.
 fn values(range: Range, random: &mut Random, count: usize) -> Vec<u128> {
   let (hi, lo) = ((range.min() >> 64) as u64, (range.max() >> 64) as u64);
   let (low, high) = (range.min() as u64, range.max() as u64);
@@ -125,9 +120,8 @@ const BINARY: [Op; 16] = [
   Op::Ge,
 ];
 
-/// Every binary operation of every pair of ranges, over values at their bounds and others: the
-/// narrowed computation is the one on `u128`, the result is in the range that the analysis says,
-/// and an operation that it says cannot fail does not.
+/// Every binary operation of every pair of ranges: the narrowed result is the one on `u128`, in the
+/// range of the analysis, and fails only where the analysis says it may.
 #[test]
 #[cfg_attr(
   miri,
@@ -169,19 +163,16 @@ fn each_operation_is_the_one_on_u128() {
 // -------------------------------------------------------------------------------------------------
 // Random expressions
 
-/// The bytes of a struct read by the expressions: its fields are its first `HEAD` bytes, and it
-/// may be longer (an unsized struct, which `be(..)` reads).
+/// The size of the fields of the struct that the expressions read. The struct may be longer, as an
+/// unsized struct that `be(..)` reads.
 const HEAD: usize = 40;
 const BYTES: usize = 64;
 
 /// What the generator of an expression has defined, and how deep it is.
 #[derive(Copy, Clone)]
 struct Scope {
-  /// The variables defined, a bit for each.
   defined: u8,
-  /// How many more levels the expression may have.
   depth: u32,
-  /// How many walks the expression is in.
   walks: usize,
 }
 
@@ -195,12 +186,11 @@ impl Scope {
   }
 }
 
-/// The steps of a walk under Miri, where a step of a walk that runs to the limit of the library
-/// (`walk_limit`, 640 steps for 64 bytes) takes milliseconds, and the evaluations that are compared
-/// take the same steps: a walk that does not end within them fails in both.
+/// The steps of a walk under Miri, where a step to the limit of the library (`walk_limit`, 640
+/// steps for 64 bytes) takes milliseconds. Both evaluations take the same steps, so a walk that
+/// does not end fails in both.
 const MIRI_WALK_STEPS: usize = 16;
 
-/// Returns a constant at the bounds of the widths, or a small one.
 fn constant(random: &mut Random) -> u128 {
   const BOUNDS: [u128; 20] = [
     0,
@@ -231,7 +221,7 @@ fn constant(random: &mut Random) -> u128 {
   }
 }
 
-/// Appends to `ops` a random expression, compiled to operations as `#[derive(Pun)]` compiles one.
+/// Appends to `ops` a random expression, compiled as `#[derive(Pun)]` compiles one.
 fn expression(random: &mut Random, scope: Scope, ops: &mut Vec<Op>) {
   let leaf = scope.depth == 0 || random.below(5) == 0;
   if leaf {
@@ -320,19 +310,17 @@ fn expression(random: &mut Random, scope: Scope, ops: &mut Vec<Op>) {
 }
 
 thread_local! {
-  /// The expressions of the walks of an expression, which are `&'static`, until it is tested.
   static KEPT: RefCell<Vec<*mut [Op]>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Returns `ops` as a `&'static` slice, valid for as long as the expression it is a part of is
-/// tested, until [`release`].
+/// Returns `ops` as a `&'static` slice, valid until [`release`].
 fn keep(ops: Vec<Op>) -> &'static [Op] {
   let ops = Box::leak(ops.into_boxed_slice());
   KEPT.with_borrow_mut(|kept| kept.push(core::ptr::from_mut(ops)));
   ops
 }
 
-/// Ends the test of an expression: frees what it kept, and forgets its plans.
+/// Frees what the test of an expression kept, and forgets its plans.
 fn release() {
   PLANS.with_borrow_mut(HashMap::clear);
   for ops in KEPT.take() {
@@ -344,10 +332,8 @@ fn release() {
   }
 }
 
-/// Appends to `ops` a walk: a random one, or one of the shapes that walks have.
-///
-/// Such a shape is an offset that moves by what it reads, or two numbers packed in the halves of
-/// the state, as in the walk of IPv6.
+/// Appends to `ops` a random walk, an offset that moves by what it reads, or two numbers in the
+/// halves of the state.
 fn walk(random: &mut Random, scope: Scope, ops: &mut Vec<Op>) {
   const MASK: u128 = u64::MAX as u128;
   let var = scope.free().unwrap_or(0);
@@ -390,21 +376,15 @@ fn walk(random: &mut Random, scope: Scope, ops: &mut Vec<Op>) {
   ops.push(Op::Walk { var, cond: keep(cond), next: keep(next) });
 }
 
-/// How each operation of an expression is computed, and where each of its walks starts.
 type Planned = (Vec<How>, Vec<Option<Entry>>);
 
 thread_local! {
-  /// The plans of an expression and of the expressions of its walks, which are the same at each
-  /// step of a walk, made once.
+  /// The plans of an expression and of its walks, made once.
   static PLANS: RefCell<HashMap<(*const Op, usize), Planned>> = RefCell::new(HashMap::new());
 }
 
-/// Applies the operations `ops` of an expression whose variables start as `entry` says.
-///
-/// With `narrowed`, each operation is computed as the analysis says. Otherwise every operation is
-/// computed on `u128` with every test ([`How::WIDE`]). This is what `validate::steps` and
-/// `validate::walk` do, with the operations known at run time. Returns `false` if the expression
-/// fails.
+/// Applies `ops` from `entry`, narrowed as the analysis says or on `u128` with every test
+/// ([`How::WIDE`]), as `validate::steps` and `validate::walk` do. Returns `false` if it fails.
 fn run(ops: &[Op], entry: &Entry, narrowed: bool, machine: &mut Machine, bytes: &[u8]) -> bool {
   let (hows, entries) = PLANS.with_borrow_mut(|plans| {
     plans
@@ -465,8 +445,7 @@ fn evaluate(ops: &[Op], narrowed: bool, bytes: &[u8]) -> Option<u128> {
   run(ops, &Entry::RULE, narrowed, &mut machine, bytes).then(|| machine.result())
 }
 
-/// Returns the bytes of a struct: random, small (offsets that are in the value, walks that end),
-/// zeros, ones, and as long as its fields or longer.
+/// Returns the bytes of a struct: random, small, zeros or ones, of various lengths.
 fn bytes(random: &mut Random) -> Vec<u8> {
   let len = if random.below(2) == 0 { HEAD } else { BYTES };
   let kind = random.below(5);
@@ -481,8 +460,8 @@ fn bytes(random: &mut Random) -> Vec<u8> {
     .collect()
 }
 
-/// Random expressions, narrowed as the analysis says and on `u128` with every test, over random
-/// and boundary bytes: the same value, or the same failure.
+/// Random expressions over random and boundary bytes give the same value or failure, narrowed and
+/// on `u128`.
 #[test]
 fn expressions_are_the_ones_on_u128() {
   let mut random = Random(0x9e37_79b9_7f4a_7c15);
@@ -525,8 +504,8 @@ fn expressions_are_the_ones_on_u128() {
   }
 }
 
-/// The walk of IPv6 (`examples/codegen.rs`): its state is two numbers, one in each half, and the
-/// step adds to the low one what does not carry: each half is computed alone.
+/// The walk of IPv6 (`examples/codegen.rs`) holds two numbers, one in each half, and each half is
+/// computed alone, since what the step adds to the low one does not carry.
 #[test]
 fn the_walk_of_ipv6_is_two_halves() {
   const MASK: u128 = u64::MAX as u128;
@@ -559,9 +538,8 @@ fn the_walk_of_ipv6_is_two_halves() {
   release();
 }
 
-/// A read at a variable tells that it is in the value only where the read is computed: not after
-/// a part that may be skipped (the right side of a `&&`, a branch of an `if`), and not in the
-/// `else` branch after the first one read it.
+/// A read at a variable bounds it only where the read is computed: not after the right side of a
+/// `&&` or a branch of an `if`, nor in the `else` after the first branch.
 #[test]
 fn parts_tell_what_they_compute() {
   let at = Op::At { size: 1, big: true };

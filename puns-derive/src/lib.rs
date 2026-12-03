@@ -1,4 +1,187 @@
 //! The derive macro `#[derive(Pun)]` of the `puns` crate, which documents it.
+//!
+//! [What the derive trusts] states what the derive guarantees, what it trusts and what it does not
+//! catch. This page says how the derive meets each claim.
+//!
+//! # Sizes and offsets
+//!
+//! The derive takes sizes and alignments from the compiler, and measures the offset of each field
+//! on the type as compiled, except in a variant without a sample (below). Instead of `offset_of!`,
+//! a macro named by a path, it projects a pointer (`&raw const (*p).field`) and subtracts with
+//! `byte_offset_from`, in const evaluation only. For a struct of the `Rust` representation and for
+//! a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
+//! `repr(transparent)` struct may be unsized, so the pointer is into uninitialized bytes that hold
+//! it with a trailing slice of no element: the smallest power of two from 4096 bytes up, a local of
+//! const evaluation. A struct of any size is measured, or, if const evaluation cannot allocate
+//! those bytes, the build fails.
+//!
+//! # Enums with fields
+//!
+//! The derive reads offsets and tags on the [sample] of each variant, which a function of `Layout`
+//! makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
+//! type that the functions of `Layout` take or return, and does not compile.
+//!
+//! With a primitive or `C` representation, the derive computes the layout that RFC 2195 specifies
+//! from the sizes and alignments of the fields, and checks it against the size and alignment of the
+//! enum. It finds the offsets of a variant's fields on its sample, by matching on it with
+//! `byte_offset_from`, a pointer method that no path names. A variant without a sample has the
+//! offsets that RFC 2195 specifies.
+//!
+//! The tags are those of an enum without fields that the derive declares next to its
+//! implementation, with the same representation and discriminants, `Self` replaced with the enum.
+//! There, a name that a macro writes may name another item, and so give a discriminant another
+//! value. A function of `Variant` compares each tag with the first bytes of its variant's sample,
+//! so such a discriminant, or reordered variants, fail the build.
+//!
+//! A variant without a sample holds a union none of whose fields has values. If a value of it may
+//! exist, its tag must be known from its declaration, as [the derive's conditions][sample] say, or
+//! the build fails (E0080) with "the tag of a variant without a sample is not known". Such a tag
+//! has the same value in both enums, because the items that the derive declares there all have
+//! names that start with `__Pun`, which it refuses in the input.
+//!
+//! With the `Rust` representation, the derive finds the layout that `rustc` chose by [experiments]
+//! on the samples. Each sample is a constructor expression, `Enum::Variant { field: .. }`, with the
+//! names that the derive read, and the derive asserts that its discriminant is the index of its
+//! variant in the item it read, so reordered variants fail the build.
+//!
+//! # The generated code
+//!
+//! The functions that the generated code calls to make a layout are associated functions of
+//! `Layout`, `Spec`, `Rule`, `Op`, `Field`, `Enum`, `Variant`, `Crc`, `Checksum`, `Varint`, `Aim`,
+//! `Start`, `Extent`, `Check` and the identity of a type, and methods of the values that they
+//! return. Hidden constants of `Layout` (`PIN`, `PIN_AIMS`) fix these types with `fn(T)` types that
+//! no path can replace, so a path that names a module or another type for one of them does not
+//! compile. `Layout` itself is the type of `LAYOUT` in the implementation of `Pun`. A function of
+//! `Layout` returns the description of an enum of the `Rust` representation, whose type the
+//! generated code names, and functions of `Layout` take the samples of an enum (`layout::Samples`),
+//! so only the real types compile.
+//!
+//! Nothing else that the derive names through the path of `puns` makes a layout. A trait that it
+//! implements through the path is the trait of `puns`: otherwise the type does not implement that
+//! trait of `puns`, or the implementation of `Pun` does not compile. The lists of fields and of
+//! rules that it writes as types are checked against the layout. The functions of a view, the
+//! methods that read the pointees of aims and the getters call functions named through the path, in
+//! code that holds no `unsafe` block. A path that names other functions there changes what they
+//! return, but always to a valid value of its type, and an `unsafe` function does not compile
+//! there. The read of an eager pointee is a safe function of `puns`, whose soundness rests on the
+//! `# Safety` of `Pun` alone, which the field of the aim meets. The constant `AIMS` holds values of
+//! a type named through the path, which `aim_mut` takes only if it is the `AimOf` of `puns`.
+//!
+//! The field of each eager aim has the type `InPlace<T>`, where `T` is its type in the layout, `<F
+//! as InPlaceOf>::Inner` for a field of type `F`. A path may name another trait than that of
+//! `puns`, or a type `InPlace<T>` that safe code makes for some `T`. So the function that ties the
+//! fields to the type as compiled, below, gives a function of `Layout` a `&mut` to a pointer to the
+//! field. This compiles only if the field is the `InPlace<T>` of `puns` for that very `T`, since a
+//! `&mut` to a raw pointer admits no coercion. So a struct to which the derive gives an eager aim
+//! has no value that safe code makes, as the `# Safety` of `Pun` requires of a type with an eager
+//! aim.
+//!
+//! The trait that says where a field is, `Path`, is sealed, and where a list of fields says that a
+//! field is, counted in the parts of the layout that a check may read, is checked against the
+//! layout. A list of fields, of rules or of the operations of an expression that is not the
+//! layout's fails the build, with "not where the field is", "not the rules of the struct" or "not
+//! the operations of the expression".
+//!
+//! The derive writes the type of each field once, as an associated type of a trait that it declares
+//! and implements for the type, where `Self` is the type, as in its declaration, and the rest of
+//! the generated code names that associated type. A function that is never called compiles only if
+//! the type as compiled has the fields and variants that the derive read and no other, which an
+//! exhaustive pattern checks, and each field has exactly its associated type, since a `&mut` to a
+//! `*mut` to the field admits no coercion and no subtype. So a macro in the type of a field, which
+//! expands where `Self` and the names that start with `__Pun` name other items, gives the field one
+//! type, or the type does not compile.
+//!
+//! # The identity of a type
+//!
+//! The [identity] of a type is a literal that the derive writes (`identity`), passed to an
+//! associated function of the type of identities, which `Layout::PIN` fixes, so no path chooses it,
+//! neither that of `puns` nor `::core`. The literal names:
+//!
+//! - The crate being compiled, by the inputs of its `StableCrateId`, which the derive reads from
+//!   the arguments of the `rustc` process that runs it (`crate_of`): the name of the crate,
+//!   whether it is an executable, the values of `-C metadata`, and `RUSTC_FORCE_RUSTC_VERSION`. A
+//!   crate is an executable with `--test`, or with `bin` among the types of `--crate-type`. Without
+//!   either, as Cargo compiles a test or a bench without a harness, its types are those of the
+//!   `#![crate_type]` attributes of its root file, which the derive reads as `rustc` does, and it
+//!   is an executable without them. `rustc` refuses two crates of one `StableCrateId` in a program
+//!   (E0519 for the crate it compiles and a dependency, "colliding `StableCrateId` values" for two
+//!   dependencies), and two identities are compared only in a crate that names both types, of one
+//!   program. So the library and the executables of a package, and two packages of one name and one
+//!   version from two sources, are other crates.
+//! - The name of the type, and the number of its derive in that compilation.
+//! - The copy of the derive, as a hash of a `TypeId` of it (`this_derive`). A compilation may
+//!   load two copies, such as a `puns-derive` of the registry and one of a git repository, which
+//!   each number their derives.
+//!
+//! An instance of a generic type is named, in addition, by the identity of each of its type
+//! parameters, `<T as Pun>::ID` of the `Pun` that the type implements, and the value of each of its
+//! const parameters, in order. Its lifetimes do not count.
+//!
+//! So two types that derive `Pun` have two identities, unless two copies of the derive in one
+//! compilation have hashes of 64 bits that collide. The derive reads the arguments of `rustc` from
+//! its `std` on Windows, Apple systems and Linux with glibc, from `/proc/self/cmdline` on Linux
+//! with another C library (musl), Android and another system with a `/proc` of that format, and
+//! through `sysctl` on FreeBSD, DragonFly, NetBSD and OpenBSD. CI runs it on Linux with glibc and
+//! with musl, and under Miri, and the other systems are not tested. Where it cannot read them as
+//! `rustc` does, a type that derives `Pun` has no identity, which only refuses:
+//!
+//! - It cannot read them: where rust-analyzer expands the derive, on another system (illumos and
+//!   Solaris without such a `/proc`, Haiku, AIX), or where `/proc/self/cmdline` may be cut (a
+//!   length that is a multiple of 4096 bytes, as before Linux 4.2).
+//! - They are not what `rustc` reads: not exactly one `--crate-name`, an argument that is not
+//!   UTF-8, an `@file` that cannot be read, an `@shell:` file after `-Z shell-argfiles`, or an
+//!   option that no `rustc` from 1.99 to 1.100 has, such as one of a later version.
+//! - The crate has neither `--crate-type` nor `--test`, and the derive cannot read the types of its
+//!   root file: it is standard input, it cannot be read or parsed, a `crate_type` is not a string
+//!   of a known type, a comment follows a first `#!`, `-Z crate-attr` adds attributes, or the
+//!   arguments have another file, such as the path of `rustc` that `clippy-driver` is given.
+//!
+//! # The items of `core` that the derive names
+//!
+//! The derive names no other item of `::core` than these:
+//!
+//! - `Option` with `Some` and `None`, `MaybeUninit`, and the integers `u8`, `u128` and `usize`, as
+//!   types only, checked by the types of the traits that it implements and of the functions of
+//!   `puns` that it calls.
+//! - `PhantomData`, only as the field of the types that the derive declares as markers, whose bytes
+//!   nothing reads.
+//! - `Result`, only in the signatures of safe functions, the methods that read the pointees of aims
+//!   and the functions of a view. A fake one changes only these signatures.
+//! - `Sized`, only as a bound. An unsized type still fails to build where the generated code passes
+//!   it to a function of `puns` that needs the real `Sized`.
+//! - `ptr::null()`, the probe of a sized type, which nothing reads, and `panic!`, written only next
+//!   to a compile error of the derive.
+//!
+//! It also names `bool`, `u128` and `usize` without a path, where an item of the deriving crate may
+//! have one of these names, and the types check them as they check the integers above. It derives
+//! `Clone` and `Copy`, by these names, for the enum of tags that it declares next to the
+//! implementation, of which no function of `puns` requires either trait.
+//!
+//! # Attribute macros below the derive
+//!
+//! The derive measures the offsets and checks the tags and the variants on the samples, as above,
+//! so an attribute macro below it that changes the order of the fields or the `repr` leaves the
+//! layout of the type as compiled, or fails the build. It also checks the tag width of an enum with
+//! a primitive or `C` representation: in a copy of each sample, the byte after the tag that the
+//! derive read is set to 0, then to 255, and the variant of the copy, which const evaluation reads
+//! from the tag alone, must stay the same. So a wider tag fails the build. A narrower one leaves a
+//! byte of padding or of a field where the derive reads its tag, so the comparison with the samples
+//! or the size of the enum fails the build.
+//!
+//! A field that such a macro adds to a union is sound: the layout does not accept the field's
+//! values in a target union, and guarantees nothing of a source union.
+//!
+// The definitions of the links above, which name the version of `puns`, which is this crate's.
+#![doc = concat!(
+  "\n[What the derive trusts]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/soundness/index.html#what-the-derive-trusts\n",
+  "[sample]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/derive.Pun.html#enums-with-fields\n",
+  "[experiments]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/soundness/index.html#the-tag-of-an-enum-of-the-rust-representation\n",
+  "[identity]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/layouts/index.html#the-same-type",
+)]
 
 use std::{
   any::TypeId,
@@ -2045,7 +2228,7 @@ fn home(this: &TokenStream, name: &Ident, ty: &Type) -> TokenStream {
 /// `rustc` compiled it.
 ///
 /// The derive reads the tokens of the item, which can name other types than the item that `rustc`
-/// compiles: `docs/trust.md` says how ("The generated code" and "Attribute macros below the
+/// compiles: the crate docs say how ("The generated code" and "Attribute macros below the
 /// derive"). So the type of each field is written once, as the associated type `name` of
 /// `__PunTypes`, in an implementation for the type, where `Self` is the
 /// type as in its declaration. Every other place names it through [`home`], so they all name one
@@ -2235,8 +2418,7 @@ fn read_aim(
       let doc = format!(
         "Returns the bytes of the `{name}` region of the tail, truncated if the fields that size \
          the regions give more bytes than the tail holds. The region takes the rest of the tail \
-         if its expression fails. [Bit fields and \
-         regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions) shows an \
+         if its expression fails. [`regions`]({DOCS}derive.Pun.html#regions) shows an \
          example.{check}"
       );
       quote! {
@@ -2252,9 +2434,9 @@ fn read_aim(
         "Returns the `{name}` region of the tail as the type it holds, checked as \
          `puns::from_bytes` checks bytes, with the pointees of its eager aims in the bytes of the \
          value. The region is truncated if the fields that size the regions give more bytes than \
-         the tail holds, and takes the rest of the tail if its expression fails. [A region with \
-         a type]({DOCS}reference/in_practice/index.html#a-region-with-a-type) shows an \
-         example.\n\n# Errors\n\nReturns the error of `puns::from_bytes` if the bytes of the \
+         the tail holds, and takes the rest of the tail if its expression fails. \
+         [`regions`]({DOCS}derive.Pun.html#regions) shows an example.\n\n# Errors\n\n\
+         Returns the error of `puns::from_bytes` if the bytes of the \
          region are not a value of that type.{check} It also compiles only under the \
          compile-time conditions of `puns::from_bytes` for the type of the region."
       );
@@ -2272,14 +2454,14 @@ fn read_aim(
          with the value, or which unsafe code that made the value put there: no safe code makes \
          a value with an eager aim.\n\nThe pointee is read through the reference to the value \
          ([The provenance of a reference to a value with an eager \
-         aim]({DOCS}reference/what_puns_relies_on/index.html\
+         aim]({DOCS}reference/soundness/index.html\
          #the-provenance-of-a-reference-to-a-value-with-an-eager-aim)). \
          [Aims]({DOCS}reference/aims/index.html#reading-a-pointee) shows an example.\n\n\
          # Compile-time errors\n\nA call compiles only if the pointee is sized, a `Thin`, or \
          stores the length of its tail in its sized fields, where its extent is what it stores."
       );
       // No `unsafe` block: the function that the path names is called as safe code, whatever it
-      // is (`docs/trust.md`, "The generated code").
+      // is (the crate docs, "The generated code").
       quote! {
         #[doc = #doc]
         #[inline]
@@ -2520,7 +2702,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       // SAFETY: `OFFSETS` projects a pointer to a `Self` onto each field that `Fields` lists, in
       // that order, so it holds the offset of each of these fields in the struct as compiled. It is
       // measured in const evaluation and used at run time, which relies on the layout being the
-      // same in both, which no documentation states (`docs/what_puns_relies_on.md`, "The layout in
+      // same in both, which no documentation states (`docs/soundness.md`, "The layout in
       // const evaluation").
       #[allow(non_upper_case_globals)]
       unsafe impl #memory_generics #root::layout::Offsets<__PunMemory, #count> for #this
@@ -2655,9 +2837,9 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     let (name, ty, vis) = (&getter.name, &getter.ty, &input.vis);
     let expr = rust(&getter.expr, &fields, &root, repr.packed.is_some());
     let doc = format!(
-      "Returns `{}`, computed from the fields of the value, as a `{}`. [Bit fields and \
-       regions]({DOCS}reference/in_practice/index.html#bit-fields-and-regions) shows an \
-       example.\n\n# Panics\n\nPanics where the expression, evaluated as Rust code, panics, \
+      "Returns `{}`, computed from the fields of the value, as a `{}`. \
+       [`get`]({DOCS}derive.Pun.html#get) shows an example.\n\n# Panics\n\n\
+       Panics where the expression, evaluated as Rust code, panics, \
        such as on a division by zero.\n\n# Compile-time errors\n\nA call compiles only if each \
        field that the expression names is an unsigned integer, or a sized struct whose only \
        field with a size is one and is as large as the struct.",
@@ -2820,7 +3002,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   its size, and to an uninitialized value otherwise. The offsets are measured in const
       //   evaluation and used at run time, as by the loads of rules. For the `Rust` representation,
       //   that the layout is the same in both is not established: `puns` relies on `rustc`
-      //   computing both with the same code (`docs/what_puns_relies_on.md`, "The layout in const
+      //   computing both with the same code (`docs/soundness.md`, "The layout in const
       //   evaluation").
       // - The type of each field is its home in `__PunTypes`, which `item` requires to be the type
       //   of the field of that name in the struct as compiled, and the struct to have no other
@@ -2828,7 +3010,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   it (`Layout::restricted`), which guarantees the same values and accepts fewer. A struct
       //   is valid if, and only if, each of its fields is valid, and a byte that no field covers is
       //   padding. The Rust Reference states the "only if" [1]. The derive relies on the "if",
-      //   which no documentation states (`docs/what_puns_relies_on.md`, "A value whose fields are
+      //   which no documentation states (`docs/soundness.md`, "A value whose fields are
       //   valid"). The field of an eager aim is an `InPlace<T>`, which `item` requires too, and
       //   which is `repr(transparent)` over its `T` and has no other invariant, so its layout is
       //   that of `T`. Rules other than eager aims are requirements of `puns`, never of the
@@ -2871,7 +3053,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // `as` casts, cast again to `*const Self`. The size of the struct with 8 elements in its
         // tail must fit in an `isize`, which is not established. The derive relies on `rustc` to
         // report an error in const evaluation where it does not fit. No documentation promises this
-        // behavior, which `docs/what_puns_relies_on.md` discloses ("Errors of const evaluation").
+        // behavior, which `docs/soundness.md` discloses ("Errors of const evaluation").
         const LAYOUT: #root::layout::Layout = unsafe {
           #root::layout::Layout::structure::<Self>(
             Self::PROBE,
@@ -3106,7 +3288,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     // with the `Rust` representation, Rust does not say how the discriminant is stored. The call
     // is evaluated in the constants `SPEC` and `SPECIFIED`, where `rustc` reports an error instead
     // of reading an uninitialized byte. No documentation promises this behavior, which
-    // `docs/what_puns_relies_on.md` discloses ("Errors of const evaluation").
+    // `docs/soundness.md` discloses ("Errors of const evaluation").
     variants.push(quote!(unsafe { #root::layout::Spec::bits_of(Self::#variant) }));
     discriminants.push(quote!(Self::#variant as ::core::primitive::i128));
   }
@@ -3136,12 +3318,12 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     //   0 has one variant, and no byte. That a value made at run time holds the same bytes as the
     //   value read in const evaluation is not established: for the `Rust` representation, `puns`
     //   takes the layout in const evaluation to be the one at run time
-    //   (`docs/what_puns_relies_on.md`, "The layout in const evaluation"), and with `repr(C)`
+    //   (`docs/soundness.md`, "The layout in const evaluation"), and with `repr(C)`
     //   alone, that every byte of the value is initialized relies on `rustc` storing it as an
-    //   integer (`docs/what_puns_relies_on.md`, "The tag of a `repr(C)` enum").
+    //   integer (`docs/soundness.md`, "The tag of a `repr(C)` enum").
     // - Each value that `SPEC` accepts is the bytes of a variant, so a valid `Self`: the derive
     //   relies on a valid discriminant being all that such an enum requires, which no documentation
-    //   states (`docs/what_puns_relies_on.md`, "A value whose fields are valid"). The derive is
+    //   states (`docs/soundness.md`, "A value whose fields are valid"). The derive is
     //   told of no other invariant.
     // - An enum without fields holds no `UnsafeCell`.
     //
@@ -3559,22 +3741,22 @@ fn derive_tagged(
           let tags =
           // SAFETY (of the generated code): `#tag` is an enum without fields, `repr(C)` or of a
           // primitive representation, without `align`. With a primitive representation, such an
-          // enum is that integer, which holds its discriminant (`docs/what_puns_relies_on.md`,
-          // "What Rust documents"), so every byte of it is initialized. With `repr(C)` alone, Rust
-          // gives only its size and alignment, those of a C enum of the target, so that every byte
-          // of it is initialized is not established. Each sample is a value of a variant of the
-          // enum, which starts with its tag, the enum with all fields removed [1] [2]. With an
-          // integer, the tag is that integer, as `#tag` is. With `repr(C)` alone, the discriminants
-          // are implicit [3] [4], so the tag and `#tag` are the same enum without fields. Either
-          // way, the first `size_of::<#tag>()` bytes of a sample are its tag, an integer, so
-          // initialized, if the enum as compiled has the representation that the derive read. This
-          // is not established: an attribute macro below the derive can change it (`docs/trust.md`,
-          // "Attribute macros below the derive"), and with a narrower tag, a byte of padding of the
-          // sample may be among these bytes. Of the two requirements of `declared_tags`, the second
-          // is not established in any case, and with `repr(C)` alone neither is. The constant is
-          // evaluated at compile time, where `rustc` reports an error instead of reading an
-          // uninitialized byte. No documentation promises this behavior, which
-          // `docs/what_puns_relies_on.md` discloses ("Errors of const evaluation").
+          // enum is that integer, which holds its discriminant (`docs/soundness.md`, "What Rust
+          // documents"), so every byte of it is initialized. With `repr(C)` alone, Rust gives only
+          // its size and alignment, those of a C enum of the target, so that every byte of it is
+          // initialized is not established. Each sample is a value of a variant of the enum, which
+          // starts with its tag, the enum with all fields removed [1] [2]. With an integer, the tag
+          // is that integer, as `#tag` is. With `repr(C)` alone, the discriminants are implicit [3]
+          // [4], so the tag and `#tag` are the same enum without fields. Either way, the first
+          // `size_of::<#tag>()` bytes of a sample are its tag, an integer, so initialized, if the
+          // enum as compiled has the representation that the derive read. This is not established:
+          // an attribute macro below the derive can change it (the crate docs, "Attribute macros
+          // below the derive"), and with a narrower tag, a byte of padding of the sample may be
+          // among these bytes. Of the two requirements of `declared_tags`, the second is not
+          // established in any case, and with `repr(C)` alone neither is. The constant is evaluated
+          // at compile time, where `rustc` reports an error instead of reading an uninitialized
+          // byte. No documentation promises this behavior, which `docs/soundness.md` discloses
+          // ("Errors of const evaluation").
           //
           // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.primitive.adt:
           //
@@ -3628,7 +3810,7 @@ fn derive_tagged(
                 // sample whose byte `after` may have been changed, so it may be no `Self`. This
                 // constant is evaluated at compile time, where the `match`, which reads the
                 // variant, relies on the behaviors of `rustc` that `discover` relies on, and that
-                // `docs/what_puns_relies_on.md` discloses ("Errors of const evaluation" and "The
+                // `docs/soundness.md` discloses ("Errors of const evaluation" and "The
                 // variant read from the tag"): `rustc` reports an error if the tag is not the tag
                 // of a variant, and otherwise reads the variant from the tag alone, without
                 // reading the fields.
@@ -3650,7 +3832,7 @@ fn derive_tagged(
       // - The enum is `repr(C)` or of a primitive representation, whose layout Rust specifies [1]
       //   [2], except, with `repr(C)` alone, that every byte of the tag of a value made at run time
       //   is initialized: this is not established, and relies on `rustc` storing the tag as an
-      //   integer (`docs/what_puns_relies_on.md`, "The tag of a `repr(C)` enum"). Its tag is
+      //   integer (`docs/soundness.md`, "The tag of a `repr(C)` enum"). Its tag is
       //   `#tag`, an enum without fields of the same representation and discriminants, whose values
       //   `TAGS` compares with those of the enum, and fails the build if they differ, and whose
       //   width `TAGS` checks on copies of the samples whose byte after the tag is changed. Each
@@ -3666,7 +3848,7 @@ fn derive_tagged(
       //   it. An enum is valid if, and only if, its tag is that of a variant and the fields of
       //   that variant are valid, which is what the layout accepts. The Rust Reference states the
       //   "only if" [3]. The derive relies on the "if", which no documentation states
-      //   (`docs/what_puns_relies_on.md`, "A value whose fields are valid").
+      //   (`docs/soundness.md`, "A value whose fields are valid").
       // - `Variants` lists the variants in order, each with its fields (see the markers above).
       //   The other lists are `()`.
       // - Each field is `Pun`, and the tag is an integer, so no byte is in an `UnsafeCell`.
@@ -3958,7 +4140,7 @@ fn derive_discovered(
       // as compiled, and the enum to have no other variant and no other field. The layout
       // accepts a value whose tag is that of a variant whose fields are valid. The derive relies
       // on such a value being valid, which no documentation states
-      // (`docs/what_puns_relies_on.md`, "A value whose fields are valid").
+      // (`docs/soundness.md`, "A value whose fields are valid").
       // `Variants` lists the variants in order, each with its fields. The other lists are `()`.
       // Each field is `Pun`, so no byte is in an `UnsafeCell`. The enum is sized, and its parts are
       // the fields of its variants, so `Metadata`, `PROBE` and the eager aims meet the conditions
@@ -4123,7 +4305,7 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       // those first bytes by writing that field, which is valid [2]. That the bytes after them may
       // be any bytes is not established: it holds under every proposal for the validity of unions,
       // the narrowest of which asks only that the bytes of one field are a valid value of it
-      // (`docs/soundness.md`, "Unions"). As a source, the layout guarantees nothing, not even that
+      // (`docs/layouts.md`, "Unions"). As a source, the layout guarantees nothing, not even that
       // a byte is initialized, which every value holds. `Variants` lists the fields in order. The
       // other lists are `()`. Each field is `Pun`, so no byte is in an `UnsafeCell`. The union is
       // sized, so `Metadata` and `PROBE` meet the conditions common to every implementation

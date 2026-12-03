@@ -1,110 +1,75 @@
 //! The value ranges of rule expressions, computed at compile time.
 //!
-//! An expression means what it means on `u128`, but most of its values are known to be much
-//! smaller: a field of two bytes, a sum of two such fields, a checksum of 16 bits, or an offset in
-//! the value. On a 64-bit target, a `u128` is two registers: its addition carries from one into the
-//! other (`adc`), its product is three multiplications, and its division is a call, and in a loop
-//! the optimizer does not know that the high half of a state is zero. So this module finds the
-//! range of every value of an expression at compile time, and each operation is computed as
-//! narrowly as its range allows, with the same result and the same failure as on `u128`: on the
-//! narrowest of `u32`, `u64` and `u128` that holds its values, but not narrower than a register (64
-//! bits, or 32 where `usize` is narrower), as [`Range::fits`] says.
+//! An expression means what it means on `u128`, but most of its values are much smaller. On a
+//! 64-bit target a `u128` is two registers: its addition carries from one into the other (`adc`),
+//! its product is three multiplications and its division a call, and in a loop the optimizer does
+//! not know that its high half is zero. So each operation is computed on the
+//! narrowest of `u32`, `u64` and `u128` that holds its values, but not narrower than a register
+//! ([`Range::fits`]), with the same result and the same failure as on `u128`.
 //!
 //! # Ranges
 //!
-//! A value is known as two intervals, one for each half of a `u128` ([`Range`]):
-//! `(kind << 64) + start` is a kind of `0..=255` in the high half and an offset in the low half. A
-//! field, a read of `n` bytes, a CRC-32, an Adler-32, a Fletcher-16 and `sum16` may be any value of
-//! their width, and a signed field, sign-extended, any value of 128 bits. A [`Crc`](layout::Crc) of
-//! any width is taken to be any value of 64 bits, and a sum of bytes is at most 255 times
-//! `isize::MAX`. A literal is itself, and a comparison is `0..=1`. `size_of_val(self)` is at most
-//! `isize::MAX` ([`SIZE_MAX`]). A QUIC integer is 62 bits, and the other integers of variable
-//! length may be anything. Each operation makes the range of its result from those of its operands,
-//! and tells whether it may fail: a sum whose bounds do not overflow cannot fail, nor can a
-//! difference whose left side is never less than its right side.
-//!
-//! A read that succeeds, such as `be(at, 1)` or a checksum over `start..end`, tells that its
-//! offsets are in the value, so a variable that was read at is at most `isize::MAX` for the rest of
-//! the expression. This does not hold after a part that may not have been computed, such as the
-//! right side of a `&&` or a branch of an `if`, where the variables are what they were before the
-//! part or after it, nor in the `else` branch, which starts from what was before the first branch.
-//! This is what bounds the offset of a walk, whatever the number of its steps: the step of IPv6
-//! reads at `start` before it adds to it, so `start + 8 + length * 8` is less than `2^64` and does
-//! not carry.
-//!
-//! The state of a walk is a fixed point ([`fixed_point`], [`FIXED_WALKS`]). The limit on the steps
-//! of a walk ([Walks](crate::reference::rules#walks)) bounds nothing here: on 64 bits, it is
-//! `usize::MAX` steps for a value of `isize::MAX` bytes, so a state that grows at each step could
-//! pass `2^64`.
+//! A value is known as two intervals, one for each half of a `u128` ([`Range`]). A field, a read of
+//! `n` bytes, `crc32`, `sum16`, `fletcher16` and `adler32` are any value of their width, and `sum`
+//! is at most 255 times [`SIZE_MAX`]. A signed field is any value of 128 bits, and a
+//! [`Crc`](layout::Crc) any value of 64 bits. A QUIC integer is at most 62 bits, and another
+//! integer of variable length is any value. A read that succeeds, such as `be(at, 1)`, bounds a
+//! variable read at by [`SIZE_MAX`] for the rest of the expression ([`refine`]), but not after a
+//! part that may not have been computed ([`Part`]). This bounds the offset of a walk: the step of
+//! IPv6 reads at `start` before it adds to it, so `start + 8 + length * 8` does not carry. The
+//! state of a walk is a fixed point ([`fixed_point`]), since the limit on its steps
+//! ([Walks](crate::reference::rules#walks)) bounds nothing on 64 bits.
 //!
 //! # How an operation is computed
 //!
-//! How each operation is computed is a [`How`], a constant of the instance of the function that
-//! applies the operation, as the operation is (see "No interpreter" in the documentation of
-//! [`validate`](mod@crate::validate#no-interpreter)): its width, whether it may fail, whether an
-//! addition or a difference of 128 bits is computed on each half alone, and the width that its
-//! result fits. The evaluator ([`Machine`](crate::layout::Machine)) truncates every value to that
-//! width ([`fit`]), which tells the optimizer what it is where it could not know otherwise: the
-//! state of a walk at each step, and the variables read in its expressions.
+//! A [`How`] is a constant of the instance of the function that applies an operation ([No
+//! interpreter](mod@crate::validate#no-interpreter)), and the evaluator truncates every value to
+//! the width of its result ([`fit`]), which tells the optimizer its range. The plan of an
+//! expression is a constant of its type ([`Planned::PLAN`]).
 //!
-//! The plan of an expression is a constant of its type ([`Planned::PLAN`]), and where the
-//! expressions of a walk start (the variables, the state) a constant of theirs (`Ops::ENTRY`), both
-//! made once at compile time.
-//!
-//! The computation is never narrower than a register ([`REGISTER`]). On 64 bits, computing in 32
-//! bits whatever fits there did not reduce the number of instructions, and added some in one case.
-//! `40 + payload_length` in 32 bits is not known to be the size that the `size` rule compared in 64
-//! bits, since it may wrap, so the bounds of what it reads were tested again: 217 instructions
-//! against 209 for the UDP packet behind 3 headers. A remainder in 32 bits after a sum in 64 bits
-//! was worse than either, 243 instructions against 241 for IPv4. These counts are of
-//! `valgrind --tool=callgrind` on `benches/checks.rs`, taken when this module was written (commit
-//! a1090c5, 2026-11-18), on a machine that was not recorded. The bounds of a read are one
-//! comparison of the offset with `size - n`, which does not change in a walk.
+//! Nothing is computed narrower than a register ([`REGISTER`]): on 64 bits, 32 bits did not reduce
+//! the instructions. `40 + payload_length` in 32 bits may wrap, so the bounds of what the `size`
+//! rule reads were tested again, 217 instructions against 209 for the UDP packet behind 3 headers,
+//! and a remainder in 32 bits after a sum in 64 bits took 243 against 241 for IPv4. These counts
+//! are of `valgrind --tool=callgrind` on `benches/checks.rs`, at commit a1090c5 (2026-11-18), on a
+//! machine that was not recorded.
 //!
 //! # Tests
 //!
-//! `narrow_tests.rs` compares the narrowed evaluation with the one on `u128`, apart from the rest
-//! of the analysis, as its tests say, and `tests/rules_are_rust.rs` compares rules at the limits of
-//! the widths, and walks, with Rust. The tests catch an analysis that does not test a carry, that
-//! takes no fixed point, or that does not join what follows a part, and one that is wrong about the
-//! range of a product, a remainder or a shift. They cannot catch a bound of `isize::MAX` taken too
-//! small, because no value of the tests is large enough to tell.
+//! `narrow_tests.rs` and `tests/rules_are_rust.rs` compare the narrowed evaluation with the one on
+//! `u128` and with Rust. They catch an analysis that does not test a carry, takes no fixed point or
+//! does not join what follows a part, and a wrong range of a product, a remainder or a shift. They
+//! cannot catch a bound of `isize::MAX` taken too small, since no value of the tests is large
+//! enough to tell.
 
 use crate::{
   layout::{self, MAX_OPS, Op, STACK, VARIABLES, Varint},
   steps::Entry,
 };
 
-/// The largest size of a value in bytes, which no value exceeds in Rust, and so the bound of an
-/// offset that a rule has read at, or of the end of a range that it has read over.
+/// The largest size of a value in bytes, which bounds an offset or a range that a rule has read.
 const SIZE_MAX: u128 = isize::MAX as u128;
 
-/// The values that a value may be: `hi << 64 | lo`, for any `hi` in `hi.0..=hi.1` and any `lo` in
-/// `lo.0..=lo.1`. Two halves, rather than one interval, since the state of a walk may be two
-/// numbers in a `u128`, one in each half, and what is added to its low half is computed there
-/// alone, where it is known not to carry.
+/// The values `hi << 64 | lo` for `hi` in `hi.0..=hi.1` and `lo` in `lo.0..=lo.1`: two halves,
+/// since the state of a walk may hold a number in each, and an addition to the low half is
+/// computed there alone.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Range {
-  /// The bounds of the high 64 bits.
   hi: (u64, u64),
-  /// The bounds of the low 64 bits.
   lo: (u64, u64),
 }
 
 /// The ranges of the variables of an expression.
 pub type Vars = [Range; VARIABLES];
 
-/// Returns the lesser of `a` and `b`.
 const fn min64(a: u64, b: u64) -> u64 {
   if a < b { a } else { b }
 }
 
-/// Returns the greater of `a` and `b`.
 const fn max64(a: u64, b: u64) -> u64 {
   if a > b { a } else { b }
 }
 
-/// Returns the lesser of `a` and `b`.
 const fn min128(a: u128, b: u128) -> u128 {
   if a < b { a } else { b }
 }
@@ -115,7 +80,6 @@ const fn ones(x: u64) -> u64 {
 }
 
 impl Range {
-  /// The range of any value.
   pub const ANY: Range = Range { hi: (0, u64::MAX), lo: (0, u64::MAX) };
 
   /// Returns a range that holds the values `min..=max`, whose low half may be anything if `min` and
@@ -129,7 +93,6 @@ impl Range {
     }
   }
 
-  /// Returns the range of the value `value` alone.
   pub const fn exact(value: u128) -> Range {
     Range::new(value, value)
   }
@@ -139,30 +102,25 @@ impl Range {
     if bytes >= 16 { Range::ANY } else { Range::new(0, (1 << (8 * bytes as u32)) - 1) }
   }
 
-  /// Returns the least value of the range.
   pub const fn min(self) -> u128 {
     (self.hi.0 as u128) << 64 | self.lo.0 as u128
   }
 
-  /// Returns the greatest value of the range.
   pub const fn max(self) -> u128 {
     (self.hi.1 as u128) << 64 | self.lo.1 as u128
   }
 
-  /// Returns whether `value` is in the range.
   #[cfg(test)]
   pub const fn holds(self, value: u128) -> bool {
     let (hi, lo) = ((value >> 64) as u64, value as u64);
     self.hi.0 <= hi && hi <= self.hi.1 && self.lo.0 <= lo && lo <= self.lo.1
   }
 
-  /// Returns the range of `hi << 64 | lo` for `hi` in `hi.0..=hi.1` and `lo` in `lo.0..=lo.1`.
   #[cfg(test)]
   pub const fn halves(hi: (u64, u64), lo: (u64, u64)) -> Range {
     Range { hi, lo }
   }
 
-  /// Returns a range that holds the values of both ranges.
   const fn join(self, other: Range) -> Range {
     Range {
       hi: (min64(self.hi.0, other.hi.0), max64(self.hi.1, other.hi.1)),
@@ -170,7 +128,6 @@ impl Range {
     }
   }
 
-  /// Returns whether both ranges have the same bounds.
   const fn same(self, other: Range) -> bool {
     self.hi.0 == other.hi.0
       && self.hi.1 == other.hi.1
@@ -207,8 +164,8 @@ impl Range {
     }
   }
 
-  /// Returns the width in bits in which the value is computed: the narrowest of `u32`, `u64` and
-  /// `u128` that holds every value, but not narrower than a register ([`REGISTER`]).
+  /// Returns the width in bits in which the value is computed: [`bits`](Self::bits), but not
+  /// narrower than a register ([`REGISTER`]).
   pub const fn fits(self) -> u8 {
     let bits = self.bits();
     if bits < REGISTER { REGISTER } else { bits }
@@ -231,17 +188,15 @@ impl Range {
 /// How an operation of an expression is computed, from the ranges of its operands.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct How {
-  /// The width in bits (32, 64 or 128) that the result fits, which it is truncated to, so that the
-  /// optimizer knows its range.
+  /// The width in bits (32, 64 or 128) that the result fits, and is truncated to.
   pub result: u8,
-  /// The width in bits (32, 64 or 128) in which a binary operation is computed: the operands and
-  /// the result fit it, and the amount of a shift is less than it.
+  /// The width in bits (32, 64 or 128) in which a binary operation is computed, which the operands
+  /// and the result fit, and the amount of a shift is less than.
   pub width: u8,
-  /// Whether the operation may fail. An addition, a subtraction, a product or a shift that cannot
-  /// fail is computed without the test.
+  /// Whether the operation may fail. One that cannot is computed without the test.
   pub fails: bool,
-  /// Whether each half of an addition or a subtraction of 128 bits is computed alone: where the low
-  /// halves do not carry or borrow, and the high halves do not overflow.
+  /// Whether each half of an addition or a subtraction of 128 bits is computed alone, which needs
+  /// the low halves not to carry or borrow and the high halves not to overflow.
   pub halves: bool,
 }
 
@@ -250,8 +205,8 @@ impl How {
   pub const WIDE: How = How { result: 128, width: 128, fails: true, halves: false };
 }
 
-/// Returns `value` truncated to `bits` bits, which the analysis knows that it fits, so the value
-/// does not change, and the truncation tells the optimizer its range.
+/// Returns `value`, which the analysis knows fits `bits` bits, truncated to them to tell the
+/// optimizer its range.
 #[inline(always)]
 pub const fn fit(value: u128, bits: u8) -> u128 {
   match bits {
@@ -261,8 +216,8 @@ pub const fn fit(value: u128, bits: u8) -> u128 {
   }
 }
 
-/// Returns `op` of `a` and `b`, computed as `how` says: what [`layout::binary`] makes of them on
-/// `u128`, failures included, where the analysis made `how` for the ranges of `a` and `b`.
+/// Returns `op` of `a` and `b` as [`layout::binary`] makes it on `u128`, failures included,
+/// computed as `how`, made for the ranges of `a` and `b`, says.
 ///
 /// # Errors
 ///
@@ -310,11 +265,9 @@ const fn wide(op: Op, how: How, a: u128, b: u128) -> Option<u128> {
   }
 }
 
-/// Defines `fn name(op, fails, a, b)` for each `name: T`, a binary operation computed on `T`.
-///
-/// The operands and the result fit `T`, and a shift is by less than its width, so a sum, a product
-/// or a shift does not overflow `T`. A difference, a quotient or a remainder fails where it would
-/// on `u128`, and any other operation fails.
+/// Defines `fn name(op, fails, a, b)` for each `name: T`, a binary operation on `T`. A sum, a
+/// product or a shift does not overflow `T`, a difference, a quotient or a remainder fails as on
+/// `u128`, and any other operation fails.
 macro_rules! narrow {
   ($($name:ident: $t:ty)+) => {$(
     #[inline(always)]
@@ -357,9 +310,8 @@ narrow! {
   narrow64: u64
 }
 
-/// Returns the range of what `op` makes of values of `a` and `b` where it does not fail, whether it
-/// may fail, and whether it can be computed on halves that do not carry or borrow, which only an
-/// addition or a subtraction can.
+/// Returns the range of what `op` makes of `a` and `b` where it does not fail, whether it may
+/// fail, and whether it can be computed on halves ([`How::halves`]).
 pub const fn binary_range(op: Op, a: Range, b: Range) -> (Range, bool, bool) {
   match op {
     Op::Add => {
@@ -434,13 +386,9 @@ pub const fn binary_range(op: Op, a: Range, b: Range) -> (Range, bool, bool) {
   }
 }
 
-/// The width in bits of a register of the target: 64 where `usize` has 64 bits or more, else 32. A
-/// value narrower than a register is computed in a register all the same (the module's "How an
-/// operation is computed").
+/// The width in bits of a register of the target.
 const REGISTER: u8 = if usize::BITS >= 64 { 64 } else { 32 };
 
-/// Returns how a binary operation `op` of values of `a` and `b` is computed, and the range of its
-/// result.
 pub const fn binary_how(op: Op, a: Range, b: Range) -> (How, Range) {
   binary_in(op, a, b, REGISTER)
 }
@@ -469,9 +417,7 @@ pub const fn binary_in(op: Op, a: Range, b: Range, register: u8) -> (How, Range)
 
 /// The plan of an expression: how each operation is computed, and ranges of its values.
 pub struct Plan {
-  /// How each operation is computed, by index.
   pub how: [How; MAX_OPS],
-  /// The range of the value of the expression.
   pub result: Range,
   /// The ranges of the variables at the walk where the analysis stopped, with the state of the
   /// walk in its variable.
@@ -481,18 +427,15 @@ pub struct Plan {
 /// No variable: the tag of a value of the stack that is not a variable.
 const NONE: u8 = u8::MAX;
 
-/// A part of an expression that may not be computed, the right side of a `&&` or a `||`, or a
-/// branch of an `if`, with the ranges of the variables before it, which are those after it if it is
-/// not computed.
+/// A part of an expression that may not be computed, the right side of a `&&` or a `||` or a
+/// branch of an `if`. The variables after it are those before or after it, and an `else` starts
+/// from what was before the first branch.
 #[derive(Copy, Clone)]
 struct Part {
-  /// The index of the operation that ends it.
   end: usize,
-  /// The ranges of the variables before the part.
   vars: Vars,
 }
 
-/// Returns the ranges that hold the values of each variable in both `a` and `b`.
 const fn join_vars(a: Vars, b: Vars) -> Vars {
   let (mut vars, mut i) = (a, 0);
   while i < VARIABLES {
@@ -507,25 +450,21 @@ pub const fn plan(ops: &[Op], entry: &Entry) -> Plan {
   analyze(ops, entry.vars, usize::MAX, entry.walks)
 }
 
-/// Returns where the expressions of the walk at the index `at` start, in an expression whose
-/// variables start as `entry` says.
+/// Returns where the expressions of the walk at the index `at` of `ops` start.
 pub const fn walk_entry(ops: &[Op], entry: &Entry, at: usize) -> Entry {
   Entry { vars: analyze(ops, entry.vars, at, entry.walks).entry, walks: entry.walks + 1 }
 }
 
-/// The number of walks around a walk from which its state may be anything: two, for a walk three
-/// deep. A fixed point is found by analyzing a step a few times, and the steps of the walks within
-/// it as many times each, and this bound keeps the analysis a few times the length of the
-/// expression.
+/// The number of walks around a walk from which its state may be anything, which keeps the
+/// analysis a few times the length of the expression.
 const FIXED_WALKS: usize = 2;
 
-/// Returns the range of the state of a walk: what it starts as, and what any number of steps make
-/// of it.
+/// Returns the range of the state of a walk whose step is `next`, with the variables `vars`, and
+/// whose state is the variable `var`, starting in `start`.
 ///
-/// A step is the expression `next`, where the variables are `vars` and the state is the variable
-/// `var`, which starts in `start`. The state is joined with what a step makes of it twice, then
-/// each bound that still moves goes as far as it can, in at most four more steps. A walk in
-/// [`FIXED_WALKS`] walks or more has a state that may be anything.
+/// The state is joined with what a step makes of it twice, then each bound that still moves goes
+/// as far as it can, in at most four more steps. In [`FIXED_WALKS`] walks or more, it may be
+/// anything.
 const fn fixed_point(next: &[Op], vars: Vars, var: u8, start: Range, walks: usize) -> Range {
   if walks >= FIXED_WALKS {
     return Range::ANY;
@@ -544,15 +483,11 @@ const fn fixed_point(next: &[Op], vars: Vars, var: u8, start: Range, walks: usiz
   }
 }
 
-/// Returns the plan of the expression `ops`, whose variables start in `vars`, `walks` walks deep.
+/// Returns the plan of the expression `ops`, whose variables start in `vars`, `walks` walks deep,
+/// stopping at the walk at the index `stop`, if any, whose start [`Plan::entry`] gives.
 ///
-/// The range of every value follows from the ranges of the variables and from what the expression
-/// reads (the module's "Ranges"). With `stop`, the analysis stops at the walk at that index, and
-/// [`Plan::entry`] says where the expressions of that walk start.
-///
-/// The operations are taken in order, as the evaluator applies them when it skips none. A value
-/// that a part pushes is what the part makes, or a placeholder that nothing reads (the branch of an
-/// `if` that is not taken, which [`Op::Select`] leaves), or the value of the left side of a `&&`
+/// A value that a part pushes is what the part makes, a placeholder that nothing reads (the
+/// branch of an `if` that is not taken, which [`Op::Select`] leaves), or the left side of a `&&`
 /// or `||` that decided.
 const fn analyze(ops: &[Op], vars: Vars, stop: usize, walks: usize) -> Plan {
   let mut plan = Plan { how: [How::WIDE; MAX_OPS], result: Range::ANY, entry: vars };
@@ -680,8 +615,7 @@ const fn analyze(ops: &[Op], vars: Vars, stop: usize, walks: usize) -> Plan {
   plan
 }
 
-/// Records that the variable `index` is at most `max`, once it was read at in the value, unless
-/// `index` is [`NONE`].
+/// Records that the variable `index`, unless it is [`NONE`], is at most `max` once read at.
 const fn refine(vars: &mut Vars, index: u8, max: u128) {
   if index != NONE {
     vars[index as usize] = vars[index as usize].at_most(max);

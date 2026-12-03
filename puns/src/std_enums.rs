@@ -1,16 +1,9 @@
 //! The implementations of `Pun` for `Option<T>` and `Result<T, E>`, for any `T` and `E`.
 //!
-//! Both are enums of the `Rust` representation, whose layouts are found as for a derived enum of
-//! that representation ([`discover`](crate::discover)), for any `T` and `E` whose layout is known.
-//! Where `core` documents the layout, as for an `Option` of a `NonZero` (`Pun::NULL_OPTIMIZED`),
-//! Rust specifies it. Otherwise it is the layout that `puns` assumes of such an enum, checked
-//! against what is found ([`assume`](crate::assume)), where the assumption applies, and a layout
-//! that Rust leaves to the compiler elsewhere.
-//!
-//! `Option<NonZero<u32>>` is a niche at 0, so every `u32` is one, proven both ways. `Option<bool>`
-//! is the niche 2. `Option<Option<bool>>` has two niches, and `rustc` puts `None` at 255 today,
-//! below the valid values rather than after them, as found and as assumed. `Option<u16>` has a tag
-//! of two bytes. `Result<u32, Infallible>` is a struct of its `u32`.
+//! Their layouts are found as for a derived enum of the `Rust` representation
+//! ([`discover`](crate::discover)). Rust specifies them where `core` documents them
+//! (`Pun::NULL_OPTIMIZED`). Elsewhere, they are assumed and checked ([`assume`](crate::assume)),
+//! or unspecified where the assumption does not apply.
 
 use core::{marker::PhantomData, mem::MaybeUninit};
 
@@ -23,9 +16,7 @@ use crate::{
 ///
 /// # Safety
 ///
-/// The caller must ensure that:
-///
-/// - `field` is a field of the value that `whole` holds.
+/// `field` must be a field of the value that `whole` holds.
 const unsafe fn offset<F, E>(field: &F, whole: &MaybeUninit<E>) -> usize {
   // SAFETY: This satisfies the safety contract of `byte_offset_from` [1]. `field` is a field of
   // the value in `whole`, by contract on the caller. So both pointers are derived from the
@@ -41,30 +32,22 @@ const unsafe fn offset<F, E>(field: &F, whole: &MaybeUninit<E>) -> usize {
   unsafe { core::ptr::from_ref(field).byte_offset_from(whole.as_ptr()) }.cast_unsigned()
 }
 
-/// What the layout of `Option` and `Result` is found from, and what is found.
-///
-/// The constants are those that the derive writes for an enum of the `Rust` representation.
+/// What the layout of `Option` and `Result` is found from, and what is found: the constants that
+/// the derive writes for an enum of the `Rust` representation.
 trait Found: Sized {
   /// A sample of each of the two variants, uninitialized for a variant without values.
   const SAMPLES: [MaybeUninit<Self>; 2];
   /// The offset of the field of each variant, or 0 if it has none.
   const OFFSETS: [usize; 2];
-  /// The fields of each variant, at the offsets observed on its sample.
   const FIELDS: [&'static [Field]; 2];
-  /// What the experiments on the samples find.
   const DESC: Desc<2>;
-  /// The layout of the tag.
   const TAG: Layout;
-  /// The layouts of the two variants.
   const VARIANTS: [Variant; 2];
-  /// The layout of the enum.
   const ENUM: Enum;
 }
 
-/// Makes the layout of the `variant`th variant of `E`.
-///
-/// With a `field` type, the variant has one field of that type, at the offset that `E::OFFSETS`
-/// gives, unless the variant has no value. Without one, the variant has no field.
+/// Makes the layout of the `variant`th variant of `E`: with a `field` type, one field of that type
+/// at the offset of `E::OFFSETS`, unless the variant has no value, and otherwise no field.
 macro_rules! variant {
   ($e:ty, $variant:literal) => {
     Variant::discovered(
@@ -219,7 +202,7 @@ impl<T: Pun, E: Pun> Found for Result<T, E> {
 // offset observed on a sample, and the lists of variants and fields are those of this layout (see
 // `OptionNone`, `OptionSome` and `OptionSomeField`). The layout accepts a value whose tag is that
 // of a variant whose fields are valid. `puns` relies on such a value being valid, which no
-// documentation states (`docs/what_puns_relies_on.md`, "A value whose fields are valid").
+// documentation states (`docs/soundness.md`, "A value whose fields are valid").
 // `Option<T>` holds a `T` or nothing, and a tag, so no `UnsafeCell`, since `T: Pun`. It is sized,
 // and its part is the `T` of `Some`, so `Metadata`, `PROBE` and the eager aims meet the conditions
 // common to every implementation (`lib.rs`, above the implementation for scalars).
@@ -279,29 +262,28 @@ const fn is_1_zst<T>() -> bool {
   size_of::<T>() == 0 && align_of::<T>() == 1
 }
 
-/// The variant `None` of `Option<T>` in the list of its variants (`Pun::Variants`).
+/// `None` of `Option<T>`, in `Pun::Variants`.
 #[doc(hidden)]
 pub struct OptionNone<T>(PhantomData<T>);
-/// The variant `Some` of `Option<T>` in the list of its variants.
+/// `Some` of `Option<T>`, in `Pun::Variants`.
 #[doc(hidden)]
 pub struct OptionSome<T>(PhantomData<T>);
-/// The field of `Some` in the list of its fields (`Variants::Fields`).
+/// The field of `Some`, in `Variants::Fields`.
 #[doc(hidden)]
 pub struct OptionSomeField<T>(PhantomData<T>);
-/// The variant `Ok` of `Result<T, E>` in the list of its variants (`Pun::Variants`).
+/// `Ok` of `Result<T, E>`, in `Pun::Variants`.
 #[doc(hidden)]
 pub struct ResultOk<T, E>(PhantomData<(T, E)>);
-/// The variant `Err` of `Result<T, E>` in the list of its variants.
+/// `Err` of `Result<T, E>`, in `Pun::Variants`.
 #[doc(hidden)]
 pub struct ResultErr<T, E>(PhantomData<(T, E)>);
-/// The field of `Ok` in the list of its fields (`Variants::Fields`).
+/// The field of `Ok`, in `Variants::Fields`.
 #[doc(hidden)]
 pub struct ResultOkField<T, E>(PhantomData<(T, E)>);
-/// The field of `Err` in the list of its fields.
+/// The field of `Err`, in `Variants::Fields`.
 #[doc(hidden)]
 pub struct ResultErrField<T, E>(PhantomData<(T, E)>);
 
-/// Returns the tag of the `index`th variant of `E`.
 const fn tag<E: Pun + Found>(index: usize) -> u128 {
   E::LAYOUT.variant_tag(index)
 }

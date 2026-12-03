@@ -1,66 +1,56 @@
-//! The verdicts of the analysis, for the model check of `puns-model`.
-//!
-//! Each function makes the checks of the public function of its name, and returns `None` where
-//! that one does not compile. [`frames`] gives what the validation counts of the frames of a check
-//! in a `const`, which `tests/frames.rs` compares with what `rustc` counts.
-//!
-//! The module is not part of the API, and is compiled only with the `verdict` feature, which only
-//! tests may enable and which changes nothing else.
+//! The verdicts of the analysis for the model check of `puns-model`, behind the `verdict` feature,
+//! which only tests enable and which changes nothing else. Each function makes the checks of the
+//! public function of its name. [`frames`] gives the frames of a check in a `const` that the
+//! validation counts, which `tests/frames.rs` compares with what `rustc` counts.
 
 use crate::{
   Error, MESSAGE_LEN, Need, Plan, Pointee, Pun, Root, pun_unchecked,
   validate::{self, Input, validate},
 };
 
-/// Whether each of these public functions compiles for a pun from `S` to `D`.
+/// Whether each of these functions compiles for a pun from `S` to `D`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(clippy::struct_excessive_bools, reason = "one for each function of the API")]
 pub struct Verdict {
-  /// Whether [`pun`](crate::pun) compiles.
+  /// Whether `pun` compiles.
   pub pun: bool,
-  /// Whether [`head`](crate::head) compiles.
+  /// Whether `head` compiles.
   pub head: bool,
-  /// Whether [`try_pun`](crate::try_pun) compiles.
+  /// Whether `try_pun` compiles.
   pub try_pun: bool,
-  /// Whether [`pun_ref`](crate::pun_ref) compiles.
+  /// Whether `pun_ref` compiles.
   pub pun_ref: bool,
-  /// Whether [`head_ref`](crate::head_ref) compiles.
+  /// Whether `head_ref` compiles.
   pub head_ref: bool,
-  /// Whether [`try_pun_ref`](crate::try_pun_ref) compiles.
+  /// Whether `try_pun_ref` compiles.
   pub try_pun_ref: bool,
-  /// Whether [`pun_mut`](crate::pun_mut) compiles.
+  /// Whether `pun_mut` compiles.
   pub pun_mut: bool,
-  /// Whether [`try_pun_mut`](crate::try_pun_mut) compiles.
+  /// Whether `try_pun_mut` compiles.
   pub try_pun_mut: bool,
-  /// The message of the compile error of `try_pun_ref`, and its length, 0 if it compiles.
   why: ([u8; MESSAGE_LEN], usize),
 }
 
 impl Verdict {
-  /// Returns the message of the compile error of `try_pun_ref`, or `""` if it compiles.
-  ///
-  /// The message is cut to `MESSAGE_LEN` bytes. Returns `"(not UTF-8)"` if the cut is not UTF-8.
+  /// Returns the compile error of `try_pun_ref`, if any, cut to `MESSAGE_LEN` bytes.
   #[must_use]
   pub fn why(&self) -> &str {
     core::str::from_utf8(self.why.0.split_at(self.why.1).0).unwrap_or("(not UTF-8)")
   }
 
-  /// Returns whether `try_pun_ref` does not compile because the pun depends on a layout that Rust
-  /// leaves to the compiler.
-  ///
-  /// This happens only without the `unstable` feature, by design.
+  /// Returns whether the compile error of `try_pun_ref` is that of an unspecified layout, which
+  /// comes before the other faults of the relation.
   #[must_use]
   pub fn unspecified(&self) -> bool {
     self.why().contains(crate::UNSPECIFIED)
   }
 }
 
-/// Returns whether the plan of a pun from `S` to `D` accepts the `need`.
 const fn ok<S: ?Sized + Pun, D: ?Sized + Pun>(need: Need) -> bool {
   Plan::<S, D>::check(need).is_none()
 }
 
-/// Returns which of the public functions of [`Verdict`] compile for a pun from `S` to `D`.
+/// Returns the [`Verdict`] of a pun from `S` to `D`.
 #[must_use]
 pub const fn verdict<S: ?Sized + Pun, D: ?Sized + Pun>() -> Verdict {
   let mutable = Plan::<S, D>::MUTABLE && Plan::<S, D>::eager_mut().is_none();
@@ -81,28 +71,26 @@ pub const fn verdict<S: ?Sized + Pun, D: ?Sized + Pun>() -> Verdict {
   }
 }
 
-/// Whether each public function that takes a part of a value compiles for a pun from `S` to `D`.
-///
-/// It is apart from [`Verdict`], so that a test of whole values does not run the analyses of the
-/// end of the source and of a `&mut` to a part.
+/// Whether each function of a part compiles for a pun from `S` to `D`, apart from [`Verdict`] so
+/// that tests of whole values do not run these analyses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(clippy::struct_excessive_bools, reason = "one for each function of the API")]
 pub struct Parts {
-  /// Whether [`head`](crate::head) compiles.
+  /// Whether `head` compiles.
   pub head: bool,
-  /// Whether [`head_ref`](crate::head_ref) compiles.
+  /// Whether `head_ref` compiles.
   pub head_ref: bool,
-  /// Whether [`head_mut`](crate::head_mut) compiles.
+  /// Whether `head_mut` compiles.
   pub head_mut: bool,
-  /// Whether [`tail`](crate::tail) compiles.
+  /// Whether `tail` compiles.
   pub tail: bool,
-  /// Whether [`tail_ref`](crate::tail_ref) compiles.
+  /// Whether `tail_ref` compiles.
   pub tail_ref: bool,
-  /// Whether [`tail_mut`](crate::tail_mut) compiles.
+  /// Whether `tail_mut` compiles.
   pub tail_mut: bool,
 }
 
-/// Returns which public functions that take a part of a value compile for a pun from `S` to `D`.
+/// Returns the [`Parts`] of a pun from `S` to `D`.
 #[must_use]
 pub const fn parts<S: ?Sized + Pun, D: ?Sized + Pun>() -> Parts {
   Parts {
@@ -115,7 +103,7 @@ pub const fn parts<S: ?Sized + Pun, D: ?Sized + Pun>() -> Parts {
   }
 }
 
-/// Returns what [`try_pun`](crate::try_pun) returns, or `None` if it does not compile.
+/// Acts as `try_pun`, if it compiles.
 #[must_use]
 pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<Result<D, Error>> {
   if const { !verdict::<S, D>().try_pun } {
@@ -134,7 +122,7 @@ pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<Result<D,
   Some(Ok(unsafe { pun_unchecked(value) }))
 }
 
-/// Returns what [`pun`](crate::pun) returns, or `None` if it does not compile.
+/// Acts as `pun`, if it compiles.
 #[must_use]
 pub const fn pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<D> {
   if const { !verdict::<S, D>().pun } {
@@ -146,7 +134,7 @@ pub const fn pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<D> {
   Some(unsafe { pun_unchecked(value) })
 }
 
-/// Returns what [`head`](crate::head) returns, or `None` if it does not compile.
+/// Acts as `head`, if it compiles.
 #[must_use]
 pub const fn head<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<D> {
   if const { !verdict::<S, D>().head } {
@@ -158,7 +146,7 @@ pub const fn head<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<D> {
   Some(unsafe { pun_unchecked(value) })
 }
 
-/// Returns what [`tail`](crate::tail) returns, or `None` if it does not compile.
+/// Acts as `tail`, if it compiles.
 #[must_use]
 pub const fn tail<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<D> {
   if const { !parts::<S, D>().tail } {
@@ -171,7 +159,7 @@ pub const fn tail<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<D> {
   Some(unsafe { (&raw const value).cast::<u8>().add(shift).cast::<D>().read_unaligned() })
 }
 
-/// Returns what [`tail_ref`](crate::tail_ref) returns, or `None` if it does not compile.
+/// Acts as `tail_ref`, if it compiles.
 #[must_use]
 pub const fn tail_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<&D> {
   if const { !parts::<S, D>().tail_ref } {
@@ -183,7 +171,7 @@ pub const fn tail_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<&D>
   Some(unsafe { &*Plan::<S, D>::tail_cast(value) })
 }
 
-/// Returns what [`try_pun_ref`](crate::try_pun_ref) returns, or `None` if it does not compile.
+/// Acts as `try_pun_ref`, if it compiles.
 #[must_use]
 pub fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<Result<&D, Error>> {
   if const { !verdict::<S, D>().try_pun_ref } {
@@ -197,7 +185,7 @@ pub fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<Result
   Some(target.map(|target| unsafe { &*target }))
 }
 
-/// Returns what [`try_pun_mut`](crate::try_pun_mut) returns, or `None` if it does not compile.
+/// Acts as `try_pun_mut`, if it compiles.
 #[must_use]
 pub fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(
   value: &mut S,
@@ -214,7 +202,7 @@ pub fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(
   Some(target.map(|target| unsafe { &mut *target.cast_mut() }))
 }
 
-/// Returns what [`pun_ref`](crate::pun_ref) returns, or `None` if it does not compile.
+/// Acts as `pun_ref`, if it compiles.
 #[must_use]
 pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<&D> {
   if const { !verdict::<S, D>().pun_ref } {
@@ -226,7 +214,7 @@ pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<&D> 
   Some(unsafe { &*Plan::<S, D>::cast(value) })
 }
 
-/// Returns what [`head_ref`](crate::head_ref) returns, or `None` if it does not compile.
+/// Acts as `head_ref`, if it compiles.
 #[must_use]
 pub const fn head_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<&D> {
   if const { !verdict::<S, D>().head_ref } {
@@ -238,7 +226,7 @@ pub const fn head_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Option<&D>
   Some(unsafe { &*Plan::<S, D>::cast(value) })
 }
 
-/// Returns what [`head_mut`](crate::head_mut) returns, or `None` if it does not compile.
+/// Acts as `head_mut`, if it compiles.
 #[must_use]
 pub const fn head_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Option<&mut D> {
   if const { !parts::<S, D>().head_mut } {
@@ -251,7 +239,7 @@ pub const fn head_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Option
   Some(unsafe { &mut *Plan::<S, D>::cast(source).cast_mut() })
 }
 
-/// Returns what [`tail_mut`](crate::tail_mut) returns, or `None` if it does not compile.
+/// Acts as `tail_mut`, if it compiles.
 #[must_use]
 pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Option<&mut D> {
   if const { !parts::<S, D>().tail_mut } {
@@ -264,7 +252,7 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Option
   Some(unsafe { &mut *Plan::<S, D>::tail_cast(source).cast_mut() })
 }
 
-/// Returns what [`from_head`](crate::from_head) returns, or `None` if it does not compile.
+/// Acts as `from_head`, if it compiles.
 #[must_use]
 pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&D, &[u8]), Error>> {
   if const { !verdict::<[u8], D>().try_pun_ref } {
@@ -283,7 +271,7 @@ pub const fn from_head<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&D, &[u8
   })
 }
 
-/// Returns what [`from_tail`](crate::from_tail) returns, or `None` if it does not compile.
+/// Acts as `from_tail`, if it compiles.
 #[must_use]
 pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&[u8], &D), Error>> {
   if const { Plan::<[u8], D>::check_from_tail().is_some() } {
@@ -300,28 +288,28 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&[u8], &
   })
 }
 
-/// What the validation counts of the frames of evaluation of a check in a `const`, for a pointee
-/// that a loop can take ("The stack of a check" in the documentation of `validate`).
+/// The frames that the validation counts for a check in a `const` of a pointee that a loop can
+/// take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Frames {
-  /// The frames from the check of a value of the pointee to that of the next one, in place.
+  /// The frames from one value of the pointee to the next, in place.
   pub level: usize,
-  /// The same, where the loop of its type checks the next one.
+  /// The same, where the loop of its type checks the next.
   pub looped: usize,
-  /// The frames of the deepest calls of the check of a value of the pointee, from its first.
+  /// The frames of the deepest calls of the check of a value of the pointee.
   pub deepest: usize,
   /// The parts of the layouts of a value of the pointee.
   pub parts: usize,
-  /// How many values of the pointee, one within another, a check nests in place below a value at
-  /// the top before the next one waits for the loop of its type.
+  /// The values of the pointee that a check nests in place below one at the top, before the next
+  /// waits for the loop of its type.
   pub nested: usize,
   /// The frames that the validation leaves out of the 128 of a `const` when it nests values.
   pub reserved: usize,
-  /// The frames that a check in a `const` leaves to its caller, of those.
+  /// Of those, the frames left to the caller of a check in a `const`.
   pub caller: usize,
 }
 
-/// Returns what the validation counts of the frames of a check in a `const` for the pointee `P`.
+/// Returns the [`Frames`] of a check in a `const` for the pointee `P`.
 #[must_use]
 pub const fn frames<P: ?Sized + Pointee>() -> Frames {
   validate::model::<P>()

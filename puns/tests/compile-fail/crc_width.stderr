@@ -7,7 +7,7 @@ error[E0080]: evaluation panicked: a CRC has 1 to 64 bits
 5 | #[pun(assert(crc::<0, 0, 0, false, 0>(0, 2) == 0))]
   |              ^^^ evaluation of `_::<impl puns::Pun for NoBit>::LAYOUT::{constant#1}::{constant#0}` failed inside this call
   |
-note: inside `puns::layout::Crc::new`
+note: inside `Crc::new`
  --> $RUST/core/src/panic.rs
   |
   = note: the failure occurred here

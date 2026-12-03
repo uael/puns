@@ -1,103 +1,208 @@
-# Unspecified layouts and the `unstable` feature
+# Layouts
 
-Rust leaves these choices of layout to the compiler, and a type whose layout depends on them has an
-[unspecified layout] ([`r-layout.guarantees`], [`r-layout.repr.rust.unspecified`]):
+The layout that `puns` reads holds, beyond the size, alignment and field offsets [that the Rust
+Reference defines][type-layout], the values that each scalar may hold and the [rules] of each
+struct. [`Pun`] gives it as `Pun::LAYOUT`, and the [analysis][how_puns_decides#the-analysis]
+compares two of them.
+
+## Padding and extent
+
+A byte that may be uninitialized, such as a byte of a struct that no field covers, is *padding*
+([Initialized bytes][api#initialized-bytes]).
+
+The *extent* of a value is its size up to the end of its trailing slice, without the padding that
+may follow that slice, which [`size_of_val`] counts. A `size` rule gives the extent of a value, and
+[`from_head`] reads it to know how many bytes the value takes.
+
+## Scalars
+
+A *scalar* is bytes read as an unsigned integer in a byte order, with a set of valid values: `bool`
+is 0 and 1, `char` two ranges, `NonZero` everything but 0. A scalar that restricts its values is 1
+to 16 bytes; one that accepts any bytes may have any size. A [`Spec`] describes a scalar. One of
+[`Spec::maybe_uninit`] is padding wherever a source is read.
+
+## Patterns
+
+A *pattern* is a trailing slice of bytes that an automaton must accept ([`Dfa`]): `str` is the
+pattern of UTF-8. The analysis proves a pattern by running its automaton over what the source holds
+there, and checks the whole string at run time where it cannot.
+
+## Enums and their tags
+
+An enum with fields tells the variant of a value by one scalar at a fixed place, its *tag*, which is
+checked before the fields of its variant. A *direct tag* is all the bytes before the first field of
+any variant, with one value for each variant. A *niche* is a scalar of the largest variant whose
+values Rust restricts, and that no field of another variant covers: the other variants take values
+that it does not allow.
+
+A tag is never padding. That of a primitive representation holds the discriminant. That of a
+`repr(C)` enum has the size of a C enum ([The tag of a `repr(C)`
+enum][soundness#the-tag-of-a-reprc-enum]). The derive finds that of an enum of the `Rust`
+representation by experiments ([The padding of a new value][soundness#the-padding-of-a-new-value]).
+
+### Niches
+
+`Option<bool>` is one byte: `Some` holds the `bool`, 0 or 1, and `None` is 2.
+
+```rust
+assert_eq!(size_of::<Option<bool>>(), 1);
+assert_eq!(puns::try_pun::<u8, Option<bool>>(2), Ok(None));
+assert_eq!(puns::try_pun::<u8, Option<bool>>(1), Ok(Some(true)));
+```
+
+The *valid range* of a niche is the shortest range of values, wrapping past the greatest one to 0,
+that holds every value that Rust allows. In the algorithm of `rustc`, which Rust does not document
+and `puns` [assumes](#what-puns-assumes), the other variants, from the first to the last, take
+consecutive values outside it:
+
+- One other variant takes the value next to the range that is nearest to zero as a signed integer,
+  or the one before the range on a tie, except that it takes 2 after the range 0 to 1 of a `bool`.
+  So `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in
+  `Option<char>`.
+- Several take the values after the range, except where the range does not wrap: if its start is
+  no farther from zero than its end is from the greatest value, they take the values before it when
+  they fit there, and otherwise when the values after it would wrap past zero into it.
+
+Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
+alignment allows, and all must fit in the size of the largest variant. The niche of a type is its
+scalar with the most free values, and that of an array is its first element's.
+
+On stable Rust, a crate cannot declare that the values of a type are restricted, so the niches are
+those that the language and the standard library give: `bool`, `char`, `NonZero`, pointers that are
+never null, the tags of enums, and a few types of `std`. A struct has the niches of its fields.
+`puns` does not know the niche of a scalar declared by hand ([`Scalar`]), unless its `Spec` declares
+the type that its bytes are ([`Spec::stored_as`]), such as a `NonZero`.
+
+## Unions
+
+The language has not decided which bytes a union may hold. The Rust Reference states only this
+([`r-undefined.validity.union`][union validity]):
+
+> Obviously, all values that can be created entirely in safe code are valid. If the union has a
+> zero-sized field, then every possible value is valid.
+
+Some proposals ([Validity of unions][ucg-73], [Adopt Minimum Union Validity Rules][ucg-494]) let a
+union hold any bytes, others require its bytes to be one of its fields, and safe code may write one
+field over another. `puns` accepts only what is sound under all of them:
+
+- As a target, bytes are a union if the bytes of one of its fields are a valid value of that field.
+  The bytes past that field are not checked: the narrowest proposal asks only that, and safe code
+  that writes the field cannot always make them. A union is proven by any one field that the source
+  proves, and is otherwise checked field by field.
+- As a source, nothing is known of a union, not even that its bytes are initialized, as the
+  Reference says of one with a field of size 0, and only the same union proves it. It may hold a
+  value even if none of its fields has one, so it is not uninhabited as a source.
+
+The check stops at the first field that the source proves whatever safe code writes. A field reads
+the bytes that it checks, those that a rule in it reads, and all the bytes of a struct whose rule
+reads by offset. A field proven only by a requirement of the source fails where safe code broke it,
+so the bytes of later fields count too. The pun is refused if the check would read a byte that may
+be padding in the source, or a byte of the same union.
+
+A field of a `packed` union may be unaligned ([`r-layout.repr.c.union.size-align`][c union],
+[`r-layout.repr.alignment.packed-fields`][packed fields]), so `puns` checks its bytes, and makes no
+reference to it.
+
+## `MaybeUninit` and `PhantomData`
+
+`MaybeUninit<T>` is padding with the size and the alignment of `T`, and is `Pun` only if `T` is, so
+that it never holds an `UnsafeCell`. It accepts any bytes, and proves only a target that does, so
+a `&mut T` is made from a `MaybeUninit<T>` only if `T` requires no byte initialized. A
+`&mut MaybeUninit<T>` may write uninitialized bytes, so it is made only from a source that accepts
+them there.
+
+`PhantomData<T>` is a scalar with no bytes, so types that differ only in phantom parameters or
+lifetimes have the same layout ([What deriving `Pun` means][soundness#what-deriving-pun-means]).
+
+## Uninhabited types
+
+A type, a variant or a field is *[uninhabited]* if it has no values, as `Infallible`, an enum
+without variants, and a struct, a variant or a non-empty array that holds one are. A pun from an
+inhabited type to an uninhabited one is refused. No bytes are an uninhabited variant or union field
+of a target, and the analysis and the check ignore it, so bytes with the tag of such a variant fail
+the check. Otherwise, a variant of a `repr(u8)` enum whose field is uninhabited would be proven from
+a variant whose field is not, since no byte of a type of size 0 is compared. As a source, an
+uninhabited variant needs no proof against an enum. Against another target, its tag is read as a
+value that the source may hold, and a struct that holds an uninhabited type is compared field by
+field.
+
+A slice of an uninhabited type has one value, the empty one. A pun that may give it an element is
+refused, unless the source ends with a slice of the same elements at the same place.
+
+## Unspecified layouts
+
+A part of a type has an *unspecified layout* where Rust leaves its layout to the compiler, which may
+choose differently in its next version ([`r-layout.guarantees`],
+[`r-layout.repr.rust.unspecified`]):
 
 - The order of the fields of a struct or a tuple of the `Rust` representation, and so its size.
   Where `u16` has alignment 2, `struct Triple(u8, u16, u8)` may be 4 or 6 bytes: `rustc` makes it 4,
   and [`-Zrandomize-layout`] on `nightly-2026-11-17` makes it 6 under some seeds. The order that
-  this flag chooses depends on the seed and on the type's path, its crate included. The flag does
-  not move the fields of a tuple, though Rust allows it.
+  this flag chooses depends on the seed and on the type's path, its crate included, and it does not
+  move the fields of a tuple, though Rust allows it.
 - The tag of an enum of the `Rust` representation: where and how its discriminant is stored, and its
   values ([`r-items.enum.discriminant.repr-rust`], [`mem::discriminant`]).
 - The niches of `Option` and `Result`, except where `core` documents them.
 
-`puns` always reads the layout that `rustc` chose for the build. The `unstable` feature decides
-whether a pun may also depend on that choice. Without it, `puns` relies on two kinds of layouts:
+`puns` reads the layout that `rustc` chose. Without the `unstable` feature, a pun depends only on
+layouts that Rust documents ([What Rust documents][soundness#what-rust-documents]) and on those that
+`puns` [assumes](#what-puns-assumes). Any other unspecified layout is proven only by the same type,
+or field by field.
 
-- *Specified*: Rust documents them ([What Rust documents][what_puns_relies_on#what-rust-documents]).
-- *Assumed and checked when compiling*: `rustc` lays out an enum of the `Rust` representation by one
-  algorithm, from the layouts of the fields of its variants, which Rust does not document. Where its
-  result is the same in every layout that Rust allows for the fields, `puns` computes the layout
-  that it gives, and fails to compile if `rustc` chose another ([What `puns`
-  assumes](#what-puns-assumes)).
+### Layout independence
 
-Every other unspecified layout is proven only by the same type, or field by field ([How a part with
-an unspecified layout is proven](#how-a-part-with-an-unspecified-layout-is-proven)).
+Without the `unstable` feature, `puns` has *layout independence*: whether a pun is proven, checked
+or refused, what it checks, and which values a check accepts are the same in every layout that Rust
+allows. A pun that would depend on an unspecified layout is refused. One that depends on the layout
+of an [assumed](#what-puns-assumes) enum fails to compile, rather than change what it does, if
+`rustc` lays the enum out otherwise.
 
-## Layout independence
-
-Without the `unstable` feature, `puns` has *layout independence*: whether a pun is [proven, checked
-or refused][kinds], what it checks, and which values a check accepts are the same in every layout
-that Rust allows. A pun that would depend on an unspecified layout is refused. The exception is the
-enums that [What `puns` assumes](#what-puns-assumes) covers, `Option` and `Result` included: a
-compiler that lays one out otherwise makes the pun fail to compile, rather than change what it does.
-
-Layout independence assumes that the compiler places the fields of a struct as `rustc` does ([How
-`rustc` places fields][what_puns_relies_on#how-rustc-places-fields]), and that two types that derive
-`Pun` have two identities ([The identity of a type and the compiler][trust-identity]).
-
-It holds of a pun, which is a function and a pair, not of a type: of the rows of `(bool, u8)` below,
-some are proven and some refused. It does not cover the message of a refusal, which may name what
-`rustc` chose: `pun` of a `Triple` as a `[u8; 4]` is refused for its unspecified layout, or, where
-`Triple` has 6 bytes, because the source is larger. Nor does it cover which field each byte holds,
-which is the compiler's choice with or without `puns`. A pun returns a valid value whose fields
-depend on the layout, as [`transmute`] does:
+Layout independence holds of a pun, not of a type: of the rows of `(u8, u8)` below, some are proven
+and some refused. It does not cover the message of a refusal: `pun` of a `Triple` as a `[u8; 4]` is
+refused for its unspecified layout, or, where it has 6 bytes, because the source is larger. Nor does
+it cover which field each byte holds, as for [`transmute`], since the compiler chooses it:
 
 ```rust
 let pair: (u8, u8) = puns::pun([1u8, 2]);
 assert!(pair == (1, 2) || pair == (2, 1));
 ```
 
+It assumes that the compiler places the fields of a struct as `rustc` does ([How `rustc` places
+fields][soundness#how-rustc-places-fields]), and that two types that derive `Pun` have two
+identities ([How the derive names a type](#how-the-derive-names-a-type)).
+
 | Function and pair, without the feature | Kind | Why |
 |---|---|---|
 | `pun` of `[u8; 2]` as `(u8, u8)`, and back | proven | any bytes, in either order |
 | [`as_bytes`] of a `(bool, u8)`, or `pun` of it as `[u8; 2]` | proven | both bytes are initialized, in either order |
 | `pun` of `[u8; 4]` as `(u8, u16)` | proven | it requires only initialized bytes, wherever its padding is |
-| `pun` of a `repr(C)` struct that holds a `(bool, u8)` as itself, or `head` of it as that `(bool, u8)` | proven | the same type at the same place |
-| `pun` of an enum of the `Rust` representation that is not generic as itself | proven | a type has one layout in a program |
-| `pun` of a generic enum of the `Rust` representation, such as `enum E<T> { A(T), B(u16) }`, as itself | proven | the layout that `puns` assumes, or else the same type with the same parameters ([identity](#the-same-type)) |
-| `pun` of a generic enum of the `Rust` representation whose parameter is only in a `PhantomData`, such as `enum P<T> { A(u8, PhantomData<T>), B(u16) }`, as itself | refused | the layout is not assumed, since `PhantomData<T>` has size 0, and the derive cannot name the identity of `T` ([identity](#the-same-type)) |
+| `pun` of a non-generic enum of the `Rust` representation as itself | proven | the [same type](#the-same-type) |
+| `pun` of a generic enum of the `Rust` representation, such as `enum E<T> { A(T), B(u16) }`, as itself | proven | the layout that `puns` assumes, or else the same type with the same parameters |
+| `pun` of a generic enum whose parameter is only in a `PhantomData`, such as `enum P<T> { A(u8, PhantomData<T>), B(u16) }`, as itself | refused | the layout is not assumed, since `PhantomData<T>` has size 0, and the derive cannot name the identity of `T` |
 | `pun` of `[bool; 2]` as `(bool, u8)` | proven | either byte may be the `bool`, and both are one |
 | `pun` of `[NonZero<u16>; 2]` as `(NonZero<u16>, u16)` | proven | both places hold a `NonZero<u16>` |
-| `pun` of `(u8, u8)` as a `repr(C)` union of a struct of the `Rust` representation and a `[u8; 2]` | proven | the `[u8; 2]` takes any bytes |
 | `try_pun` of `[u8; 2]` as `(bool, u8)` | refused | the byte that must be 0 or 1 is either byte |
 | `head` of `(u16, u8)` as `[u8; 2]` | refused | the second byte is padding where the `u8` comes first, which Rust allows and `rustc` does not choose |
-| `try_pun` of bytes as `struct P { a: u8, b: u8 }` with the rule `a < b` | refused | the rule reads `a`, which is either byte |
 | `try_pun` of `(u8, u8)` as a `repr(C)` struct of a `bool` and a `u8` | refused | `(0, 2)` passes in one order only |
 | `try_pun` of `(u8, u8)` as `NonZero<u16>` | refused | each byte that the check reads may hold either field |
 | any pun of a `Triple` as another type, or of another type as a `Triple` | refused | it may be 4 or 6 bytes |
-| `try_pun` of bytes as `Option<bool>`, or as another enum of the `Rust` representation whose layout `puns` assumes | checked | the layout is [assumed](#what-puns-assumes), and checked when compiling |
+| `try_pun` of bytes as `Option<bool>` | checked | the layout is [assumed](#what-puns-assumes), and checked when compiling |
 | `pun` of `Option<u16>` as a `repr(C)` struct of a `u16` tag and a `MaybeUninit<u16>` | proven | the tag 0 or 1, then the value, as assumed |
 | `try_pun` of bytes as `Option<(bool, u16)>`, or as an enum with a variant `A(bool, bool)` | refused | where the niche is depends on the order of the fields |
 
-[Unspecified layouts][errors#unspecified-layouts] gives the messages of these refusals and of those
-of a `&mut`, and their fixes.
-
-## The `unstable` feature
-
-With the `unstable` feature, `puns` relies on the layout that `rustc` chose, including the tag that
-the derive finds for an enum, and [`layout::UNSTABLE`] is `true`. With the same compiler and target,
-a pun that compiles without the feature compiles with it and does the same, and more puns compile.
-
-The feature does not make a pun unsound, since a pun is sound for the build that compiles it, whose
-layout `puns` reads. It gives up layout independence: with the next `rustc`, or under
-`-Zrandomize-layout`, a pun may stop compiling, or check other bytes. Prefer a `repr` where you can
-choose one, and the feature for types that you cannot give one, such as an `Option` of a tuple whose
-niche depends on the order of its fields, or the types of another crate.
-
-## What a check may read
-
-A pun is refused if its check would read a byte of the source that holds a different field in some
-layout that Rust allows, since the check would then read another field of the same value. `puns`
-does not compare the answers of the orders, so a pun is refused even where they agree. `try_pun` of
-`(u8, u8)` as `[bool; 2]` is refused, though each byte must be 0 or 1 in either order:
+The fields of a `Rust` struct may be in any order, so `puns` cannot tell which byte is the `bool`:
 
 ```rust,compile_fail,E0080
 // This example is about the default build, without the `unstable` feature.
 const _: () = assert!(!puns::layout::UNSTABLE);
 
-let _ = puns::try_pun::<(u8, u8), [bool; 2]>((1, 0)); // Refused.
+#[derive(puns::Pun)]
+struct Flagged {
+  value: u8,
+  flag: bool,
+}
+
+let flagged: &Flagged = puns::from_bytes(&[1u8, 1]).unwrap();
 ```
 
 ```text
@@ -106,8 +211,49 @@ Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature
 This is at byte 0 of the target.
 ```
 
-With the feature, the pun compiles, and the assertion fails instead. Each byte of an array holds the
-same element in every layout, so the same check is allowed from an array:
+It compiles with the feature, or with `#[repr(C)]`, which fixes the order:
+
+```rust
+#[derive(puns::Pun)]
+#[repr(C)]
+struct Flagged {
+  value: u8,
+  flag: bool,
+}
+
+let flagged: &Flagged = puns::from_bytes(&[7u8, 1]).unwrap();
+assert!(flagged.flag);
+```
+
+A `&mut` gives two other messages, which suggest the same fixes, and for a tuple, which takes no
+`repr`, a `repr(C)` struct in its place:
+
+- "what may be written through the `&mut` must leave a valid source, which has a part with an
+  unspecified layout (a struct, a tuple or an enum of the `Rust` representation): the analysis does
+  not tell what a write leaves there", for `pun_mut` and the other functions of a whole value.
+- "the `&mut` covers a part of the source with an unspecified layout (a struct, a tuple or an enum
+  of the `Rust` representation), which only a `&mut` to the same type may write", for `head_mut` and
+  `tail_mut`.
+
+With these fixes, such a pun is often still refused for another reason, as `pun_mut` of `(bool, u8)`
+as `[u8; 2]`, since a `u8` written over the `bool` may be 2. Take a `&` if nothing is written, or a
+`&mut` to the part as its own type.
+
+### The `unstable` feature
+
+With the `unstable` feature, `puns` relies on the layout that `rustc` chose, and
+[`layout::UNSTABLE`] is `true`. A pun that compiles without the feature does the same with it, and
+more puns compile. A pun stays sound for the build that compiles it, but may stop compiling, or
+check other bytes, with the next `rustc` or under `-Zrandomize-layout`. Prefer a `repr` where you
+can choose one, and the feature for types that cannot have one, such as an `Option` of a tuple, or
+the types of another crate.
+
+### What a check may read
+
+A pun is refused if its check would read a byte of the source that holds a different field in some
+layout that Rust allows, even where the orders agree: `try_pun` of `(u8, u8)` as `[bool; 2]` is
+refused. Each byte of an array holds the same element in every layout, so from an array it is
+allowed:
 
 ```rust
 assert!(puns::try_pun::<[u8; 2], (bool, bool)>([1, 0]).is_ok());
@@ -116,170 +262,118 @@ assert!(puns::try_pun::<[u8; 2], (bool, bool)>([1, 2]).is_err());
 
 Only the bytes that a check reads count:
 
-- The check of an enum reads its tag, then the fields of the variant that the tag selects. Where the
-  source has an enum whose tag is at the same place, with the same size and byte order, a byte under
-  a variant counts only for the values of the source whose tag is that variant's.
-- The elements of an array [share their check][kinds]. Where the source has elements of the same
-  size at the same places, each element's check reads the same bytes of its element as the first
-  one's. Otherwise, every byte under the array counts.
-- A checked [rule] may read any byte of its struct, so every byte of that struct counts.
+- An enum reads its tag, then the fields of its variant. Where the source has an enum whose tag has
+  the same place, size and byte order, a byte under a variant counts only for the source values of
+  that variant.
+- The elements of an array [share their check][how_puns_decides#proven-checked-and-refused]. Where
+  the source has elements of the same size at the same places, each reads the same bytes of its
+  element; otherwise, every byte under the array counts.
+- A checked [rule][rules] may read any byte of its struct.
 
-## How a part with an unspecified layout is proven
+### How a part with an unspecified layout is proven
 
-Without the feature, `puns` uses only what every order of the fields of a struct or a tuple of the
-`Rust` representation has in common. Where every order makes the same bytes, as for `(u8, [u8; 3])`
-or `(bool, bool)`, it uses every byte. Otherwise, as a source, the struct holds initialized bytes if
-it does in every order, and nothing more. As a target, a struct whose size is the same in every
-order, with no rule, is proven field by field, each field at every place where it may be, as the
-rows of `[bool; 2]` and `[NonZero<u16>; 2]` show. A struct with a rule, which names fields, is
-proven only by itself. An enum of the `Rust` representation whose layout `puns` does not assume,
-with fields or without, proves only the same type, and only the same type proves it.
+Without the feature, `puns` uses only what every order of the fields of a `Rust` struct or tuple has
+in common. Where every order makes the same bytes, as for `(u8, [u8; 3])` or `(bool, bool)`, it uses
+every byte. Otherwise, as a source, the struct holds initialized bytes if it does in every order. As
+a target, a struct whose size is the same in every order, with no rule, is proven field by field,
+each field at every place where it may be, as the rows of `[bool; 2]` and `[NonZero<u16>; 2]` show.
+Other structs, those with a rule included, are proven only by themselves, and a `Rust` enum that is
+not assumed proves and is proven only by itself.
 
-No check replaces a proof in a part with an unspecified layout, since the check would read where the
-compiler may not have put the field, so what is not proven there is refused. One check still reads
-such a part, because its answer is the same in every layout: that of a target union of which the
-source proves a field after the first. That field accepts whatever the earlier fields do not, so the
-union accepts every value of the source. The pun then compiles only if every byte under the part is
-initialized in the source.
+No check replaces a proof there, except that of a target union of which the source proves a field
+after the first. That field accepts whatever the earlier ones do not, so the answer is the same in
+every layout. The pun then compiles only if every byte under the part is initialized in the source.
 
-## What `puns` assumes
+### What `puns` assumes
 
-Rust documents neither where the tag of an enum of the `Rust` representation is, nor its values, nor
-how an enum without fields is stored ([`r-layout.repr.rust.unspecified`]). Without the `unstable`
-feature, `puns` assumes the algorithm of `rustc`, as follows, where `-Zrandomize-layout` cannot
-change its result. `Option`, `Result` and the enums that derive `Pun` follow it alike. So the niche
-of `enum Ticket { Free, Paid(NonZero<u32>) }` is assumed as that of `Option<NonZero<u32>>`, though
-Rust documents only the second ([What Rust documents][what_puns_relies_on#what-rust-documents]).
+Rust does not document the tag of an enum of the `Rust` representation. Without the `unstable`
+feature, `puns` assumes the algorithm of `rustc` where `-Zrandomize-layout` cannot change its
+result, for `Option`, `Result` and derived enums alike. So
+`enum Ticket { Free, Paid(NonZero<u32>) }` is assumed as `Option<NonZero<u32>>`, though Rust
+documents only the second.
 
-An enum with fields tells the variant of a value by one scalar at a fixed place, its *tag*. A
-*direct tag* is all the bytes before the first field of any variant, with one value for each
-variant. A *niche* is a scalar in the fields of the largest variant that no field of another variant
-covers: the values that are valid for its field are that variant, and each other value is one other
-variant, or no value.
-
-- *An enum without fields* is its discriminant, in the least integer of 1, 2, 4, 8 or 16 bytes that
+- An enum without fields is its discriminant, in the least integer of 1, 2, 4, 8 or 16 bytes that
   holds every discriminant, signed if one is negative, in the byte order of the target. It has no
   byte if it has one variant or none.
-- A variant is *absent* if its fields have no values and each has size 0 and alignment 1. It takes
-  no byte and no value of the tag. If only one variant is not absent, the enum is the fields of that
-  variant.
-- A direct tag is at offset 0. It is an unsigned integer as wide as the least alignment of the first
-  field of each variant, among the fields that do not have both size 0 and alignment 1, if an
-  integer of that width has that alignment on the target. It is at least wide enough for the index
-  of every variant. Each variant is its index there, and its fields start at the first offset after
-  the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for
-  `Some`, then the value, and `Result<u32, u8>` a `u8` tag with `Ok` at 4 and `Err` at 1.
-- A niche is a scalar of the largest variant, the last one if several are as large, whose values
-  Rust restricts. Its *valid range* is the shortest range of values, wrapping past the greatest one
-  to 0, that holds every value that Rust allows. The other variants, from the first to the last,
-  take consecutive values outside it:
-
-  - One other variant takes the value next to the range that is nearest to zero as a signed integer,
-    or the one before the range on a tie. The exception is the range 0 to 1 of a `bool`, where it
-    takes 2. So `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in
-    `Option<char>`.
-  - Several other variants take the values after the range, except in two cases where the range does
-    not wrap. If its start is no farther from zero than its end is from the greatest value, they
-    take the values before it when they fit there. Otherwise, they take the values before it when
-    the values after it would wrap past zero into it.
-
-  Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
-  alignment allows. All must fit in the size of the largest variant. The niche of a type is the
-  scalar with the most free values; the niche of an array is that of its first element.
-- *Which one*: the niche if it makes the enum smaller than the tag, or as large with more free
-  values left, and the tag otherwise.
+- A variant is *absent* if its fields have no values, size 0 and alignment 1, and takes no value of
+  the tag. If only one variant is not absent, the enum is its fields.
+- A direct tag is at offset 0, an unsigned integer as wide as the least alignment of the first field
+  of each variant (among those that are not of size 0 and alignment 1), and at least wide enough for
+  every variant's index, which is its value. If no integer of that width has that alignment on the
+  target, as for 8 on `i686`, the enum is not assumed. The fields of each variant start at the first
+  offset after the tag that their alignment allows. So `Option<u16>` is a `u16` tag, 0 for `None`
+  and 1 for `Some`, then the value, and `Result<u32, u8>` a `u8` tag with `Ok` at 4 and `Err` at 1.
+- A niche is in the largest variant, the last one if several are as large ([Niches](#niches)). The
+  enum uses the niche if it makes the enum smaller than the tag, or as large with more free values
+  left, and the tag otherwise.
 
 The assumption applies to an enum that meets all of these conditions:
 
 - Each variant has at most one field, or several fields that all have the same alignment, none of
   which has size 0, and that give the same bytes in every order: all bytes of any value without
   rules, or all of the same layout, fixed at any depth.
-- If the largest variant holds a scalar whose values Rust restricts, its niche is in a scalar whose
-  valid values `puns` knows: a `bool`, a `char`, a `NonZero`, an enum without fields, or the tag of
-  an enum whose layout Rust specifies or `puns` assumes.
+- Each scalar of the largest variant whose type restricts its values is a `bool`, a `char`, a
+  `NonZero`, an enum without fields, the tag of an enum whose layout Rust specifies or `puns`
+  assumes, or a scalar whose bytes are one of these ([`Spec::stored_as`]). So an enum whose largest
+  variant holds a [`u8in`] is not assumed.
 - That niche is at the same place in every layout that Rust allows, and no other such scalar of the
-  variant has as many free values. So the largest variant does not have several fields that hold
-  such scalars.
+  variant has as many free values.
 - Each variant without values is absent.
 
-Every other enum of the `Rust` representation has an unspecified layout.
+A `const` compares the computed layout with the one that the derive's experiments found: the size,
+the alignment, the place and the width of the tag, the value of each variant, and where the fields
+of each variant start. If they differ, the enum fails to compile ([Compile-time errors of the
+derive][macro@Pun#compile-time-errors]). `puns` uses the layout that the experiments found, so a
+wrong assumption, or a false [`Spec::stored_as`], fails to compile and is not unsound. The rule was
+measured on Rust 1.100.0 and `nightly-2026-11-17`, under `-Zrandomize-layout`, on three targets of
+different alignments and byte orders.
 
-On stable Rust, a crate cannot declare that the values of a type are restricted. So the niches of a
-type are those that the language and the standard library give: `bool`, `char`, `NonZero`,
-references and other pointers that are never null, the tags of enums, and a few types of `std`. A
-struct has the niches of its fields. So the values that a scalar declared by hand ([`Scalar`])
-accepts never give a niche. Its `Spec` may declare the type that its bytes are
-([`Spec::stored_as`]), such as the `NonZero` that a `repr(transparent)` struct holds, and the niche
-is then that type's, in its own bytes. Otherwise the enum that would hold it there is not assumed.
+### The same type
 
-Where the assumption applies, `puns` computes the layout of the enum from the layouts of its fields
-and the alignments of the integers of the target. A `const` compares the size, the alignment, the
-place and the width of the tag, the value of each variant, and where the fields of each variant
-start, with the layout that the experiments found (`Layout::assumed`, and for an enum without
-fields, the `SPECIFIED` of the `Scalar` that the derive implements). If they differ, `Pun::LAYOUT`
-of the enum fails to compile, with the message "an enum of the `Rust` representation is not laid out
-as `puns` assumes", and the note of `rustc` names the enum. Enable the feature then, which uses the
-layout that `rustc` chose.
-
-`puns` always uses the layout that the experiments found: the assumption only decides whether that
-layout counts as the same in every layout that Rust allows, once the check shows that it is the
-predicted one. So a wrong assumption, or a false [`Spec::stored_as`], fails to compile, and is not
-unsound.
-
-The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout` and
-with it under 16 seeds, and on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
-`s390x-unknown-linux-gnu`. The layouts that vary are those of variants of several fields: the order
-of their fields, and the width of the tag where their alignments differ, which is why the rule
-requires one alignment. The targets differ only by the alignments of their integers, which the rule
-reads.
-
-## The same type
-
-Without the feature, a part with an unspecified layout that is proven neither field by field nor by
-the layout that `puns` assumes is proven only by the same type at the same place. A type has one
-layout in a program, but two types, however alike, may be arranged differently
-([`offset_of!`, "Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). For
-`struct Wrapper<A, B> { a: A, b: B, c: u16 }`, `-Zrandomize-layout` on `nightly-2026-11-17` orders
-the fields of `Wrapper<u8, u8>` and `Wrapper<u8, i8>` alike under some seeds and differently under
-others, depending on the crate and the path of the type as well.
-
-Stable Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name`
-cannot be called. So `puns` gives a type an *identity*, a name together with the identities of the
-types it is made of. An identity has two uses, and no other:
-
-- It tells whether two parts with an unspecified layout, proven neither field by field nor by the
-  layout that `puns` assumes, are of the same type. Two such parts are of one type only if their
-  layouts are the same as well.
-- It tells whether the pointees of two eager aims are of the same type, so that the same aim proves
-  itself ([Checking an aim][aims#checking-an-aim]). Two such pointees are of one type if their
-  identities are: the analysis reads no layout of a pointee there, so two types must never have one
-  identity.
+Otherwise, a part with an unspecified layout is proven only by the same type at the same place. A
+type has one layout in a program, but two types, however alike, may be arranged differently
+([`offset_of!`, "Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). Stable
+Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name` cannot be
+called, so `puns` gives a type an *identity*, a name together with the identities of the types it is
+made of. An identity holds no layout, so that a type that holds itself through a generic type has
+one. It has two uses only: to tell whether two such parts are of the same type, if their layouts are
+the same too, and whether the pointees of two eager aims are ([Checking an
+aim][aims#checking-an-aim]). The analysis reads no layout of a pointee there, so two types must
+never share an identity.
 
 A layout that Rust specifies, or that `puns` assumes, is compared by its parts, never by an
 identity. A type whose parts all have the same layout in every build, such as a generic `repr(C)`
-struct of a `u8` and a `PhantomData<T>`, needs no identity.
-
-These types have an identity:
-
-- The primitive types, `NonZero`, `Infallible`, `PhantomPinned`, the types of [`num`], arrays,
-  slices, tuples, `Option`, `Result`, `MaybeUninit` and `ManuallyDrop`.
-- A type that derives `Pun`, made as [The identity of a type and the compiler][trust-identity] says,
-  from what no path changes, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A generic
-  one has an identity only where its type parameters are bounded as [Generic
-  types][macro@Pun#generic-types] says.
-
-An identity holds no layout, so that a type that holds itself through a generic type has one. A
-`PhantomData`, a [`Scalar`] implemented by hand, and a type with a parameter that has none, have no
-identity. A part with an unspecified layout that holds one of them proves itself only with the
-feature, unless it is proven field by field, and the refusal says so ([Unspecified
-layouts][errors#unspecified-layouts]). A part that holds a scalar of [`Spec::maybe_uninit`] is the
-same type as nothing, itself included.
-
-A part that is a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives
-them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
+struct of a `u8` and a `PhantomData<T>`, needs no identity. These have one: the
+primitive types, `NonZero`, `Infallible`, `PhantomPinned`, the types of [`num`], arrays, slices,
+tuples, `Option`, `Result`, `MaybeUninit`, `ManuallyDrop`, and the types that derive `Pun`. A
+generic type that derives `Pun` has one only where each type parameter is bounded by `Pun`, in its
+bounds, its `where` clause, `#[pun(bound(..))]` or the bound that the derive adds for a field of
+that type, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A `PhantomData`, a
+[`Scalar`] implemented by hand, and a type with a parameter that has none, have no identity, and a
+scalar that may be uninitialized is the same type as nothing, itself included. A part that is a
+`ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
+But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
 `struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
 `Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently.
 
+Where a part has no identity, the message of [Layout independence](#layout-independence) says so.
+Bound each type parameter by `Pun`, or use the fixes above.
+
+#### How the derive names a type
+
+The derive writes the identity of a type as a literal that no path of the deriving crate can change,
+and names the crate by the inputs of its `StableCrateId`, which `rustc` keeps unique in a program.
+The [crate docs of `puns-derive`][puns-derive] state its parts, and where the derive cannot make
+one.
+
+[type-layout]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html
+[`size_of_val`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.size_of_val.html
+[union validity]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.union
+[ucg-73]: https://github.com/rust-lang/unsafe-code-guidelines/issues/73
+[ucg-494]: https://github.com/rust-lang/unsafe-code-guidelines/issues/494
+[c union]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.c.union.size-align
+[packed fields]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.alignment.packed-fields
+[uninhabited]: https://doc.rust-lang.org/1.99.0/reference/glossary.html#uninhabited
 [`-Zrandomize-layout`]: https://doc.rust-lang.org/nightly/unstable-book/compiler-flags/randomize-layout.html
 [`mem::discriminant`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.discriminant.html
 [`r-items.enum.discriminant.repr-rust`]: https://doc.rust-lang.org/1.99.0/reference/items/enumerations.html#r-items.enum.discriminant.repr-rust
@@ -288,19 +382,27 @@ them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: fo
 [`r-type.struct.layout`]: https://doc.rust-lang.org/1.99.0/reference/types/struct.html#r-type.struct.layout
 [`transmute`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [offset_of layout]: https://doc.rust-lang.org/1.99.0/core/mem/macro.offset_of.html#layout-is-subject-to-change
+[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.2/puns_derive/
 
 [`as_bytes`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.as_bytes.html
+[`Dfa`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Dfa.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_head.html
 [`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/constant.UNSTABLE.html
 [`num`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/index.html
+[`Pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
 [`Scalar`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Scalar.html
+[`Spec`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html
 [`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html#method.maybe_uninit
 [`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Spec.html#method.stored_as
+[`u8in`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/struct.u8in.html
 [aims#checking-an-aim]: aims.md#checking-an-aim
-[errors#unspecified-layouts]: errors.md#unspecified-layouts
-[kinds]: how_puns_decides.md#proven-checked-and-refused
-[rule]: how_puns_decides.md#layouts-and-rules
-[what_puns_relies_on#how-rustc-places-fields]: what_puns_relies_on.md#how-rustc-places-fields
-[what_puns_relies_on#what-rust-documents]: what_puns_relies_on.md#what-rust-documents
-[trust-identity]: trust.md#the-identity-of-a-type-and-the-compiler
-[unspecified layout]: how_puns_decides.md#unspecified-layouts
-[macro@Pun#generic-types]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#generic-types
+[api#initialized-bytes]: api.md#initialized-bytes
+[how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
+[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#compile-time-errors
+[how_puns_decides#the-analysis]: how_puns_decides.md#the-analysis
+[rules]: rules.md
+[soundness#how-rustc-places-fields]: soundness.md#how-rustc-places-fields
+[soundness#the-padding-of-a-new-value]: soundness.md#the-padding-of-a-new-value
+[soundness#the-tag-of-a-reprc-enum]: soundness.md#the-tag-of-a-reprc-enum
+[soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
+[soundness#what-rust-documents]: soundness.md#what-rust-documents

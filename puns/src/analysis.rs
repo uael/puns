@@ -1,270 +1,118 @@
-//! The analysis of a pun, made of relations between two [`Layout`]s, computed at compile time.
+//! The analysis of a pun: relations between two [`Layout`]s, computed at compile time.
 //!
-//! For a source `S` and a target `D`, [`analyze`] decides the inclusion of languages: whether every
-//! value of `S` is a [valid] value of `D`. It walks both layouts together, as the product of two
-//! automata, and answers these questions:
-//!
-//! - **Fit** ([`Fit`]): how the source's
-//!   [extent](crate::reference::how_puns_decides#layouts-and-rules) maps to the target's: always
-//!   the same, the same for some slice lengths, never, or truncated to the target's. The trailing
-//!   padding of an unsized target is not part of its extent: where the target is more aligned than
-//!   the source, `Plan::try_cast` checks that the source has room for it. [`Layout::structure`]
-//!   checks the size that the layout gives an unsized struct, trailing padding included, against
-//!   `size_of_val_raw`.
-//! - **Uninitialized bytes**: whether a byte that the target requires initialized may be padding in
-//!   the source ([`Relation`], `uninit`), which is always an error.
-//! - **Validity** ([`Relation`]): whether the pun is infallible, fallible, or never valid. Each
-//!   constrained scalar of the target must accept every value that the source may hold under it.
-//! - **Marks** ([`Marks`]): which scalars, patterns, enums, unions and rules of the target the
-//!   source does not prove. A checked pun checks these at run time, with the parts that share a
-//!   check with them ([What a check reads](#what-a-check-reads)).
-//! - **Mutability** ([`mutable`], [`mutable_part`]): whether the reverse inclusion holds, as a
-//!   `&mut` requires: every value written through the target must leave a valid source.
-//!
-//! Without the `unstable` feature, the analysis does not look into a part whose layout Rust leaves
-//! to the compiler ([`STRICT`], [Layouts that Rust leaves to the
-//! compiler](#layouts-that-rust-leaves-to-the-compiler)).
-//!
-//! The errors of the analysis are panics of `const { .. }` blocks in the crate's generic functions,
-//! evaluated after monomorphization ([Compile-time errors](crate::reference::errors) says when a
-//! build reports them).
+//! [`analyze`] compares the layouts of a source and a target part by part, as [The
+//! analysis](crate::reference::how_puns_decides#the-analysis) says, walking both together as the
+//! product of two automata. It gives the [`Fit`] of their
+//! [extents](crate::reference::layouts#padding-and-extent) and a [`Relation`]: which values of the
+//! source the target accepts, and which leaves a check tests. For a `&mut`, the reverse relation
+//! tells whether what is written leaves a valid source ([`mutable`], [`mutable_part`]). The
+//! trailing padding of an unsized target is outside its extent, so `Plan::try_cast` checks that the
+//! source has room for it, and [`Layout::structure`] checks the size of an unsized struct against
+//! `size_of_val_raw`.
 //!
 //! # Cost
 //!
-//! A [`Cursor`] walks a layout as *runs*, each of one [`RunKind`]: padding, initialized bytes of
-//! any value, a constrained scalar, bytes that an automaton accepts, or a part whose layout Rust
-//! leaves to the compiler. A subtree without constraint is one run whatever its size, so
-//! `[u8; 1 << 40]` is one step.
-//!
-//! Scalars are compared as sets of values, not byte by byte. Two aligned scalars compare their
-//! lists of ranges; misaligned scalars, or scalars of different byte orders, go through an exact
-//! decomposition of integer ranges into boxes of bytes ([`digit_box`], [`box_meets`]). So
-//! `NonZero<u16>` in little endian is known to be `NonZero<u16>` in big endian, and `u32 >= 0x100`
-//! is known not to be.
-//!
-//! Arrays and slices are periodic, so they are not walked element by element. When the target is at
-//! the start of an element of a repetition and the source is inside a repetition too, what happens
-//! over the least common multiple of both strides repeats for as long as both repetitions last, so
-//! one period is analyzed and the rest skipped ([`find_skip`]), which also makes the analysis of
-//! two slice tails, which never end, terminate. A period does not cut an enum or a union of the
-//! target, which is related whole. Bytes whose values are known, such as the tag of the related
-//! variant ([`Known`]), are not a period: nothing is known of the bytes a period later, such as the
-//! elements of an array after the one that holds a niche.
-//!
-//! Patterns run with sets of states over the runs of the other side, each box of a scalar on its
-//! own, and a repetition ends as soon as one of its elements leaves the set unchanged. Two patterns
-//! are compared by the product of their automata. The automaton must accept wherever the source may
-//! end, the start of the string included: a source that may leave the string no byte proves it only
-//! if the automaton accepts the empty string. Where the string cannot be proven, the automaton
-//! stops, and the whole string is checked at run time: a byte past where it stopped that may be
-//! uninitialized is read from padding all the same ([`mark_pattern`]).
-//!
-//! So the cost of an analysis grows with the number of fields, variants, ranges of values and
-//! automaton states of the types. Where it would grow with their size, a search stops at a limit:
-//! [`PLACES`] places of fields, a budget of boxes of a scalar, a budget of runs under a pattern and
-//! of steps of its automaton over bytes of any value, [`KNOWN`] ranges of a tag's values, and
-//! [`CUT_ELEMENTS`] elements of an array looked at one by one. These limits keep the analysis
-//! within the bound of const evaluation ([Limits of
-//! Rust](crate::reference::limits#limits-of-rust)).
+//! A [`Cursor`] walks a layout as runs, so a part without constraint is one step whatever its size.
+//! Scalars are compared as sets of values, through boxes of bytes where they are misaligned or of
+//! other byte orders ([`digit_box`]), so `NonZero<u16>` in little endian is known to be
+//! `NonZero<u16>` in big endian, and `u32 >= 0x100` is known not to be. One period of two
+//! repetitions is analyzed and the rest skipped ([`find_skip`]), which also makes two slice tails
+//! terminate. So the cost grows with the fields, variants, ranges of values and automaton states of
+//! the types, and a search that would grow with their size stops at a bound ([`PLACES`], [`KNOWN`],
+//! [`CUT_ELEMENTS`], budgets of boxes and runs), as [Bounds of the
+//! analysis](crate::reference::how_puns_decides#bounds-of-the-analysis) states.
 //!
 //! # Enums and unions
 //!
-//! Enums are related variant by variant ([`relate_enums`]), knowing the tag ([`Known`]). Knowing
-//! both tags proves a niche of the target that the source variant has as padding, and a source
-//! variant that has no tag of the target is not valid. When the source is not an enum, or is an
-//! enum whose tag is elsewhere, [`relate_enum_from`] relates the variants whose tags the source may
-//! hold at the tag's place ([`tag_values`]), and does not look at a variant that the source can
-//! never be.
-//!
-//! An enum as a source is known by its tag, and by the bytes that every variant with values
-//! initializes.
-//!
-//! Unions are related as [Unions](crate::reference::soundness#unions) states: a target union by
-//! [`relate_union_from`], whose check stops at the first field that holds no requirement
-//! ([`Layout::holds_requirement`]), and a source union as padding, which only the same union proves
-//! ([`Layout::equals`]), and which may exist even if none of its fields has a value
-//! ([`Layout::may_exist`]). The marks cannot tell the validation which fields to skip, so a union
-//! is not checked by some of its fields only.
-//!
-//! A pun from a type that has values to a type without values is never valid, as [`relate_at`]
-//! reports. A variant or a struct that holds a type without values has no value either.
-//!
-//! A slice has a value whatever its element, the empty one, and the element of a slice that a
-//! target ends with is under no byte if it has no value ([`tail_slice`]). Such a target is valid
-//! only with no element, so a source that gives it one is never valid, unless the source ends with
-//! a slice of the same elements at the same place, each of which is then an element of the source.
-//!
-//! # Uninitialized bytes
-//!
-//! A scalar may be required to be some values while nothing is known of it as a source, not even
-//! that it is initialized ([`Spec::maybe_uninit`]). Such a scalar is padding wherever a source is
-//! read: in [`atom_relation`], in a run of the target without constraints, in a pattern up to its
-//! end, and in [`Layout::segment`]. Two such scalars are never equal ([`Layout::equals`]): two
-//! types can require the same values and be known to hold the same values while one may be padding
-//! where the other may not.
-//!
-//! Two layouts are the same ([`Layout::equals`], by which an enum proves an enum without looking
-//! into it) only if they require and guarantee the same values. A `V(#[pun(valid(0..=1))] u8)` is
-//! not a `V(bool)`.
+//! Two enums are related variant by variant ([`relate_enums`]), where knowing both tags proves a
+//! niche of the target that the source variant holds as padding. Another source is related with the
+//! variants whose tags it may hold ([`relate_enum_from`]). A source enum is known by its tag and by
+//! the bytes that each variant with values initializes. Unions follow
+//! [Unions](crate::reference::layouts#unions) ([`relate_union_from`]). The marks cannot tell the
+//! validation which fields to skip, so a union is one leaf, whose check tries its fields in order.
 //!
 //! # What a check reads
 //!
-//! A proof reads nothing, so some parts are proven whatever their bytes in the source: an enum or a
-//! union by the same type ([`equal`]), a union by one of its fields, and the rules of a struct by
-//! the same rules. A check reads. A proven part is checked all the same where its leaf is marked
-//! for another reason:
+//! A proven part is still checked where it [shares a
+//! check](crate::reference::how_puns_decides#proven-checked-and-refused), where a source pattern
+//! lies under something that is not one, which marks every leaf, and past the capacity of
+//! [`Marks`]. So each proof records whether such a check would read a byte that may be
+//! uninitialized in the source ([`Relation::unreadable`]), and a leaf both marked and unreadable is
+//! refused ([`Relation::settle`]).
 //!
-//! - The elements of an array share their leaves, so each is checked if one is.
-//! - A pattern of the source under something that is not one marks every leaf.
-//! - An enum or a union is checked whole, with every part of its variant.
-//! - The leaves past the capacity of a set of marks are all marked, or none is ([`Marks`]).
+//! # Uninitialized bytes
 //!
-//! So each proof that reads nothing also tells whether a check of the part would read a byte that
-//! may be uninitialized in the source ([`Relation::unreadable`]): a byte of a union, padding that a
-//! rule reads ([`checkable`]), what a field of a union reads before the field that proves it
-//! ([`relate_union_from`]), or any byte under a part whose layout Rust leaves to the compiler and
-//! that the source does not prove ([Layouts that Rust leaves to the
-//! compiler](#layouts-that-rust-leaves-to-the-compiler)). A rule that reads the bytes of its struct
-//! reads what the source has under every part of the struct, a part proven without being read
-//! included. A rule that loads a field reads the bytes of that field, though they are of any value
-//! and no other check reads them ([`unreadable_rules`]). A leaf both marked and unreadable is
-//! refused, as is a byte that the target requires initialized and that may be padding in the source
-//! ([`Relation::settle`]).
+//! A [`Spec::maybe_uninit`] scalar is padding wherever a source is read: in [`atom_relation`], in a
+//! run of the target without constraints, in a pattern up to its end, and in [`Layout::segment`].
+//! Two such scalars are never equal ([`Layout::equals`]), since one may be padding where the other
+//! may not. Two layouts are equal only if they require and guarantee the same values, so
+//! `V(#[pun(valid(0..=1))] u8)` is not `V(bool)`.
 //!
 //! # Shifted relations
 //!
-//! [`relate_at`] and [`analyze_tail`] relate layouts whose starts differ. The cursors of both
-//! layouts count offsets from the start of the source, and each starts at its own base: the target
-//! of `tail` at `shift = size(S) - size(D)`, as does the source of the reverse relation of
-//! `tail_mut`. Nothing else changes with the shift, because every step compares only what is at the
-//! same offset of both sides:
-//!
-//! - A run of the target is compared with what lies under it. Scalars that the shift cuts are
-//!   decomposed into boxes of bytes, as misaligned scalars are.
-//! - An enum is related only with an enum whose base is at the same offset.
-//! - The rules of a struct are proven only by the same rules of a struct of the same extent at that
-//!   offset of the source ([`mark_rules`] from the shift, see [Rules](#rules)).
-//! - Periods stay correct, because a period is taken only when the target is at the start of one of
-//!   its elements, and what lies under a run of the target one period later does not depend on the
-//!   phase of the two repetitions, which is all that a shift changes.
-//!
-//! The relation reports offsets of the source, and messages subtract the shift. `tail_ref` requires
-//! the target to be no more aligned than the source, so the shift is a multiple of the target's
-//! alignment, since sizes are multiples of alignments.
+//! [`relate_at`] and [`analyze_tail`] relate layouts whose starts differ: the target of `tail`, or
+//! the source of the reverse relation of `tail_mut`, starts at `shift = size(S) - size(D)`, and
+//! both cursors count from the start of the source. Each step compares only what is at the same
+//! offset, so nothing else changes: scalars cut by the shift become boxes, an enum is related only
+//! with an enum at the same offset, and a period starts only at a target element, where the phase
+//! does not matter. Messages subtract the shift.
 //!
 //! # Mutable parts
 //!
-//! Through `head_mut` or `tail_mut`, safe code may write any value of the target over the bytes
-//! `shift..shift + size` of the source, which must stay valid, so [`mutable_part`] requires two
-//! conditions of that part:
-//!
-//! - **The part takes what is written.** The reverse relation over those bytes must be infallible,
-//!   as `pun_mut` requires of the whole: every value of the target, padding included, must be valid
-//!   for what the source has there. A scalar of the source that the part covers only in part is not
-//!   proven, since what its other bytes hold is not known, and neither is an enum whose base is
-//!   outside the part.
-//! - **Nothing outside the part depends on it** ([`cut`]). A struct of the source with rules
-//!   (`size`, `len`, `assert`, regions, walks) that covers any of the bytes is refused, because its
-//!   rules read its fields. So is an enum or a string of the source that the bytes cover only in
-//!   part, such as an enum with its tag on one side and fields on the other. A target that takes as
-//!   many elements as fit may end anywhere in the source, so it is refused over a source with
-//!   enums. One exception: a struct with rules that lies within the bytes is accepted if the target
-//!   has the same rules over the same extent there ([`proves_rules`], the test of [Rules](#rules)
-//!   in the other direction), since what is written through the target then meets the source's
-//!   rules if it meets the target's. So are the elements of an array that lie within the bytes, at
-//!   once where the target has elements of the same size at the same place, or else one by one, up
-//!   to 64 elements.
-//!
-//! This is conservative: a rule that does not read the bytes of the part is refused all the same,
-//! and so is an enum all of whose variants would accept what is written. The model check counts
-//! these refusals as imprecise, never as unsound.
+//! [`mutable_part`] checks [Writes leave a valid
+//! source](crate::reference::api#writes-leave-a-valid-source): the reverse relation over the
+//! covered bytes is infallible, and nothing outside them depends on them ([`cut`]). It refuses a
+//! struct with a rule that does not read the bytes, and an enum that the bytes cover in part even
+//! if all its variants accept what is written, which the model check counts as imprecise, never
+//! unsound.
 //!
 //! # Rules
 //!
-//! Rules are checked when a value is made from something else, and tell `from_head` how long a
-//! value is. Each rule of a struct is a leaf of its own, proven or checked on its own. A rule is
-//! proven only by the same rule, at the same place of the source, in a struct of the same extent
-//! ([`proves_rule`]), as [Why the pair
-//! decides](crate::reference::how_puns_decides#why-the-pair-decides) states.
-//! [`Layout::same_extent`] and [`Layout::has_rule`] say why such a struct computes the same rule
-//! over the same bytes, whatever its fields, which are related to the target as any others, and
-//! whatever its other rules, but for an aim at the cursor, which the aims at the cursor before it
-//! place: the source must have the same ones first. A proven rule is not checked, though the step
-//! of a proven aim at the cursor is still taken where a checked one follows it. This is how
-//! `Frame<Ipv4<Udp>>` proves the rules of `Frame<Ipv4>`, since the payload of `Ipv4` is a typed
-//! region of its bytes, not a field of another type. A part of a struct of a dynamic size has
-//! another size, so it does not prove the rules of a struct of its own size.
+//! Each rule of a struct is a leaf, proven as [Why the pair
+//! decides](crate::reference::how_puns_decides#why-the-pair-decides) states ([`proves_rule`]).
+//! `Frame<Ipv4<Udp>>` proves the rules of `Frame<Ipv4>`, since the payload of `Ipv4` is a region of
+//! its own bytes whatever its type. The step of a proven aim at the cursor is still taken where a
+//! checked one follows it. A rule that reads the bytes of its struct reads its padding, so the same
+//! tests decide both ([`Cursor::padding_is_read`]).
 //!
-//! The elements of an array or a slice share their leaves, so their rules are proven together.
-//! Where the source has elements of the same size at the same place, each element is to the source
-//! what the first is, and the rules of all are proven at once ([`same_elements`]); otherwise each
-//! element is checked. A rule that reads the bytes of its struct reads its padding as well, so the
-//! same tests decide whether the rule is checked and whether the padding is read
-//! ([`Cursor::padding_is_read`]).
+//! # Unspecified layouts
 //!
-//! # Layouts that Rust leaves to the compiler
+//! Without the `unstable` feature ([`STRICT`]), a node that is not `fixed`
+//! ([`Stable`](crate::layout::Stable)) is *opaque* ([`Layout::is_opaque`]): one
+//! [`RunKind::Opaque`] run, unless its size is the same in every layout, it has no rule, and its
+//! bytes are all of any value or all padding. It is proven as [How a part with an unspecified
+//! layout is proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven)
+//! states ([`equal`], [`relate_fields`]). What is not proven is [`Relation::unspecified`], which
+//! whatever reads a relation reads, the variants of a view and an enum or a union checked as one
+//! leaf included, so the marks are at places that every layout shares. An opaque part also limits
+//! the rest:
 //!
-//! Without the `unstable` feature ([`STRICT`]), the analysis does not look into a node that is not
-//! `fixed` ([`Stable`](crate::layout::Stable)), which the cursor makes one run
-//! ([`RunKind::Opaque`]). The exception is a node whose size is the same in every layout, that has
-//! no rule, and whose bytes are all of any value or all padding, since what such bytes are does not
-//! depend on where its fields are. A node that the analysis does not look into is *opaque* in this
-//! module ([`Layout::is_opaque`]), and so are its run and the part of a layout that it is.
-//!
-//! - **As a source**, an opaque node is what every layout of it is (all initialized bytes if it is
-//!   `init`, and otherwise all bytes that may be padding). That the first byte of a `(u8, u16)` is
-//!   never padding is not used.
-//! - **As a target**, an opaque node is proven by the same type at the same place ([`equal`]), or,
-//!   for a struct or a tuple whose size is the same in every layout and that has no rule, field by
-//!   field, each field everywhere that it may be ([`relate_fields`] says why this is exact).
-//! - **A check does not replace a proof in an opaque node,** and reads one only in the case of a
-//!   union that [How a part with an unspecified layout is
-//!   proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven) states,
-//!   which [`Relation::unreadable`] records. What is not proven does not compile
-//!   ([`Relation::unspecified`]), and whatever reads a relation reads this, including what a
-//!   variant of a view takes from another (`base` in `view.rs`), and an enum or a union that would
-//!   be checked whole, which the relations of its variants report. So the marks are at places that
-//!   every layout shares.
-//!
-//! A check must not read a byte of the source that, in another layout that Rust allows, holds
-//! another field ([`reads_moved`]). The analysis counts the bytes that a check reads as "What a
-//! check may read" in the [reference](crate::reference::layouts#what-a-check-may-read) says. Under
-//! an array whose elements the source does not match, it counts every byte, including bytes that no
-//! check reads.
-//!
-//! The analysis looks for nothing inside a part of the source that is not fixed, at the place where
-//! `rustc` put it. A rule is proven by the same rule of the same struct at the same place, which
-//! the analysis looks for through the fields of the source ([`proves_rules`], [`covered`],
-//! [`same_elements`]), but not through a node that is not fixed. Two layouts are the same there
-//! only if what Rust does not specify of them is of the same type ([`equal`]). A `&mut` to a part
-//! covers such a node whole, by the same type, or not at all ([`cut`]). A pun of a type whose size
-//! Rust does not specify compiles only if both sides are the same type ([`sizes_kept`]). The check
-//! of the pointee of an eager aim compiles only if nothing that Rust does not specify in the
-//! pointee has something to check ([`Layout::checks_kept`]), and [`zeroed`](crate::zeroed) does not
-//! accept zeros that make a part whose representation Rust does not specify and `puns` does not
-//! assume, other than a struct or a tuple (`Stable::specified`).
-//!
-//! [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
+//! - A pun is refused where a check would read a byte that may hold another field
+//!   ([`reads_moved`]).
+//! - No rule is looked for in it ([`proves_rules`], [`covered`], [`same_elements`]).
+//! - A `&mut` covers it whole, by the same type, or not at all ([`cut`]).
+//! - A pun where either size is not the same in every layout compiles only between the same type
+//!   ([`sizes_kept`]).
+//! - The check of the pointee of an eager aim compiles only if no opaque part of it has something
+//!   to check ([`Layout::checks_kept`]).
+//! - [`zeroed`](crate::zeroed) refuses zeros that make an opaque part other than a struct or a
+//!   tuple (`Stable::specified`).
 
 use crate::layout::{
   Dfa, Endian, Kind, Layout, Op, Rule, Spec, Tags, UNSTABLE, Uniform, Valid, max_value,
 };
 
-/// Whether a part of a layout that Rust leaves to the compiler is opaque to the analysis.
-///
-/// It is, without the `unstable` feature. A pun then has the same verdict, and accepts the same
-/// values, whatever layout the compiler chose, as with `-Zrandomize-layout`.
+/// Whether a part with an unspecified layout is opaque, as it is without the `unstable` feature
+/// ([Layout independence](crate::reference::layouts#layout-independence)).
 const STRICT: bool = !UNSTABLE;
 
 // -------------------------------------------------------------------------------------------------
 // `Cursor`
 
-/// The most frames of a [`Cursor`]: one for the part where it is, and one for each array, slice and
-/// struct around it, so 31 levels of nesting around a scalar ([Bounds of the
-/// analysis](crate::reference::limits#bounds-of-the-analysis)).
+/// The most frames of a [`Cursor`]: the part, and each array, slice and struct around it ([Bounds
+/// of the analysis](crate::reference::how_puns_decides#bounds-of-the-analysis)).
 const MAX_DEPTH: usize = 32;
 
-/// The kind of a [`Run`].
 #[derive(Copy, Clone)]
 pub enum RunKind {
   /// Bytes that may be uninitialized.
@@ -275,15 +123,11 @@ pub enum RunKind {
   Atom(Spec),
   /// Bytes, up to the end, that an automaton accepts.
   Pattern(&'static Dfa),
-  /// Without the `unstable` feature, a part whose layout Rust leaves to the compiler. As a source,
-  /// it is what every layout of it has, either initialized bytes or bytes that may be padding. As a
-  /// target, it is proven by the same type at the same place, or by a source that proves each of
-  /// its fields wherever the field may be ([`relate_fields`]).
+  /// An opaque part, which exists only without the `unstable` feature.
   Opaque(&'static Layout),
 }
 
 impl RunKind {
-  /// Returns whether a source may hold uninitialized bytes in a run of this kind.
   const fn may_be_uninit(&self) -> bool {
     match self {
       RunKind::Pad => true,
@@ -293,8 +137,7 @@ impl RunKind {
     }
   }
 
-  /// Returns what a source is known to hold in a run of this kind, which for an opaque run is what
-  /// every layout of it has.
+  /// What a source is known to hold in this run: for an opaque run, what every layout of it has.
   const fn seen(self) -> Self {
     match self {
       RunKind::Opaque(layout) if layout.always_init() => RunKind::Any,
@@ -307,35 +150,28 @@ impl RunKind {
 /// Consecutive bytes of the same kind, at `start..end` from the root of the layout.
 #[derive(Copy, Clone)]
 pub struct Run {
-  /// The kind of the bytes.
   kind: RunKind,
-  /// The first byte of the run.
-  ///
-  /// For padding or initialized bytes within a struct or an enum, it may be the position that the
-  /// cursor was asked for, after the first byte.
+  /// The first byte, or, for padding or initialized bytes within a struct or an enum, the position
+  /// that the cursor was asked for.
   start: usize,
-  /// One past the last byte of the run.
   end: usize,
-  /// The index of the leaf of the run (the scalar of an atom, a pattern or an opaque part). It is 0
-  /// for padding and for initialized bytes.
+  /// The index of the leaf of an atom, a pattern or an opaque part, and 0 otherwise.
   leaf: usize,
 }
 
 /// A layout on the stack of a [`Cursor`], and where it is.
 #[derive(Copy, Clone)]
 struct Frame {
-  /// The layout.
   layout: &'static Layout,
   /// The offset of the layout from the root.
   base: usize,
-  /// The index of the first leaf of the layout.
   leaf: usize,
   /// For a struct, the index of the first field that is not behind the cursor.
   field: usize,
 }
 
 impl Frame {
-  /// Returns the offset one past the last byte of the layout, or `usize::MAX` if it has no end.
+  /// One past the last byte, or `usize::MAX` if it has no end.
   const fn end(&self) -> usize {
     if self.layout.is_dynamic() { usize::MAX } else { self.base + self.layout.size }
   }
@@ -344,7 +180,6 @@ impl Frame {
 /// A repetition that a cursor is in, where `stride` bytes repeat until `end`.
 #[derive(Copy, Clone)]
 struct Repeat {
-  /// The size of what repeats.
   stride: usize,
   /// One past the last byte of the repetition, or `usize::MAX` if it has no end.
   end: usize,
@@ -358,48 +193,32 @@ struct Repeat {
 /// A forward-only iterator over the runs of a layout.
 #[derive(Copy, Clone)]
 pub struct Cursor {
-  /// The layouts that the cursor is in, the root first.
   stack: [Frame; MAX_DEPTH],
-  /// The number of layouts on the stack.
   depth: usize,
-  /// Whether the layout is that of the target.
-  ///
-  /// A byte that only some variants of an enum initialize must then be initialized, rather than
-  /// be known to be maybe uninitialized.
+  /// Whether the layout is that of the target, where a byte that only some variants initialize must
+  /// be initialized rather than maybe uninitialized.
   target: bool,
-  /// Which rules of the target may be checked at run time.
   checked: Checked,
-  /// What the source is known to hold under some bytes of the target, whatever its own layout
-  /// says there.
-  ///
-  /// This is the tag of an enum, when a variant of the target is related to a variant of the
-  /// source, or to a source whose bytes there are one of the tags of that variant.
+  /// The tag that the source is known to hold, whatever its layout says, where a variant of the
+  /// target is related to it.
   known: Known,
 }
 
 /// The most ranges that a [`Known`] holds. Past them, nothing is known.
 const KNOWN: usize = 8;
 
-/// The values that the source is known to hold at `start..end`, as an integer of `endian` byte
-/// order.
-///
-/// These are values of the tag of an enum. Nothing is known if there are no ranges.
+/// The values that the source is known to hold at `start..end`, an integer of `endian` byte order,
+/// as sorted ranges. Nothing is known if there are none.
 #[derive(Copy, Clone)]
 struct Known {
-  /// The first byte.
   start: usize,
-  /// One past the last byte.
   end: usize,
-  /// The byte order of the integer.
   endian: Endian,
-  /// The values, as sorted ranges, of which the first `len` are used.
   ranges: [(u128, u128); KNOWN],
-  /// The number of ranges.
   len: usize,
 }
 
 impl Known {
-  /// Nothing known.
   const NONE: Self =
     Self { start: 0, end: 0, endian: Endian::Little, ranges: [(0, 0); KNOWN], len: 0 };
 
@@ -428,12 +247,10 @@ impl Known {
     known
   }
 
-  /// Returns whether the byte at `pos` holds a known value.
   const fn covers(&self, pos: usize) -> bool {
     self.len > 0 && self.start <= pos && pos < self.end
   }
 
-  /// Returns whether a byte of `start..end` holds a known value.
   const fn meets(&self, start: usize, end: usize) -> bool {
     self.len > 0 && self.start < end && start < self.end
   }
@@ -445,9 +262,8 @@ impl Known {
     if self.len > 0 && same { Some(self.ranges.split_at(self.len).0) } else { None }
   }
 
-  /// Returns where the bytes from `pos` stop being all known or all unknown, at most `next`.
-  ///
-  /// What is known holds of its own bytes only, so a step that reads it must not go past them.
+  /// Returns where the bytes from `pos` stop being all known or all unknown, at most `next`, since
+  /// what is known holds of its own bytes only.
   const fn step(&self, pos: usize, next: usize) -> usize {
     if self.len == 0 || pos >= self.end {
       next
@@ -460,13 +276,9 @@ impl Known {
 }
 
 /// Which rules of a target may be checked at run time.
-///
-/// A rule that reads the bytes of its struct (`le`, `crc32` and the like) reads its padding,
-/// which must then be initialized.
 #[derive(Copy, Clone, PartialEq, Eq)]
 pub enum Checked {
-  /// None. The layout is not the target of a pun but its source, in the reverse relation of a
-  /// `&mut`.
+  /// None: the layout is the source of the reverse relation of a `&mut`.
   No,
   /// The rules that [`mark_rules`] marks, which the source does not prove.
   Marked,
@@ -475,9 +287,8 @@ pub enum Checked {
 }
 
 impl Cursor {
-  /// Returns a cursor over `root`, whose first byte is at `base`.
-  ///
-  /// Positions are offsets from the start of the source, wherever the target is in it.
+  /// Returns a cursor over `root` at `base`. Positions count from the start of the source, wherever
+  /// the target is in it.
   pub(crate) const fn new(
     root: &'static Layout,
     base: usize,
@@ -488,10 +299,8 @@ impl Cursor {
     Self { stack: [frame; MAX_DEPTH], depth: 1, target, checked, known: Known::NONE }
   }
 
-  /// Returns whether a rule that may be checked reads the padding at the top of the stack.
-  ///
-  /// Such a rule is a rule that reads bytes, of a struct that holds the padding, unless `source`
-  /// proves it. The tests are those of [`mark_rules`], in the same order.
+  /// Returns whether a checked rule that reads bytes, of a struct that holds the padding at the top
+  /// of the stack, is not proven by `source`. The tests are those of [`mark_rules`], in order.
   const fn padding_is_read(&self, source: &'static Layout) -> bool {
     let (mut i, mut marked) = (0, matches!(self.checked, Checked::All));
     if matches!(self.checked, Checked::No) {
@@ -523,10 +332,8 @@ impl Cursor {
     false
   }
 
-  /// Returns the enum that the last run is in, if any, with its offset and its first leaf.
-  ///
-  /// Without the `unstable` feature, an enum whose layout Rust leaves to the compiler is not
-  /// returned.
+  /// Returns the enum that the last run is in, with its offset and its first leaf, unless it is
+  /// opaque.
   const fn enumeration(&self) -> Option<(&'static Layout, usize, usize)> {
     let frame = &self.stack[self.depth - 1];
     match frame.layout.kind {
@@ -547,14 +354,11 @@ impl Cursor {
     self.depth += 1;
   }
 
-  /// Returns the run at `pos`.
-  ///
-  /// `pos` must not be less than the previous position given to the cursor.
+  /// Returns the run at `pos`, which must not be less than the previous one.
   ///
   /// # Panics
   ///
-  /// Panics if `pos` is past the end of the root layout, or if the layouts nest deeper than
-  /// [`MAX_DEPTH`].
+  /// Panics if `pos` is past the end of the root layout, or past [`MAX_DEPTH`] levels.
   const fn run_at(&mut self, pos: usize) -> Run {
     loop {
       let frame = self.stack[self.depth - 1];
@@ -626,11 +430,8 @@ impl Cursor {
   }
 
   /// Writes to `out` the repetitions that the cursor is in at `pos`, outermost first, and returns
-  /// their number.
-  ///
-  /// `run` is the run at `pos`. If it is padding or initialized bytes, it is the last
-  /// repetition, of stride 1. With `aligned`, only the arrays and slices of which `pos` is the
-  /// start of an element are written.
+  /// their number. `run` is the run at `pos`, the last repetition, of stride 1, if it is padding or
+  /// initialized bytes. With `aligned`, only those that `pos` starts an element of.
   const fn repeats(
     &self,
     pos: usize,
@@ -667,10 +468,8 @@ impl Cursor {
 // -------------------------------------------------------------------------------------------------
 // `Marks`
 
-/// A set of leaves of a type, by index.
-///
-/// A leaf is a part that a check may test, such as a constrained scalar, an enum, or the rules of
-/// a struct.
+/// A set of leaves of a type, by index: the parts that a check may test, such as a constrained
+/// scalar, an enum, or the rules of a struct.
 #[derive(Copy, Clone)]
 pub struct Marks {
   /// The leaves whose index is less than [`CAPACITY`](Self::CAPACITY), one bit each.
@@ -681,15 +480,11 @@ pub struct Marks {
 }
 
 impl Marks {
-  /// The number of leaves that the set tells apart.
   const CAPACITY: usize = 1024;
 
-  /// The empty set.
   pub(crate) const NONE: Self = Self { bits: [0; Self::CAPACITY / 64], overflow: false };
-  /// The set of every leaf.
   pub(crate) const ALL: Self = Self { bits: [!0; Self::CAPACITY / 64], overflow: true };
 
-  /// Adds `leaf` to the set.
   const fn set(&mut self, leaf: usize) {
     if leaf < Self::CAPACITY {
       self.bits[leaf / 64] |= 1 << (leaf % 64);
@@ -698,7 +493,6 @@ impl Marks {
     }
   }
 
-  /// Returns the leaves that are in either set.
   pub(crate) const fn union(&self, other: &Self) -> Self {
     let (mut bits, mut i) = (self.bits, 0);
     while i < bits.len() {
@@ -708,7 +502,6 @@ impl Marks {
     Self { bits, overflow: self.overflow || other.overflow }
   }
 
-  /// Returns whether a leaf is in both sets.
   const fn meets(&self, other: &Self) -> bool {
     let mut i = 0;
     while i < self.bits.len() {
@@ -720,7 +513,6 @@ impl Marks {
     self.overflow && other.overflow
   }
 
-  /// Returns whether one of the `count` leaves from `first` on is in the set.
   pub(crate) const fn any(&self, first: usize, count: usize) -> bool {
     let (mut i, end) = (first, first + count);
     while i < end {
@@ -760,31 +552,18 @@ pub struct Relation {
   pub(crate) partial: Option<usize>,
   /// The leaves of the target that may receive an invalid value, which a check tests at run time.
   pub(crate) marks: Marks,
-  /// The offset of a part of the target that is not proven in every layout that Rust allows,
-  /// without the `unstable` feature ([`RunKind::Opaque`]).
-  ///
-  /// No check can replace it, since a check would read at a place that the compiler may move.
-  /// Whatever reads the fields of a relation one by one must read this one too. With it, nothing
-  /// is proven.
+  /// The offset of a part of the target that is not proven in every layout, without the `unstable`
+  /// feature ([`RunKind::Opaque`]). No check replaces it, so whatever reads a relation field by
+  /// field must read it.
   pub(crate) unspecified: Option<usize>,
-  /// The leaves of the target whose check would read a byte that may be uninitialized in the
-  /// source.
-  ///
-  /// Such a leaf that the source does not prove is refused where it is found (`uninit`). One that
-  /// the source proves needs no check, since a proof reads nothing, but may be checked all the
-  /// same: where it shares its leaf with an unproven part (the elements of an array), where every
-  /// leaf is marked, or in an enum or a union checked whole. A leaf both in this set and in
-  /// `marks` is refused ([`Relation::settle`]).
-  ///
-  /// This is not `uninit`, which also records a byte that the target requires initialized and that
-  /// no check reads, such as a byte of any value that no rule loads.
+  /// The leaves whose check would read a byte that may be uninitialized in the source. An unproven
+  /// one is refused at once (`uninit`), a proven one only if it is marked ([`Relation::settle`]).
   unreadable: Marks,
   /// The offset of the first such byte that was found, if any.
   unreadable_at: Option<usize>,
 }
 
 impl Relation {
-  /// A relation in which nothing is found yet.
   const NEW: Self = Self {
     uninit: None,
     disjoint: None,
@@ -795,16 +574,14 @@ impl Relation {
     unreadable_at: None,
   };
 
-  /// Records `pos` as a part that is not proven in every layout, if none is recorded yet.
   const fn unspecified(&mut self, pos: usize) {
     if self.unspecified.is_none() {
       self.unspecified = Some(pos);
     }
   }
 
-  /// Marks the leaf `leaf`, which is at `pos`, to be checked at run time.
-  ///
-  /// `pos` is recorded as `partial` if nothing is recorded there yet.
+  /// Marks `leaf`, at `pos`, to be checked at run time, and records `pos` as `partial` if it is the
+  /// first.
   const fn mark(&mut self, leaf: usize, pos: usize) {
     self.marks.set(leaf);
     if self.partial.is_none() {
@@ -812,8 +589,6 @@ impl Relation {
     }
   }
 
-  /// Records `pos` as a byte that the target requires to be initialized and that may be padding
-  /// in the source, if none is recorded yet.
   const fn uninit(&mut self, pos: usize) {
     if self.uninit.is_none() {
       self.uninit = Some(pos);
@@ -837,10 +612,8 @@ impl Relation {
     }
   }
 
-  /// Records the first unreadable byte as `uninit` if a leaf that is marked must not be read.
-  ///
-  /// This is the last step of an analysis whose marks tell the validation what to check. Before
-  /// it, a leaf may still be marked.
+  /// Records the first unreadable byte as `uninit` if a marked leaf must not be read. It is the
+  /// last step of an analysis, since a leaf may be marked until then.
   const fn settle(&mut self) {
     if let Some(pos) = self.unreadable_at
       && self.marks.meets(&self.unreadable)
@@ -859,10 +632,8 @@ impl Relation {
   }
 }
 
-/// Relates the first `end` bytes of `a` and `b`.
-///
-/// `end` is `usize::MAX` for all the bytes, however many. `checked` tells which rules of `b` may
-/// be checked at run time. The bytes that these rules read must be initialized.
+/// Relates the first `end` bytes of `a` and `b`, all of them if `end` is `usize::MAX`, with the
+/// rules of `b` that `checked` allows checked, whose bytes must be initialized.
 pub const fn relate(
   a: &'static Layout,
   b: &'static Layout,
@@ -872,18 +643,14 @@ pub const fn relate(
   relate_at(a, 0, b, 0, 0, end, checked)
 }
 
-/// Relates the bytes `start..end` of `a`, which starts at `base_a`, and of `b`, which starts at
-/// `base_b`.
-///
-/// `end` may be `usize::MAX`. Offsets, those of the returned [`Relation`] included, count from the
-/// start of the outermost layout. This relates a target to the end of a source (`b` at
-/// `size(a) - size(b)`), and the part of a source that a `&mut` covers to that target (`a` there)
-/// ("Shifted relations" in the module documentation).
+/// Relates the bytes `start..end` of `a`, at `base_a`, and of `b`, at `base_b`, with offsets from
+/// the start of the outermost layout ([Shifted relations](crate::analysis#shifted-relations)).
+/// `end` may be `usize::MAX`.
 ///
 /// # Panics
 ///
-/// Panics if `checked` is not [`Checked::No`] and `base_a` is not 0. `a` must start at 0 then,
-/// since [`Cursor::padding_is_read`] looks for what `a` has at the offsets of `b`.
+/// Panics if `checked` is not [`Checked::No`] and `base_a` is not 0
+/// ([`Cursor::padding_is_read`]).
 pub const fn relate_at(
   a: &'static Layout,
   base_a: usize,
@@ -896,11 +663,9 @@ pub const fn relate_at(
   relate_with(a, base_a, b, base_b, start, end, checked, &Known::NONE)
 }
 
-/// Relates `a` and `b` as [`relate_at`] does, knowing what the source holds at some bytes.
-///
-/// A string that the target ends with and that starts at `end` is empty, and the range does not
-/// reach it. No value of the source is valid for it if its automaton does not accept the empty
-/// string.
+/// Relates `a` and `b` as [`relate_at`] does, knowing what the source holds at some bytes. A
+/// string that the target ends with at `end` is empty, so no source is valid if its automaton
+/// rejects the empty string.
 #[expect(clippy::too_many_arguments, reason = "the arguments of `relate_at`, and what is known")]
 const fn relate_with(
   a: &'static Layout,
@@ -956,21 +721,10 @@ const fn relate_with(
   relation
 }
 
-/// Returns the offset of the first byte in `start..end` that a marked check of `target` reads, and
-/// that the compiler may move in `source`.
-///
-/// `target` is at `base_b`, with its first leaf `leaf`, and `source` at `base_a`. The checks are
-/// those of a part of `target` that `marks` has, rules included ([`analyze`], [`analyze_tail`]). A
-/// byte may move if it is in a part of `source` that is not ordered ([`moves`]), where in another
-/// layout the check would read another part of the same value, and might answer otherwise.
-///
-/// The elements of an array share their leaves, so each one is checked if one is. Where the source
-/// has elements of the same size at the same places, the first element tells of every one;
-/// otherwise any byte under the array counts, which may find a byte that no check reads. Within a
-/// variant of an enum, only the source values that have its `tag` are read ([`moves`]).
-///
-/// The rule is general: puns where every order would give the same answer, such as `(u8, u8)`
-/// reinterpreted as `[bool; 2]`, are not looked for, and their bytes are reported too.
+/// Returns the first byte in `start..end` that a marked check of `target`, at `base_b` with its
+/// first leaf `leaf`, reads and that may move in `source`, at `base_a` ([`moves`]), counted as
+/// [What a check may read](crate::reference::layouts#what-a-check-may-read) says. Under an array
+/// whose elements the source does not match, every byte counts.
 #[expect(clippy::too_many_arguments, reason = "two layouts where they are, the bytes, the tag")]
 const fn reads_moved(
   source: &'static Layout,
@@ -1050,18 +804,15 @@ const fn reads_moved(
 struct Tag {
   /// The offset of the tag from the start of the outermost of the source and the target.
   at: usize,
-  /// The size of the tag.
   size: usize,
-  /// The byte order of the tag.
   endian: Endian,
   /// The values of the tag of the variant that the check reads.
   tags: Tags,
 }
 
-/// Returns whether a byte in `start..end` of `source`, at `base`, is in a part that the compiler
-/// may move: one that is not [`ordered`](crate::layout::Stable::ordered). Where `tag` is at the
-/// place of an enum tag in `source`, only the variants whose tags meet those of `tag` count, since
-/// a check reads no further for the others. With the `unstable` feature, nothing moves.
+/// Returns whether a byte in `start..end` of `source`, at `base`, is in a part that is not
+/// [`ordered`](crate::layout::Stable::ordered). Under an enum tag at the place of `tag`, only the
+/// variants whose tags meet those of `tag` count. With the `unstable` feature, nothing moves.
 const fn moves(source: &Layout, base: usize, start: usize, end: usize, tag: Option<Tag>) -> bool {
   let (lo, hi) = (max(start, base), min(end, extent_end(source, base)));
   if !STRICT || lo >= hi {
@@ -1124,11 +875,8 @@ const fn moves(source: &Layout, base: usize, start: usize, end: usize, tag: Opti
   }
 }
 
-/// Returns the element of the slice that `layout`, at `base`, ends with, and where the slice
-/// starts, if `layout` ends with one.
-///
-/// The slice is the last field of a struct, or of a struct that is the last field, at any depth.
-/// A string is not a slice: its bytes are not elements.
+/// Returns the element and the start of the slice that `layout`, at `base`, ends with, at any
+/// depth of last fields. A string is not a slice.
 const fn tail_slice(layout: &'static Layout, base: usize) -> Option<(&'static Layout, usize)> {
   match layout.kind {
     Kind::Slice(elem) => Some((elem, base)),
@@ -1145,33 +893,26 @@ const fn extent_end(layout: &Layout, base: usize) -> usize {
   if layout.unsized_ { usize::MAX } else { base + layout.size }
 }
 
-/// Returns whether the comparison of the sizes of `a` and `b` is the same in every layout that
-/// Rust allows.
-///
-/// It is if both sizes are the same in every layout, or if `a` and `b` are the same type. With
-/// the `unstable` feature, the result is `true`.
+/// Returns whether the comparison of the sizes of `a` and `b` is the same in every layout that Rust
+/// allows: both sizes are, `a` and `b` are the same type, or the `unstable` feature is on.
 const fn sizes_kept(a: &'static Layout, b: &'static Layout) -> bool {
   !STRICT || (a.stable.size && b.stable.size) || same_type(a, b)
 }
 
-/// Returns whether `a` and `b` are the layouts of the same type.
-///
-/// A type has one layout in a program. Its identity and its layout must both be equal.
+/// Returns whether `a` and `b` are the layouts of the same type: both their identities and their
+/// layouts are equal.
 const fn same_type(a: &Layout, b: &Layout) -> bool {
   a.id.equals(&b.id) && a.equals(b)
 }
 
-/// Returns whether `a` and `b` are the same layout in every layout that Rust allows: the same as
-/// `rustc` chose them, and, without the `unstable` feature, with what Rust leaves to the compiler
-/// in them of the same type, since two types of the same fields may be arranged alike by one
-/// compiler and otherwise by the next.
+/// Returns whether `a` and `b` are equal as `rustc` chose them and, without the `unstable`
+/// feature, their unspecified parts are of [one type](crate::reference::layouts#the-same-type).
 const fn equal(a: &Layout, b: &Layout) -> bool {
   a.equals(b) && (!STRICT || alike(a, b))
 }
 
-/// Returns whether what Rust leaves to the compiler in `a` and `b` is of the same type.
-///
-/// `a` and `b` are two layouts that are the same as `rustc` chose them.
+/// Returns whether what Rust leaves to the compiler in `a` and `b`, two layouts equal as `rustc`
+/// chose them, is of the same type.
 const fn alike(a: &Layout, b: &Layout) -> bool {
   if a.stable.deep && b.stable.deep {
     return true;
@@ -1205,10 +946,8 @@ const fn alike(a: &Layout, b: &Layout) -> bool {
   }
 }
 
-/// Relates `a` and `b` over `pos..end`, and records what it finds in `out`.
-///
-/// Returns `true` if this settles everything after `end` too, because what follows repeats forever,
-/// or a pattern goes on until the end.
+/// Relates `a` and `b` over `pos..end` into `out`, and returns `true` if this settles all that
+/// follows, which repeats forever or is a pattern to the end.
 const fn relate_range(
   a: &mut Cursor,
   b: &mut Cursor,
@@ -1372,29 +1111,20 @@ const fn relate_range(
   false
 }
 
-/// The most places at which [`relate_fields`] relates the fields of a struct with a source.
-///
-/// Past them, the struct only proves itself.
+/// The most places at which [`relate_fields`] relates the fields of a struct, past which the
+/// struct only proves itself.
 const PLACES: usize = 1024;
 
-/// Returns whether the source `a` proves `target` at `pos` in every order of its fields, and the
-/// offset of a byte that a check of a field would read and that may be uninitialized in the
-/// source, if there is one ([`Relation::unreadable`]).
+/// Returns whether `a` proves the opaque struct or tuple `target`, of a size that Rust specifies,
+/// at `pos` in every order of its fields, and the first byte that a check of a field would read
+/// from padding.
 ///
-/// `target` is a struct or a tuple of the `Rust` representation, whose size Rust specifies but not
-/// the order of its fields ([`RunKind::Opaque`]), so a field must be proven everywhere it may be.
-/// A struct is valid if each of its fields is valid at its place ([A value whose fields are
-/// valid](crate::reference::what_puns_relies_on#a-value-whose-fields-are-valid)), so the source
-/// proves it in every order if, and only if, it proves each field at each offset that the field
-/// has in some order. This is exact, and no order is tried. The offsets taken are all those that
-/// the field may have, the multiples of its alignment where it fits, or, where no order needs
-/// padding because every size is a multiple of every alignment, the multiples of the greatest
-/// common divisor of the sizes, since every sum of sizes is one. Some of these offsets are in no
-/// order, such as the second byte of a `(bool, [u8; 3])`, so more is required, never less.
-///
-/// Nothing is left to check at run time, since a check would read where the compiler may not have
-/// put the field. The relation fails for a field that the source does not prove somewhere, for a
-/// rule, which names fields, and past [`PLACES`] places.
+/// A struct is valid if each field is ([A value whose fields are
+/// valid](crate::reference::soundness#a-value-whose-fields-are-valid)), so proving each field at
+/// each offset that it may have is exact: the multiples of its alignment, or, where no order needs
+/// padding, of the greatest common divisor of the sizes. Some are in no order, such as the second
+/// byte of a `(bool, [u8; 3])`, so more is required, never less. It fails for a rule, and past
+/// [`PLACES`].
 const fn relate_fields(
   a: &Cursor,
   b: &Cursor,
@@ -1444,14 +1174,10 @@ const fn relate_fields(
   (proven, unreadable)
 }
 
-/// Relates the enum `a` with the enum `b`, both at `pos`, variant by variant.
-///
-/// Each variant of `a` is related, as two structs, with the variants of `b` whose tags are its
-/// tags, knowing that the tag is one of both. A variant of `a` is proven if all its tags are of one
-/// variant of `b`, which it proves. If a variant of `a` is not proven, the enum is marked, and
-/// checked whole at run time. Returns `true` at once if `a` and `b` are the same layout
-/// ([`equal`]), and `false`, having done nothing, if either is a union, if `a` is smaller than `b`,
-/// or if their tags differ in place, size or byte order.
+/// Relates the enums `a` and `b` at `pos` variant by variant: a variant of `a` is proven if all
+/// its tags are of one variant of `b`, which it proves, and `b` is marked otherwise. Returns `true`
+/// at once if they are [`equal`], and `false`, having done nothing, if either is a union, `a` is
+/// smaller, or their tags differ in place, size or byte order.
 const fn relate_enums(
   a: &'static Layout,
   b: &'static Layout,
@@ -1538,20 +1264,10 @@ const fn relate_enums(
   true
 }
 
-/// Relates what the source `a` holds at `pos` with the enum `b` there, which an enum of the source
-/// did not prove.
-///
-/// The tag of `b` is related as a scalar ([`tag_values`]). Each variant whose tags the source may
-/// hold there is related with what the source holds over the bytes of the enum, knowing that the
-/// tag is one of those tags, which then prove a niche of the variant.
-///
-/// The enum is proven if every value that the source may hold at the tag is the tag of a variant
-/// that has values, and each such variant is proven; otherwise it is marked, and checked whole at
-/// run time. A byte that a variant requires initialized must be initialized in the source, if the
-/// source may be that variant. A tag that may be padding in the source is recorded, since no value
-/// of the source is then this enum.
-///
-/// Returns `false`, having done nothing, if `b` is a union.
+/// Relates what the source `a` holds at `pos` with the enum `b`, which no source enum proved: each
+/// variant whose tags the source may hold ([`tag_values`]) knowing its tag, which proves its niche.
+/// `b` is marked unless each such tag is that of a proven variant with values, and a tag that may
+/// be padding is recorded. Returns `false`, having done nothing, if `b` is a union.
 const fn relate_enum_from(
   a: &Cursor,
   b: &'static Layout,
@@ -1615,13 +1331,9 @@ const fn relate_enum_from(
   true
 }
 
-/// Relates what the source `a` holds at `pos` with the union `b` there, which the same union of
-/// the source did not prove.
-///
-/// The union is proven if the source proves one of its fields. Otherwise it is checked at run
-/// time, field by field, unless a field requires initialized a byte that may be padding in the
-/// source, which is refused and recorded in [`Relation::uninit`]. Returns `false`, having done
-/// nothing, if `b` is not a union.
+/// Relates what the source `a` holds at `pos` with the union `b`, which the same union did not
+/// prove: by one field, or else checked up to the first field that holds no requirement
+/// ([`Layout::holds_requirement`]). Returns `false`, having done nothing, if `b` is not a union.
 const fn relate_union_from(
   a: &Cursor,
   b: &'static Layout,
@@ -1696,14 +1408,8 @@ const fn relate_union_from(
 }
 
 /// Returns the values that the source `a` may hold at `start`, where a target has the scalar
-/// `tag`, as an integer of the byte order of `tag`.
-///
-/// These are the first of the following that applies:
-///
-/// - The values `known` there, as one range that holds them. They are the tag of an enum that
-///   holds this one in a niche.
-/// - What a scalar of the source of the same size and byte order is known to be.
-/// - Any value.
+/// `tag`, in its byte order: the values `known` there, of an enum that holds this one in a niche,
+/// as one range; else what a source scalar of the same size and byte order holds; else any value.
 ///
 /// # Errors
 ///
@@ -1764,7 +1470,6 @@ const fn all_tags(values: &Tags, variants: &[crate::layout::Variant]) -> bool {
   true
 }
 
-/// No repetition, to fill arrays of [`Repeat`].
 const NO: Repeat = Repeat { stride: 0, end: 0, run: false, id: (0, 0) };
 
 /// What the analysis may skip of repeated bytes.
@@ -1783,18 +1488,10 @@ enum Skip {
 
 /// Returns a period of both layouts at `pos`, if there is one.
 ///
-/// `b` must be at the start of an element of a repetition. The analysis is made of what happens to
-/// each run of `b`, so a period must not cut one, nor an enum or a union of `b`, which is related
-/// whole ([`relate_enums`], [`relate_union_from`], [`relate_enum_from`]). So a run of padding or of
-/// bytes of any value in one, such as a tag that accepts every value, is not a repetition, while an
-/// element of an array of `b` holds its enums whole. `a` only has to be inside a repetition,
-/// because what lies under a run of `b` a period later is the same, even if the period cuts runs
-/// of `a`. A period is taken if it repeats forever or at least twice before `end`. The outermost
-/// repetitions are tried first, since they skip the most.
-///
-/// What is known of a tag ([`Cursor::known`]) holds of its own bytes, not of the bytes a period
-/// later, so bytes that hold it, such as the first element of an array that holds a niche, are not
-/// a period: what they prove, the next ones may not.
+/// `b` must be at the start of an element, and a period must not cut a run, an enum or a union of
+/// `b`. `a` need only be inside a repetition, since what lies under a run of `b` a period later is
+/// the same. A period is taken if it repeats forever or at least twice before `end`, the outermost
+/// first, and never over a known tag ([`Cursor::known`]), which the next bytes may not hold.
 const fn find_skip(
   a: &Cursor,
   b: &Cursor,
@@ -1842,12 +1539,10 @@ const fn find_skip(
   Skip::No
 }
 
-/// Returns the greater of `a` and `b`.
 const fn max(a: usize, b: usize) -> usize {
   if a > b { a } else { b }
 }
 
-/// Returns the lesser of `a` and `b`.
 const fn min(a: usize, b: usize) -> usize {
   if a < b { a } else { b }
 }
@@ -1883,7 +1578,6 @@ pub enum Rel {
 /// What the source `a` has under some bytes of a scalar of the target `b`.
 #[derive(Copy, Clone)]
 struct Piece {
-  /// The kind of the bytes.
   kind: RunKind,
   /// The first byte, as an offset in the scalar of `b`.
   from: usize,
@@ -1893,14 +1587,12 @@ struct Piece {
   skip: usize,
 }
 
-/// Returns the pieces of what `a` has over `start..end`, and their number.
-///
-/// An opaque part of the source is what every layout of it has ([`RunKind::seen`]).
+/// Returns the pieces of what `a` has over `start..end`, an opaque part as what every layout of it
+/// has ([`RunKind::seen`]).
 ///
 /// # Panics
 ///
-/// Panics if there are more than 16 pieces, which cannot happen if `end - start` is at most 16,
-/// the size of the largest scalar.
+/// Panics past 16 pieces, which a scalar of at most 16 bytes never has.
 const fn gather(a: &mut Cursor, start: usize, end: usize) -> ([Piece; 16], usize) {
   let mut pieces = [Piece { kind: RunKind::Any, from: 0, to: 0, skip: 0 }; 16];
   let (mut len, mut pos) = (0, start);
@@ -1915,16 +1607,14 @@ const fn gather(a: &mut Cursor, start: usize, end: usize) -> ([Piece; 16], usize
   (pieces, len)
 }
 
-/// Returns the relation of the values that the first `len` `pieces` may hold with the values that
-/// `spec` accepts.
-///
-/// The answer is exact, whatever the alignment and the byte orders of the pieces, but past a budget
-/// of computation that is not reached in practice, it is [`Rel::Overlap`]. A restriction that the
-/// type system does not enforce (`valid(..)`) only proves a restriction of the same kind.
+/// Returns the relation of the values that the first `len` `pieces` may hold with those that
+/// `spec` accepts. It is exact whatever the alignments and byte orders, but [`Rel::Overlap`] past
+/// a budget that is not reached in practice. A `valid(..)` restriction only proves a restriction of
+/// the same kind.
 ///
 /// # Errors
 ///
-/// Returns `None` if one of the pieces may be uninitialized.
+/// Returns `None` if a piece may be uninitialized.
 const fn atom_relation(pieces: &[Piece; 16], len: usize, spec: &Spec) -> Option<Rel> {
   let ranges = match spec.valid {
     Valid::In(ranges) => ranges,
@@ -1997,20 +1687,13 @@ pub const fn relate_ranges(a: &[(u128, u128)], b: &[(u128, u128)]) -> Rel {
   }
 }
 
-/// The values that the pieces may hold, as a union of boxes, related to the values of a scalar.
-///
-/// A box is a set of byte strings given by a range for each byte, which does not depend on any
-/// byte order. A range of integers splits into at most `2 * size - 1` boxes ([`digit_box`]).
-/// What a box has in common with a range of integers of the scalar is found without enumerating
-/// anything ([`box_meets`]).
+/// The values that the pieces may hold, as boxes, related to the values of a scalar. A box is a
+/// range for each byte, whatever the byte order, and a range of integers splits into at most
+/// `2 * size - 1` of them ([`digit_box`], [`box_meets`]).
 struct Boxes<'a> {
-  /// The pieces of the source, of which the first `len` are used.
   pieces: &'a [Piece; 16],
-  /// The number of pieces.
   len: usize,
-  /// The scalar of the target.
   spec: &'a Spec,
-  /// The valid values of the scalar.
   ranges: &'a [(u128, u128)],
   /// Whether some values of the pieces are not valid for the scalar.
   escapes: bool,
@@ -2021,10 +1704,8 @@ struct Boxes<'a> {
 }
 
 impl Boxes<'_> {
-  /// Checks each box of the pieces from the `index`th on, given a box of the pieces before.
-  ///
-  /// The box `lo..=hi` is a range for each byte of the scalar, in memory order. The search stops
-  /// once both `escapes` and `meets` are set.
+  /// Checks each box of the pieces from the `index`th on, after the box `lo..=hi` of the pieces
+  /// before, a range for each byte in memory order, until both `escapes` and `meets` are set.
   const fn explore(&mut self, index: usize, lo: &mut [u8; 16], hi: &mut [u8; 16]) {
     if self.escapes && self.meets {
       return;
@@ -2063,7 +1744,6 @@ impl Boxes<'_> {
     }
   }
 
-  /// Updates `escapes` and `meets` with the box `lo..=hi` of the pieces.
   const fn check(&mut self, lo: &[u8; 16], hi: &[u8; 16]) {
     if self.budget == 0 {
       (self.escapes, self.meets) = (true, true);
@@ -2113,21 +1793,17 @@ const fn first_difference(lo: u128, hi: u128, size: usize) -> usize {
   i
 }
 
-/// Returns the number of boxes that `lo..=hi` splits into ([`digit_box`]).
 const fn box_count(lo: u128, hi: u128, size: usize) -> usize {
   let p = first_difference(lo, hi, size);
   if p + 1 >= size { 1 } else { 1 + 2 * (size - 1 - p) }
 }
 
-/// Returns the `index`th box of the split of `lo..=hi`, or `None` if that box is empty.
+/// Returns the `index`th box of the split of `lo..=hi`, or `None` if it is empty.
 ///
-/// A box is a range for each digit, most significant first. With `p` the first digit that
-/// differs between `lo` and `hi`, the numbers of `lo..=hi` are the following:
-///
-/// - The numbers whose digit `p` is strictly between those of `lo` and `hi`: the first box.
-/// - The numbers that start like `lo` up to a digit `q > p`, which is greater: a box for each `q`.
-/// - The numbers that start like `hi` up to a digit `q > p`, which is less: a box for each `q`.
-/// - `lo` and `hi` themselves, which are in the boxes of the last digit.
+/// A box is a range for each digit, most significant first. With `p` the first digit where `lo`
+/// and `hi` differ, the boxes are: the numbers whose digit `p` is strictly between theirs; for each
+/// digit `q > p`, those that start as `lo` up to `q` and are greater there; the same below `hi`;
+/// and `lo` and `hi`, in the boxes of the last digit.
 const fn digit_box(lo: u128, hi: u128, size: usize, index: usize) -> Option<([u8; 16], [u8; 16])> {
   let p = first_difference(lo, hi, size);
   let (mut box_lo, mut box_hi) = ([0; 16], [0xff; 16]);
@@ -2222,15 +1898,10 @@ const fn box_meets(lo: &[u8; 16], hi: &[u8; 16], size: usize, start: u128, end: 
 
 /// Relates what `a` has from `pos` with the pattern `dfa` of the target, whose leaf is `leaf`.
 ///
-/// The automaton runs over the runs of `a`, with a set of states. The rest of an array or a slice
-/// of `a` is skipped as soon as one of its elements leaves the set as it found it. The pattern is
-/// marked if a string of the source may not be accepted, or past a budget of runs. A byte that may
-/// be padding under the pattern is recorded as read from padding, whether or not the automaton
-/// reaches it, since the check of the pattern reads it all ([`mark_pattern`]).
-///
-/// The source may end wherever its slice may, and from the end of its sized part where it ends with
-/// bytes of any value, which are one run without elements: the automaton must accept there, before
-/// the first byte as after each one.
+/// The automaton runs a set of states over the runs of `a`, and skips the rest of a repetition
+/// once an element leaves the set unchanged. It must accept wherever the source may end, before
+/// its first byte included. The pattern is marked where it may not, or past a budget of runs, and
+/// a byte under it that may be padding is read from padding ([`mark_pattern`]).
 const fn pattern_target(
   a: &mut Cursor,
   dfa: &'static Dfa,
@@ -2356,9 +2027,9 @@ const fn pattern_target(
   }
 }
 
-/// Marks the pattern of the target, whose leaf is `leaf`, where [`pattern_target`] stops at `pos`,
-/// and records the first byte of `a` from `pos` to `end` that may be uninitialized: the check of
-/// the pattern reads every byte of it, past `pos` too, so such a byte is read from padding.
+/// Marks the pattern of the target, whose leaf is `leaf`, where [`pattern_target`] stops at
+/// `pos`, and records the first byte of `a` in `pos..end` that may be uninitialized, which its
+/// check reads.
 const fn mark_pattern(a: &mut Cursor, leaf: usize, pos: usize, end: usize, out: &mut Relation) {
   out.mark(leaf, pos);
   if let Some(at) = uninit_from(a, pos, end, &Known::NONE) {
@@ -2409,10 +2080,8 @@ const fn pattern_product(a: &Dfa, from_a: u64, b: &Dfa, from_b: u64) -> bool {
 // -------------------------------------------------------------------------------------------------
 // Rules
 
-/// Marks the rules of the structs of `target`, at `base` from the start of `source` and with its
-/// first leaf `leaf`, that `source` does not prove: each rule on its own, at its leaf
-/// ([`proves_rule`]), and the rules of the elements of an array all at once ([`same_elements`]),
-/// as "Rules" in the module documentation says.
+/// Marks the rules of `target`, at `base` with its first leaf `leaf`, that `source` does not prove
+/// ([`proves_rule`]), those of array elements at once ([`same_elements`]).
 const fn mark_rules(
   source: &'static Layout,
   target: &'static Layout,
@@ -2452,8 +2121,6 @@ const fn mark_rules(
   }
 }
 
-/// Marks the rules of every struct of `target`, which is at `base` and whose first leaf is
-/// `leaf`.
 const fn mark_all_rules(target: &'static Layout, base: usize, leaf: usize, out: &mut Relation) {
   if !target.has_rules {
     return;
@@ -2476,13 +2143,9 @@ const fn mark_all_rules(target: &'static Layout, base: usize, leaf: usize, out: 
   }
 }
 
-/// Returns whether `source` has, at `offset`, a struct that has the rule `r` of the struct
-/// `target`: the same function of the same bytes, in a struct of the same extent with the same
-/// rule, after the same aims at the cursor if it is one ([`Layout::same_extent`],
-/// [`Layout::has_rule`]), which then holds of the target if it holds of the source. The fields are
-/// not compared, since those of the target are related to the source as any other. Without the
-/// `unstable` feature, both structs must have a layout that Rust specifies, or be the same type,
-/// and nothing is looked for inside a part of the source whose layout Rust leaves to the compiler.
+/// Returns whether `source` has, at `offset`, a struct with the rule `r` of the struct `target`
+/// ([Why the pair decides](crate::reference::how_puns_decides#why-the-pair-decides),
+/// [`Layout::same_extent`], [`Layout::has_rule`]). Nothing is looked for inside an opaque part.
 const fn proves_rule(
   source: &'static Layout,
   offset: usize,
@@ -2524,7 +2187,6 @@ const fn proves_rule(
   }
 }
 
-/// Returns whether `source` has, at `offset`, every rule of the struct `target` ([`proves_rule`]).
 const fn proves_rules(source: &'static Layout, offset: usize, target: &'static Layout) -> bool {
   let mut r = 0;
   while r < target.rules().len() {
@@ -2536,11 +2198,9 @@ const fn proves_rules(source: &'static Layout, offset: usize, target: &'static L
   true
 }
 
-/// Returns whether `source` has, at `offset`, at least as many elements as the array or slice
-/// `target`, of the same element size, starting where an element of an array or a slice starts,
-/// so that each element of the target is at the same place in an element of the source as the
-/// first one is. Without the `unstable` feature, nothing is looked for inside a part of the source
-/// whose layout Rust leaves to the compiler.
+/// Returns whether `source` has, at `offset`, at least as many elements of the same size as the
+/// array or slice `target`, from the start of an element. Nothing is looked for inside an opaque
+/// part.
 const fn same_elements(source: &'static Layout, offset: usize, target: &'static Layout) -> bool {
   // Rust leaves to the compiler where the parts of the source are, so nothing is looked for in it.
   if STRICT && !source.stable.fixed {
@@ -2579,9 +2239,8 @@ const fn same_elements(source: &'static Layout, offset: usize, target: &'static 
   }
 }
 
-/// Returns whether `source` has, at `offset`, the very thing that `target` is.
-///
-/// This is the same layout ([`equal`]), or at least as many elements of the same layout.
+/// Returns whether `source` has, at `offset`, the same layout as `target` ([`equal`]), or at
+/// least as many elements of the same layout.
 const fn covered(source: &'static Layout, offset: usize, target: &'static Layout) -> bool {
   if offset == 0 {
     if equal(source, target) {
@@ -2625,16 +2284,9 @@ const fn covered(source: &'static Layout, offset: usize, target: &'static Layout
 // -------------------------------------------------------------------------------------------------
 // What a check reads
 
-/// Returns whether a check of every part of a value of `layout` reads only bytes that are
-/// initialized in every value of `layout`, so that a part that the same type proves without
-/// reading it could be checked as well, where something else marks its leaf. It could not if the
-/// check would read:
-///
-/// - The bytes of a union, of which nothing is known. The check of a union tries its fields in
-///   order, and reads nothing where its first field has nothing to check. Any other union counts
-///   as read.
-/// - The padding of a struct, which a rule that reads its bytes reads.
-/// - A scalar that may be uninitialized ([`Spec::maybe_uninit`]).
+/// Returns whether a check of every part of `layout` reads only bytes that each value of it
+/// initializes: no union other than one whose first field checks nothing, no padding that a rule
+/// reads, and no [`Spec::maybe_uninit`] scalar.
 const fn checkable(layout: &'static Layout) -> bool {
   if layout.leaves == 0 {
     return true;
@@ -2677,11 +2329,8 @@ const fn checkable(layout: &'static Layout) -> bool {
   }
 }
 
-/// Returns the offset of the first byte of `start..end` that may be uninitialized in a value of
-/// `source`, which is at `base`.
-///
-/// The bytes that `known` covers are initialized. A part of the source is what the analysis reads
-/// of it ([`Cursor::run_at`], [`RunKind::seen`]).
+/// Returns the first byte of `start..end` that may be uninitialized in a value of `source`, at
+/// `base`, outside `known`, as the analysis reads it ([`RunKind::seen`]).
 const fn uninit_in(
   source: &'static Layout,
   base: usize,
@@ -2693,9 +2342,8 @@ const fn uninit_in(
   uninit_from(&mut cursor, max(start, base), end, known)
 }
 
-/// Returns [`uninit_in`] of the layout of `a`, from `pos`. An element of an array or a slice whose
-/// bytes are all initialized tells of the elements after it, so they are not read one by one, but
-/// what is known is of its own bytes, so it is left out of what an element tells.
+/// Returns [`uninit_in`] of the layout of `a` from `pos`. An initialized element of an array tells
+/// of the next ones, but not of what `known` covers in it.
 const fn uninit_from(a: &mut Cursor, mut pos: usize, end: usize, known: &Known) -> Option<usize> {
   let end = min(end, a.stack[0].end());
   while pos < end {
@@ -2731,20 +2379,10 @@ const fn uninit_from(a: &mut Cursor, mut pos: usize, end: usize, known: &Known) 
   None
 }
 
-/// Records the rules of the structs of `target` that must not be checked, because they read a byte
-/// of their struct that may be uninitialized in `source` ([`Relation::unreadable`]).
-///
-/// `source` is at `base_a`, and `target` at `base`, with its first leaf `leaf`. Only the bytes
-/// before `end` are read. The bytes that `known` covers are initialized.
-///
-/// A rule that reads the bytes of its struct by offset reads all of them: its padding, and what the
-/// source has under a part proven without being read, such as an enum, so every byte of the struct
-/// must then be initialized in the source. Any other rule reads the fields that it loads
-/// ([`rule_uninit`]), which may be bytes of any value that the source leaves uninitialized, such as
-/// a byte of a union. Where the source has elements of the same size at the same place
-/// ([`same_elements`]), the first element of an array tells of each, since they share their
-/// leaves; otherwise each element is looked at, up to [`CUT_ELEMENTS`], and past that every byte
-/// under the array counts.
+/// Records the rules of `target`, at `base` with its first leaf `leaf`, that read a byte before
+/// `end` that may be uninitialized in `source`, at `base_a` ([`Relation::unreadable`],
+/// [`rule_uninit`]). Array elements are told of by the first where [`same_elements`] holds, or else
+/// one by one up to [`CUT_ELEMENTS`], past which every byte under the array counts.
 #[expect(clippy::too_many_arguments, reason = "two layouts where they are, the bytes, the tag")]
 const fn unreadable_rules(
   source: &'static Layout,
@@ -2805,8 +2443,8 @@ const fn unreadable_rules(
   }
 }
 
-/// Records, as rules that must not be checked for the byte at `pos`, the rules of every struct of
-/// `target` that read bytes of their struct ([`rule_reads`]). The first leaf of `target` is `leaf`.
+/// Records the rules of `target`, whose first leaf is `leaf`, that read bytes of their struct
+/// ([`rule_reads`]) as unreadable at `pos`.
 const fn unreadable_all_rules(
   target: &'static Layout,
   leaf: usize,
@@ -2836,13 +2474,10 @@ const fn unreadable_all_rules(
   }
 }
 
-/// Returns the offset of the first byte of the struct at `base` that its rule `rule` reads and
-/// that may be uninitialized in `source`, which is at `base_a`. Only the bytes before `stop` count.
-/// The bytes that `known` covers are initialized.
-///
-/// A rule that reads bytes by offset ([`Rule::reads_bytes`]) reads every byte of the struct. Any
-/// other rule reads the fields that it loads ([`Op::Load`]), in a walk too, and in a branch that
-/// may not be computed.
+/// Returns the first byte of the struct at `base`, before `stop`, that its rule `rule` reads and
+/// that may be uninitialized in `source`, at `base_a`; `known` bytes are initialized. A rule that
+/// reads bytes by offset ([`Rule::reads_bytes`]) reads all of them, and any other the fields that
+/// it loads ([`Op::Load`]), in a walk or a branch too.
 const fn rule_uninit(
   source: &'static Layout,
   base_a: usize,
@@ -2915,7 +2550,6 @@ const fn rule_reads(rule: &Rule) -> bool {
   false
 }
 
-/// Returns whether the expression `ops` loads a field ([`Op::Load`]), in a walk too.
 const fn ops_load(ops: &[Op]) -> bool {
   let mut i = 0;
   while i < ops.len() {
@@ -2943,13 +2577,10 @@ pub enum Exact {
   Never(&'static str),
 }
 
-/// How the [extent](crate::reference::how_puns_decides#layouts-and-rules) of a source maps to the
-/// extent of a target.
-///
-/// The extent of an unsized value is the offset of its slice tail plus the size of that slice.
+/// How the [extent](crate::reference::layouts#padding-and-extent) of a source maps to that of a
+/// target.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Fit {
-  /// Whether the extents are the same.
   pub(crate) exact: Exact,
   /// Whether every source is at least as large as the smallest target.
   pub(crate) shrink: bool,
@@ -2957,16 +2588,11 @@ pub struct Fit {
   pub(crate) end: usize,
 }
 
-/// The reason of [`Exact::Never`] when the source is smaller than the target.
 pub const TOO_SMALL: &str = "the source is smaller than the target";
-/// The reason of [`Exact::Never`] when the source is larger than the target.
 pub const TOO_LARGE: &str = "the source is larger than the target";
-/// The reason of [`Exact::Never`] when no number of elements in the tail of the target makes it the
-/// size of the source.
 pub const UNEVEN: &str =
   "the size of the source cannot be reached with elements of the trailing slice of the target";
 
-/// Returns how the extent of a source of layout `a` maps to the extent of a target of layout `b`.
 pub const fn fit(a: &Layout, b: &Layout) -> Fit {
   let ((sa, ya), (sb, yb)) = ((a.size, a.stride()), (b.size, b.stride()));
   match (ya != 0, yb != 0) {
@@ -3023,7 +2649,6 @@ pub const fn fit(a: &Layout, b: &Layout) -> Fit {
 /// The result of the analysis of a pun.
 #[derive(Copy, Clone)]
 pub struct Analysis {
-  /// How the extents of the source and the target map.
   pub(crate) fit: Fit,
   /// How the values of the source relate to the target.
   ///
@@ -3031,18 +2656,13 @@ pub struct Analysis {
   pub(crate) relation: Relation,
   /// Whether the target is aligned wherever the source is.
   pub(crate) aligned: bool,
-  /// The offset of the target in the source.
-  ///
-  /// It is 0, or, for the last bytes of the source (`tail`), the size of the source minus the
-  /// size of the target.
+  /// The offset of the target in the source: 0, or the size of the source minus that of the target
+  /// for its last bytes (`tail`).
   pub(crate) shift: usize,
 }
 
-/// Analyzes a pun from the first bytes of a source of layout `a` to a target of layout `b`.
-///
-/// If no source fits, even truncated, nothing is related. Without the `unstable` feature, a
-/// marked check that would read a byte that the compiler may move is recorded as `unspecified`
-/// ([`reads_moved`]).
+/// Analyzes a pun from the first bytes of a source of layout `a` to a target of layout `b`. If no
+/// source fits, even truncated, nothing is related.
 pub const fn analyze(a: &'static Layout, b: &'static Layout) -> Analysis {
   let fit = fit(a, b);
   // No source fits, even truncated: there is nothing to relate.
@@ -3059,25 +2679,16 @@ pub const fn analyze(a: &'static Layout, b: &'static Layout) -> Analysis {
   Analysis { fit, relation, aligned: b.align <= a.align, shift: 0 }
 }
 
-/// The reason of [`Exact::Never`] for the last bytes of an unsized source, where they start
-/// depends on its length.
 pub const TAIL_UNSIZED_SOURCE: &str = "the source is unsized: where its last bytes start depends \
                                        on its length, which is only known at run time.\nUse \
                                        `from_tail` to take a value from the end of bytes";
-/// The reason of [`Exact::Never`] for the last bytes of a source as an unsized target, whose
-/// extent cannot be told from the end.
 pub const TAIL_UNSIZED_TARGET: &str =
   "the target is unsized: its extent cannot be found from the end of the source";
 
-/// Analyzes a pun from the last bytes of a source of layout `a` to a target of layout `b`, at
-/// `shift = size(a) - size(b)` in the source. Both must be sized, and the source at least as large
-/// as the target; otherwise the fit says why, and nothing is related.
-///
-/// It checks what [`analyze`] checks of the first bytes: padding under a byte that the target
-/// requires initialized, scalars, patterns, enums and rules. An enum only proves an enum at the
-/// same offset, and a rule only the same rule at the same offset ([`mark_rules`] from `shift`). The
-/// target is aligned if it needs no more alignment than the source, and `shift` is a multiple of
-/// its alignment.
+/// Analyzes a pun from the last bytes of a sized source of layout `a` to a sized target of layout
+/// `b`, at `shift = size(a) - size(b)` ([Shifted relations](crate::analysis#shifted-relations)),
+/// or says in the fit why it cannot. The target is aligned if it needs no more alignment than the
+/// source and `shift` is a multiple of it.
 pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   if a.is_unsized() || b.is_unsized() || a.size < b.size {
     let exact = Exact::Never(match () {
@@ -3104,27 +2715,22 @@ pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   Analysis { fit, relation, aligned, shift }
 }
 
-/// Returns whether [`mutable`] is false because of a layout that Rust leaves to the compiler, which
-/// happens only without the `unstable` feature: what may be written through the `&mut` to `b` is
-/// then not known to be a valid `a` in every layout that Rust allows.
+/// Returns whether the reverse relation of [`mutable`] meets a part with an unspecified layout,
+/// which is possible only without the `unstable` feature.
 pub const fn mutable_unspecified(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
   STRICT
     && !matches!(fit.exact, Exact::Never(_))
     && relate(b, a, fit.end, Checked::No).unspecified.is_some()
 }
 
-/// Returns whether every value written through a `&mut` to the target `b` leaves a valid source
-/// `a`: every value of `b`, padding included, must be a valid `a`, so the reverse relation must be
-/// infallible, which it never is if the extents never match.
+/// Returns whether every value of `b`, padding included, is a valid `a`, as a `&mut` to `b`
+/// requires: the reverse relation is infallible and the extents match.
 pub const fn mutable(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
   !matches!(fit.exact, Exact::Never(_)) && relate(b, a, fit.end, Checked::No).infallible()
 }
 
-/// Why a `&mut` is refused when some values of the target are not valid for the source.
 pub const MUTABLE: &str = "some values of the target are not valid for the source (or are padding \
                            where the source is not), and could be written through the `&mut`";
-/// Why a `&mut` to a part is refused when it covers a part of the source whose layout Rust leaves
-/// to the compiler, without being of the same type.
 pub const PART_UNSPECIFIED: &str = "the `&mut` covers a part of the source with an unspecified \
                                     layout (a struct, a tuple or an enum of the `Rust` \
                                     representation), which only a `&mut` to the same type may \
@@ -3132,32 +2738,23 @@ pub const PART_UNSPECIFIED: &str = "the `&mut` covers a part of the source with 
                                     enable the `unstable` feature of `puns`. A tuple takes no \
                                     `repr`: put a `repr(C)` struct in its place, or take a `&` if \
                                     nothing is written";
-/// Why a `&mut` to a part is refused when a struct of the source that has a rule overlaps it.
 pub const PART_RULE: &str = "a struct of the source that has a rule (a size, a length, an \
                              assertion, a region) overlaps the bytes that the `&mut` covers, and \
                              a write could break the rule";
-/// Why a `&mut` to a part is refused when it covers only a part of an enum of the source.
 pub const PART_ENUM: &str = "an enum of the source is only partly covered by the `&mut`: what its \
                              tag says of the bytes on one side depends on the other";
-/// Why a `&mut` to a part is refused when it covers only a part of a union of the source.
 pub const PART_UNION: &str = "a union of the source is only partly covered by the `&mut`: the \
                               field that its bytes hold depends on the bytes on both sides";
-/// Why a `&mut` to a part is refused when it covers only a part of a string of the source.
 pub const PART_PATTERN: &str = "a string of the source is only partly covered by the `&mut`: what \
                                 is written must be valid with what follows it";
 
-/// Returns why a value written through a `&mut` to the target `b` may leave an invalid source `a`,
-/// or `None` if no value does.
-///
-/// The `&mut` covers the bytes of `a` from `shift`, as many as `fit` says. "Mutable parts" in the
-/// module documentation states the two conditions.
+/// Returns why a value written through a `&mut` to `b`, over the bytes of `a` from `shift` that
+/// `fit` gives, may leave an invalid `a` ([Mutable parts](crate::analysis#mutable-parts)).
 ///
 /// # Errors
 ///
-/// Returns [`MUTABLE`] if a source may be smaller than `b`, or if a value of `b` is not valid for
-/// `a`. Returns the reason of [`cut`] if something of `a` depends on the bytes. Returns the reason
-/// of [`tagged`] if a target that takes as many elements as fit may end within an enum, a union or
-/// a string of `a`.
+/// Returns [`MUTABLE`], the reason of [`cut`], or that of [`tagged`] where a target of as many
+/// elements as fit may end within an enum, a union or a string of `a`.
 pub const fn mutable_part(
   a: &'static Layout,
   b: &'static Layout,
@@ -3183,19 +2780,14 @@ pub const fn mutable_part(
   if relate_at(b, shift, a, 0, shift, end, Checked::No).infallible() { None } else { Some(MUTABLE) }
 }
 
-/// The most elements with rules that are looked at one by one: by [`cut`], in an array that the
-/// bytes of a `&mut` cover in part, past which it refuses, and by [`unreadable_rules`], in an array
-/// whose elements the source does not match, past which it counts every byte under the array. A
-/// period, as in the analysis, would lift this limit.
+/// The most array elements with rules that [`cut`] and [`unreadable_rules`] look at one by one,
+/// past which `cut` refuses and `unreadable_rules` counts every byte under the array. A period, as
+/// in the analysis, would lift this limit.
 const CUT_ELEMENTS: usize = 64;
 
 /// Returns why something of `layout`, at `base`, depends on the bytes `lo..hi` without lying
-/// within them, or `None` if nothing does.
-///
-/// `hi` may be `usize::MAX`. The target `b`, which is written over the bytes, starts at `lo`.
-/// "Mutable parts" in the module documentation says what is cut ([`proves_rules`], the other way),
-/// and "Layouts that Rust leaves to the compiler" what is cut without the `unstable` feature
-/// ([`covered`]).
+/// within them. `hi` may be `usize::MAX`, and the target starts at `lo` ([Mutable
+/// parts](crate::analysis#mutable-parts)).
 const fn cut(
   layout: &'static Layout,
   base: usize,

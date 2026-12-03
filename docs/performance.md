@@ -1,20 +1,19 @@
 # Measured performance
 
-A proven pun compiles to no check, and a checked pun to the checks that the analysis leaves to run
-time ([Proven, checked and refused][how_puns_decides#proven-checked-and-refused]).
+A proven pun compiles to no check, and a checked pun to what the analysis leaves to run time
+([Proven, checked and refused][how_puns_decides#proven-checked-and-refused]).
 
 ## Machine code
 
 The module documentation of [`puns/examples/codegen.rs`][codegen] gives the machine code of its
-functions, how it was measured, and the command that writes it.
+functions, and how it was measured.
 
 ### Compared with `zerocopy` and `bytemuck`
 
-`zerocopy` and `bytemuck` decide what a conversion needs from each type on its own, and a `bool`
-does not accept every byte, so with them `&[Switch]` as `&[bool]` is checked, even when every
-`Switch` is 0 or 1. `puns` proves it from the two types. On 2026-11-21, the functions below were
-compiled with `zerocopy` 0.8.63, `bytemuck` 1.25.2 and `rustc` 1.100.0, for `aarch64-apple-darwin`,
-in a crate of their own built with `lto = true` and `codegen-units = 1`, by
+`zerocopy` and `bytemuck` decide from each type on its own, so with them `&[Switch]` as `&[bool]` is
+checked, though every `Switch` is 0 or 1. `puns` proves it from the two types. On 2026-11-21, these
+functions were compiled with `zerocopy` 0.8.63, `bytemuck` 1.25.2 and `rustc` 1.100.0, for
+`aarch64-apple-darwin`, in a crate of their own with `lto = true` and `codegen-units = 1`, by
 `cargo rustc --release --lib -- --emit asm`. The revision of `puns` is not recorded, and the
 assembly is not in the repository:
 
@@ -44,18 +43,17 @@ pub fn puns_slice(s: &[Switch]) -> &[bool] {
 ```
 
 `zc_slice` compiles to a loop of 9 instructions, and `bm_slice` to one of 10, each comparing every
-byte with 2. `puns_slice` compiles to `ret`. By value, a single `Switch` as a `bool` compiles to
-`ret` with all three, because the optimizer knows that a `Switch` is 0 or 1.
+byte with 2. `puns_slice` compiles to `ret`. By value, a `Switch` as a `bool` compiles to `ret` with
+all three, since the optimizer knows that a `Switch` is 0 or 1.
 
 ## Time
 
-[`puns/benches/checks.rs`][checks] times each check made by `puns` next to the same check written by
-hand, the best of 7 samples of each case in each run. The runs were made by
-`cargo bench -p puns --features unstable --bench checks`, in the `bench` profile of the workspace
-(`opt-level = 3`, LTO, one codegen unit). The output of each run is in
-[`docs/checks-2026-11-21.txt`][record], which names the commit of the library, the version of
-`rustc`, the machine, and the date and the load of each run. The chart and the table below are
-written from it by `cargo xtask checks-chart`.
+[`puns/benches/checks.rs`][checks] times each check of `puns` next to the same check written by
+hand, the best of 7 samples of each case in each run, by
+`cargo bench -p puns --features unstable --bench checks` (`opt-level = 3`, LTO, one codegen unit).
+[`docs/checks-2026-11-21.txt`][record] holds the output of each run, with the commit, the version of
+`rustc`, the machine, the date and the load, and `cargo xtask checks-chart` writes the chart and the
+table from it.
 
 <!-- checks:start -->
 ![The time of each check by puns relative to the same check by hand: from 0.038 to 1.52 times,
@@ -103,47 +101,41 @@ below 1 for 22 of the 33 cases][chart]
 </details>
 <!-- checks:end -->
 
-The size of an IPv4 case is that of its UDP datagram or TCP segment, after the 20 bytes of the IPv4
-header. The IPv6 cases of TCP time only the walk over the extension headers, and the IPv6 case of
-1400 bytes computes a checksum that fails.
+The size of an IPv4 case is that of its UDP datagram or TCP segment, after the 20-byte header. The
+IPv6 cases of TCP time only the walk over the extension headers, and the case of 1400 bytes computes
+a checksum that fails.
 
 The code by hand checks a slice with an iterator, such as `bytes.iter().all(|&b| b <= 1)`. It
-computes CRC-32 and CRC-32C 16 bytes at a time, as `puns` computes every CRC, unless the name of the
-case says a byte at a time. It computes the two CRC-16s a byte at a time with a table, so their rows
-compare two algorithms rather than the cost of the check.
+computes CRC-32 and CRC-32C 16 bytes at a time, as `puns` does, unless the case says a byte at a
+time, and the two CRC-16s a byte at a time with a table, so their rows compare two algorithms.
 
-`puns` checks a slice of small elements in blocks of up to 64 bytes, without a branch inside a
-block. Such an element has 1 to 16 bytes, and is a scalar, an array of at most 16 such elements, or
-a struct of such fields whose rules compute on its fields alone, without a checksum, a CRC, a
-pattern, a walk or a division. An enum with fields is checked one element at a time, so a slice of
-`MaybeFlag`, an enum of the `Rust` representation whose tag is a niche in a `bool`, is slower than
-by hand.
+`puns` checks a slice in blocks of up to 64 bytes without a branch where its elements are 1 to 16
+bytes of scalars, structs and arrays of at most 16 elements, hold no eager aim, and have no rule
+that reads bytes by offset, divides, or computes a variable-length integer, a checksum, a pattern or
+a walk. Other elements, such as an enum with fields, are checked one at a time, so a slice of
+`MaybeFlag`, whose tag is a niche in a `bool`, is slower than by hand.
 
 ## Build time
 
 The time of the analysis grows with the number of fields, variants, ranges of values and states of
-an automaton, and its searches are bounded ([Bounds of the
-analysis][limits#bounds-of-the-analysis]). `cargo xtask build-time`
-([`xtask/src/build_time.rs`][build-time]) builds, in minutes, a crate that uses `puns` in several
-ways, and prints the best of 3 builds of that crate alone, in seconds. These times were measured on
+an automaton ([Bounds of the analysis][how_puns_decides#bounds-of-the-analysis]).
+`cargo xtask build-time` ([`xtask/src/build_time.rs`][build-time]) builds a crate that uses `puns`,
+and prints the best of 3 builds of that crate alone, in seconds. These times were measured on
 2026-11-21, with the library of [#25][pull-25] (commit [`4176671`][commit]), which `main` does not
 hold, `rustc` 1.100.0, on an Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a load average
 between 3.9 and 4.3. The output of these builds is not in the repository.
 
 Each struct has five fields, among them an enum and a `bool`. Reading each of 100 structs from bytes
-adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms for each pair of
-types.
+adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms per pair of types.
 
 | Structs | debug, declared | debug, read | release, declared | release, read |
 |---:|---:|---:|---:|---:|
 | 100 | 0.42 | 2.13 | 0.43 | 1.17 |
 | 200 | 0.75 | 4.19 | 0.77 | 2.24 |
 
-A view compares its variants with each other. Where each starts with a different constant, it tells
-most of them apart by that constant, and its build grows about in proportion to its number of
-variants. Where the values of each variant are also values of the next one, the analysis compares
-more pairs, and the build grows as the square of the number of variants, or faster in a release
-build.
+A view compares its variants with each other. Where each starts with a different constant, its build
+grows about in proportion to its number of variants. Where the values of each variant are also
+values of the next one, it grows as the square of that number, or faster in a release build.
 
 | Variants | distinct, debug | distinct, release | overlapping, debug | overlapping, release |
 |---:|---:|---:|---:|---:|
@@ -156,19 +148,19 @@ build.
 ## Costs
 
 Without a checksum or a walk inside a walk, the time of a check grows in proportion to the size of
-the value, or, for a `size` or `len` rule, to the number of bytes given. A walk takes up to a number
-of steps that grows with that size ([Walks][walks]), so a checksum or another walk inside a walk
-multiplies the time by the size at each level.
+the value, or of the bytes given to a `size` or `len` rule. A walk takes up to a number of steps
+that grows with that size ([Walks][walks]), so a checksum or a walk inside a walk multiplies the
+time by the size at each level.
 
-Each checked pun is code specialized for its two types, and relies on inlining, which a debug build
-mostly does not do, so measure the checks in a release build.
+A checked pun relies on inlining, which a debug build mostly does not do, so measure the checks in a
+release build.
 
 > **Warning:** Walks nest up to 4 deep, so a checksum inside the deepest one takes time in
 > proportion to the fifth power of the size. Limit the size of the untrusted bytes that you read
 > as such a type.
 
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
-[limits#bounds-of-the-analysis]: limits.md#bounds-of-the-analysis
+[how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
 [walks]: rules.md#walks
 [build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.2/xtask/src/build_time.rs
 [checks]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/benches/checks.rs

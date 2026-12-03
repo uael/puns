@@ -9,19 +9,13 @@
 //! [`from_head`]: from_head
 //! [`from_tail`]: from_tail
 //! [`InPlace`]: InPlace
-//! [`layout::Aim`]: layout::Aim
-//! [`layout::Check`]: layout::Check
-//! [`layout::Extent`]: layout::Extent
-//! [`layout::Start`]: layout::Start
-//! [`Pointee`]: Pointee
-//! [`Thin`]: Thin
+//! [`Pointee`]: trait@Pointee
 //! [trait-pun]: trait@Pun
-//! [how_puns_decides#aims]: super::how_puns_decides#aims
-//! [macro@Pun#generic-types]: macro@Pun#generic-types
-//! [limits#bounds-of-the-checks]: super::limits#bounds-of-the-checks
+//! [`Thin`]: Thin
+//! [layouts#the-same-type]: super::layouts#the-same-type
 //! [macro@Pun#aims]: macro@Pun#aims
 //! [macro@Pun#regions]: macro@Pun#regions
-//! [what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: super::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
+//! [rules]: super::rules
 //! [soundness#eager-aims]: super::soundness#eager-aims
 #![doc = include_str!("../../docs/aims.md")]
 

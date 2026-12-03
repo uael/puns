@@ -7,7 +7,7 @@ error[E0080]: evaluation panicked: a rule reads the unsigned integer fields of i
 7 | #[pun(assert(x + 1 > 0))]
   |              ^ evaluation of `_::<impl puns::Pun for Signed>::LAYOUT::{constant#1}` failed inside this call
   |
-note: inside `Op::load::<i8>`
+note: inside `puns::layout::Op::load::<i8>`
  --> $RUST/core/src/panic.rs
   |
   = note: the failure occurred here
@@ -39,7 +39,7 @@ error[E0080]: evaluation panicked: a rule reads the unsigned integer fields of i
 14 | #[pun(assert(x > 0))]
    |              ^ evaluation of `_::<impl puns::Pun for Float>::LAYOUT::{constant#1}` failed inside this call
    |
-note: inside `Op::load::<f32>`
+note: inside `puns::layout::Op::load::<f32>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -71,7 +71,7 @@ error[E0080]: evaluation panicked: a rule reads the unsigned integer fields of i
 21 | #[pun(assert(x == 1))]
    |              ^ evaluation of `_::<impl puns::Pun for Bool>::LAYOUT::{constant#1}` failed inside this call
    |
-note: inside `Op::load::<bool>`
+note: inside `puns::layout::Op::load::<bool>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
@@ -103,7 +103,7 @@ error[E0080]: evaluation panicked: a rule casts the integer fields of its struct
 28 | #[pun(assert(x as u128 > 0))]
    |              ^ evaluation of `_::<impl puns::Pun for CastFloat>::LAYOUT::{constant#1}` failed inside this call
    |
-note: inside `Op::load_as::<f32>`
+note: inside `puns::layout::Op::load_as::<f32>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
