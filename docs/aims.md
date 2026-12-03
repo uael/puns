@@ -107,23 +107,23 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is
 [`tests/support/aims.rs`][support] declares a self-relative pointer this way, as `nearest` does.
 
 [`nearest`]: https://docs.rs/nearest
-[support]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/tests/support/aims.rs
+[support]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns/tests/support/aims.rs
 [`recursion_limit`]: https://doc.rust-lang.org/1.99.0/reference/attributes/limits.html#r-attributes.limits.recursion_limit
 
-[`AIM_PARTS`]: https://docs.rs/puns/0.3.0-beta.2/puns/constant.AIM_PARTS.html
-[`AimOf`]: https://docs.rs/puns/0.3.0-beta.2/puns/struct.AimOf.html
-[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.aim_mut.html
-[`Error::Limit`]: https://docs.rs/puns/0.3.0-beta.2/puns/enum.Error.html#variant.Limit
-[`Error::Validity`]: https://docs.rs/puns/0.3.0-beta.2/puns/enum.Error.html#variant.Validity
-[`from_bytes`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_bytes.html
-[`from_head`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_head.html
-[`from_tail`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_tail.html
-[`InPlace`]: https://docs.rs/puns/0.3.0-beta.2/puns/struct.InPlace.html
-[`Pointee`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pointee.html
-[trait-pun]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
-[`Thin`]: https://docs.rs/puns/0.3.0-beta.2/puns/struct.Thin.html
+[`AIM_PARTS`]: https://docs.rs/puns/0.3.0-beta.3/puns/constant.AIM_PARTS.html
+[`AimOf`]: https://docs.rs/puns/0.3.0-beta.3/puns/struct.AimOf.html
+[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.aim_mut.html
+[`Error::Limit`]: https://docs.rs/puns/0.3.0-beta.3/puns/enum.Error.html#variant.Limit
+[`Error::Validity`]: https://docs.rs/puns/0.3.0-beta.3/puns/enum.Error.html#variant.Validity
+[`from_bytes`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.from_bytes.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.from_head.html
+[`from_tail`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.from_tail.html
+[`InPlace`]: https://docs.rs/puns/0.3.0-beta.3/puns/struct.InPlace.html
+[`Pointee`]: https://docs.rs/puns/0.3.0-beta.3/puns/trait.Pointee.html
+[trait-pun]: https://docs.rs/puns/0.3.0-beta.3/puns/trait.Pun.html
+[`Thin`]: https://docs.rs/puns/0.3.0-beta.3/puns/struct.Thin.html
 [layouts#the-same-type]: layouts.md#the-same-type
-[macro@Pun#aims]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#aims
-[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#regions
+[macro@Pun#aims]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#aims
+[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#regions
 [rules]: rules.md
 [soundness#eager-aims]: soundness.md#eager-aims

@@ -328,14 +328,14 @@ the future.
 [testing#the-model-check]: testing.md#the-model-check
 [testing#the-record-of-verdicts]: testing.md#the-record-of-verdicts
 
-[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.aim_mut.html
-[`InPlace`]: https://docs.rs/puns/0.3.0-beta.2/puns/struct.InPlace.html
-[in-place-unsafe]: https://docs.rs/puns/0.3.0-beta.2/puns/struct.InPlace.html#values-made-by-unsafe-code
-[`Pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/trait.Pun.html
-[`zeroed`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.zeroed.html
-[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.2/puns_derive/
-[sample]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#enums-with-fields
-[model types]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns-model/src/types.rs
+[`aim_mut`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.aim_mut.html
+[`InPlace`]: https://docs.rs/puns/0.3.0-beta.3/puns/struct.InPlace.html
+[in-place-unsafe]: https://docs.rs/puns/0.3.0-beta.3/puns/struct.InPlace.html#values-made-by-unsafe-code
+[`Pun`]: https://docs.rs/puns/0.3.0-beta.3/puns/trait.Pun.html
+[`zeroed`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.zeroed.html
+[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.3/puns_derive/
+[sample]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#enums-with-fields
+[model types]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns-model/src/types.rs
 
 [rust-reference]: https://doc.rust-lang.org/1.99.0/reference/
 [`core`]: https://doc.rust-lang.org/1.99.0/core/

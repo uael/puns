@@ -186,14 +186,14 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 
 [valid]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity
 
-[`Error`]: https://docs.rs/puns/0.3.0-beta.2/puns/enum.Error.html
-[`num`]: https://docs.rs/puns/0.3.0-beta.2/puns/num/index.html
-[`pun_ref`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.pun_ref.html
-[`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.try_pun_ref.html
+[`Error`]: https://docs.rs/puns/0.3.0-beta.3/puns/enum.Error.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.3/puns/num/index.html
+[`pun_ref`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.pun_ref.html
+[`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.3/puns/fn.try_pun_ref.html
 [core::mem::transmute]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [crate]: ../README.md
-[num::u16bec]: https://docs.rs/puns/0.3.0-beta.2/puns/num/struct.u16bec.html
-[num::u8in]: https://docs.rs/puns/0.3.0-beta.2/puns/num/struct.u8in.html
+[num::u16bec]: https://docs.rs/puns/0.3.0-beta.3/puns/num/struct.u16bec.html
+[num::u8in]: https://docs.rs/puns/0.3.0-beta.3/puns/num/struct.u8in.html
 [properly aligned]: https://doc.rust-lang.org/1.99.0/core/ptr/index.html#alignment
 [aims]: aims.md
 [aims#regions]: aims.md#regions
@@ -207,4 +207,4 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 [rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
 [soundness#eager-aims]: soundness.md#eager-aims
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
-[macro@Pun#get]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#get
+[macro@Pun#get]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#get
