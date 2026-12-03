@@ -408,7 +408,6 @@ pub use layout::{crc32, sum16};
 /// // Two numbers need four bytes after the count.
 /// assert!(puns::from_bytes::<List>(&[2, 0, 1]).is_err());
 /// ```
-
 ///
 /// ## Aims
 ///

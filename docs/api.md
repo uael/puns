@@ -387,8 +387,8 @@ Each [part][how_puns_decides#the-analysis] of `D` accepts what some value of `S`
 each scalar outside an enum or a union, some variant of each enum, and some field of each union. The
 check at run time then tests that the bytes are a valid `D` and meet its requirements. A pair where
 no value of `S` is a valid `D` is refused rather than checked, since the code that asks for it is a
-mistake. The analysis does not solve rules, so a pair whose rules no value meets, such as `assert(a
-> 255)` on a `u8`, compiles, and its check always fails. A byte that is always 2 is never a `bool`:
+mistake. The analysis does not solve rules, so a rule that no value meets compiles, and its check
+always fails, as `assert(a > 255)` on a `u8` does. A byte that is always 2 is never a `bool`:
 
 ```rust,compile_fail,E0080
 let never = puns::try_pun::<puns::num::u8c<2>, bool>(Default::default());
@@ -564,4 +564,6 @@ shows `Ptr` read from bytes).
 [rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
 [soundness#eager-aims]: soundness.md#eager-aims
 [soundness#the-address-read-as-an-integer]: soundness.md#the-address-read-as-an-integer
+
+
 

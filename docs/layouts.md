@@ -335,8 +335,8 @@ of different alignments and byte orders.
 
 Without the feature, a part with an unspecified layout that is proven neither field by field nor by
 the layout that `puns` assumes is proven only by the same type at the same place. A type has one
-layout in a program, but two types, however alike, may be arranged differently ([`offset_of!`,
-"Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]).
+layout in a program, but two types, however alike, may be arranged differently ([the layout of
+`offset_of!`][offset_of layout], [`r-type.struct.layout`]).
 
 Stable Rust cannot compare types in `const`, so `puns` gives a type an *identity*, a name together
 with the identities of the types it is made of. An identity has two uses, and no other:
@@ -413,4 +413,5 @@ docs of `puns-derive` say how it reads them, and on which systems.
 [soundness#the-tag-of-a-reprc-enum]: soundness.md#the-tag-of-a-reprc-enum
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [soundness#what-rust-documents]: soundness.md#what-rust-documents
+
 
