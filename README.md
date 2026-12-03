@@ -43,11 +43,11 @@ of bytes.
 
 ## Overview
 
-`puns` lets you reinterpret a value of one type, the *source*, as a value of another type, the
-*target*, or bytes as a typed value, without writing `unsafe`. `puns` is a `no_std` crate that
-never allocates, and it needs Rust 1.99 or later (see [Minimum Rust version][msrv]). While your code
-compiles, it compares the [layouts] of the two types, which include their [valid][valid] values.
-When it can prove the whole conversion, nothing is left to check at run time:
+`puns` lets you reinterpret a value of one type, the *source*, as another type, the *target*, or
+bytes as a typed value, without writing `unsafe`. It's `no_std`, never allocates, and needs Rust
+1.99 or later ([Minimum Rust version][msrv]). While your code compiles, it compares the [layouts]
+of the two types, [valid][valid] values included. When it can prove the whole conversion, nothing
+is left to check at run time:
 
 ```rust
 use puns::Pun;
@@ -141,11 +141,11 @@ assert_eq!(buffer[1], 63);
 
 Rules can also compute other checksums, read variable-length integers and `walk` a chain of
 headers ([The language of rules][rules]), and the [derive's documentation][derive] lists the other
-attributes. A rule is checked when `puns` reads the bytes, and the fields stay writable afterwards,
-so `puns` doesn't rely on such a rule for memory safety ([requirements]). A struct can also point at
-another place of the bytes it was read from, as the self-relative pointers of `nearest` do, and
-`puns` checks the value there when it checks the struct ([Aims][aims]). No safe code can write such
-a pointer, so it's the one rule that `puns` relies on ([Soundness]).
+attributes. A rule is checked when `puns` reads the bytes, but the fields stay writable, so `puns`
+doesn't rely on it for memory safety ([requirements]). A struct can also point at another place of
+the bytes it was read from, as the self-relative pointers of `nearest` do, and `puns` checks the
+value there with the struct ([Aims][aims]). No safe code can write such a pointer, so it's the one
+rule that `puns` relies on ([Soundness]).
 
 ### Reading one of several types
 
@@ -197,9 +197,9 @@ doesn't match. [`link.rs`][link] reads Bluetooth HCI packets this way.
 
 ### Reading an old version of a format
 
-Here, every value of the old version of a format is also a valid value of the new one, and `puns`
-proves it, so you can reinterpret old data as the new version without any check. Nothing is moved
-or converted, which means that whatever the two versions share must keep the same layout:
+Here, every value of the old version of a format is a valid value of the new one, and `puns`
+proves it, so you can reinterpret old data as the new version without a check. Nothing is moved or
+converted, so what the two versions share must keep its layout:
 
 ```rust
 use core::num::NonZero;
@@ -243,9 +243,9 @@ potion would read as a key.
 
 ### Going further
 
-The functions of `puns` are in this table. Each row says what is reinterpreted, a typed value or
-bytes, and whether the function checks at run time. Each column says how much is reinterpreted:
-the whole, the front, or the back.
+In this table of the functions of `puns`, a row says what is reinterpreted, a typed value or
+bytes, and whether it's checked at run time, and a column how much: the whole, the front, or the
+back.
 
 |                                  | Whole                              | Front                          | Back                           |
 |----------------------------------|------------------------------------|--------------------------------|--------------------------------|
@@ -259,13 +259,13 @@ hold both ([Aims][aims]). [`crc32`][crc32] and [`sum16`][sum16] are two of the c
 compute, for your own code.
 
 - [`Pun`][trait-pun] is the trait of the types that `puns` works with: numbers and other scalars,
-  arrays, slices, `str`, tuples and other types of `core`, and the types that derive it. Its page
-  has the full list.
+  arrays, slices, `str`, tuples and other types of `core`, and the types that derive it (full list
+  on its page).
 - [`#[derive(Pun)]`][derive] implements `Pun`, and also describes what the bytes of a value say
   about it: its size, the length of its trailing slice, and conditions such as a checksum.
 - [`Scalar`][Scalar] is the trait of a type that is one scalar value, such as a number whose
-  constructor checks it. [`Tag`][Tag] is the trait of a type carried next to a tag, such as the
-  payload of a message, and gives the values of the tag that select it.
+  constructor checks it. [`Tag`][Tag] is the trait of a type carried next to a tag, such as a
+  message payload, and gives the tag values that select it.
 - [`Error`][error-type] says which check failed: the alignment, the size, the values, or the limit
   of the check of pointees.
 - [`InPlace`][InPlace], [`Thin`][Thin], [`Pointee`][Pointee], [`Metadata`][Metadata],
@@ -277,8 +277,8 @@ compute, for your own code.
   and says what its soundness rests on.
 
 The tests and the [examples] of the repository show more uses. The examples read parts of more
-than 40 formats, from TLS and DNS to ELF and SQLite, and each one says which parts of its format it
-doesn't cover, and why. The shortest, [`media.rs`][media], reads WAVE files and MP4 boxes. Run it
+than 40 formats, from TLS and DNS to ELF and SQLite, and each says which parts it doesn't cover,
+and why. The shortest, [`media.rs`][media], reads WAVE files and MP4 boxes. Run it
 with `cargo run --example media` from a clone of the repository.
 
 ## When to use `puns`

@@ -1,18 +1,16 @@
 //! The implementations of `Pun` for `Option<T>` and `Result<T, E>`, for any `T` and `E`.
 //!
-//! Both are enums of the `Rust` representation. Their layouts are found in the same way as the
-//! layout of an enum of that representation that derives `Pun` ([`discover`](crate::discover)), for
-//! any `T` and `E` whose layout is known. Where `core` documents the layout, as for an `Option` of
-//! a `NonZero` (`Pun::NULL_OPTIMIZED`), it is a layout that Rust specifies. Otherwise it is the
-//! layout that `puns` assumes of an enum of the `Rust` representation, checked against what is
-//! found ([`assume`](crate::assume)), where the assumption applies, and a layout that Rust leaves
-//! to the compiler elsewhere.
+//! Both are enums of the `Rust` representation, whose layouts are found as for a derived enum of
+//! that representation ([`discover`](crate::discover)), for any `T` and `E` whose layout is known.
+//! Where `core` documents the layout, as for an `Option` of a `NonZero` (`Pun::NULL_OPTIMIZED`),
+//! Rust specifies it. Otherwise it is the layout that `puns` assumes of such an enum, checked
+//! against what is found ([`assume`](crate::assume)), where the assumption applies, and a layout
+//! that Rust leaves to the compiler elsewhere.
 //!
-//! `Option<NonZero<u32>>` is a niche at 0, so every `u32` is one, proven both ways.
-//! `Option<bool>` is the niche 2. `Option<Option<bool>>` has two niches, and `rustc` puts `None`
-//! at 255 today, below the valid values rather than after them. This is found, and the assumption
-//! gives the same. `Option<u16>` has a tag of two bytes. `Result<u32, Infallible>` is a struct of
-//! its `u32`.
+//! `Option<NonZero<u32>>` is a niche at 0, so every `u32` is one, proven both ways. `Option<bool>`
+//! is the niche 2. `Option<Option<bool>>` has two niches, and `rustc` puts `None` at 255 today,
+//! below the valid values rather than after them, as found and as assumed. `Option<u16>` has a tag
+//! of two bytes. `Result<u32, Infallible>` is a struct of its `u32`.
 
 use core::{marker::PhantomData, mem::MaybeUninit};
 
@@ -47,8 +45,7 @@ const unsafe fn offset<F, E>(field: &F, whole: &MaybeUninit<E>) -> usize {
 ///
 /// The constants are those that the derive writes for an enum of the `Rust` representation.
 trait Found: Sized {
-  /// A sample of each of the two variants. It is an uninitialized value for a variant without
-  /// values.
+  /// A sample of each of the two variants, uninitialized for a variant without values.
   const SAMPLES: [MaybeUninit<Self>; 2];
   /// The offset of the field of each variant, or 0 if it has none.
   const OFFSETS: [usize; 2];
