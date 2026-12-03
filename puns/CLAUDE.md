@@ -21,8 +21,8 @@ The library: `#![no_std]`, no dependency but the derive.
   [Layout independence](../docs/layouts.md#layout-independence),
   [Requirements](../docs/how_puns_decides.md#requirements), `Scalar`, the "Safety" of `Pun`, and
   [What the derive trusts](../docs/soundness.md#what-the-derive-trusts).
-- What is not done yet is in [Not done yet](../docs/not_yet.md), and how each item would be done,
-  and what it would cost, in [Not done yet](#not-done-yet).
+- What is not done yet is in [the chapter](../docs/not_yet.md), and how each item would be done,
+  and what it would cost, in [Not done yet](#not-done-yet) below.
 
 `cargo doc --no-deps -p puns --document-private-items` renders the private modules, but `view` is
 `#[doc(hidden)]`, so read its documentation in the source.

@@ -6,7 +6,7 @@ use crate::{
   layout::{Endian, Spec},
 };
 
-/// Returns what the analysis says of a pun from `S` to `D`, in words.
+/// The verdict of a pun from `S` to `D`, in words.
 fn verdict<S: ?Sized + Pun, D: ?Sized + Pun>() -> String {
   let a = const { analyze(&S::LAYOUT, &D::LAYOUT) };
   let fit = match a.fit.exact {
@@ -86,7 +86,6 @@ fn scalars() {
   assert_eq!(verdict::<NonZero<u32>, Enum3>(), "fallible at 0, mutable");
 }
 
-/// A struct with a rule, `a < b`.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate, assert(a < b))]
@@ -95,8 +94,7 @@ struct Ruled {
   b: u8,
 }
 
-/// The rule of a field holds for the bytes where the field is: in a tuple, which Rust may order
-/// otherwise, it is not of the same bytes in every layout.
+/// The rule of a field holds where the field is, which in a tuple differs between layouts.
 #[test]
 fn a_rule_of_a_field_is_where_the_field_is() {
   assert!(!<(Ruled, [u8; 2])>::LAYOUT.is_specified());
@@ -190,7 +188,7 @@ fn unsized_types() {
   assert_eq!(<Pair<u32, [u8]> as Pun>::LAYOUT.size_of_val(5), Some(12));
 }
 
-/// Returns what the analysis says of the last bytes of `S` as a `D`, in words.
+/// The verdict of the last bytes of `S` as a `D`, in words.
 fn tail<S: ?Sized + Pun, D: ?Sized + Pun>() -> String {
   let a = const { analyze_tail(&S::LAYOUT, &D::LAYOUT) };
   let shift = a.shift;
@@ -273,7 +271,6 @@ enum Shape {
   Rect(u8, bool),
 }
 
-/// An enum without padding.
 #[derive(Pun)]
 #[repr(u8)]
 #[pun(crate)]
@@ -290,9 +287,8 @@ struct Distinct {
   b: u8,
 }
 
-/// Returns `ok` if a `&mut` to the first bytes of `S` as a `D` compiles, or why not, in a word.
-///
-/// With `tail`, the bytes are the last ones.
+/// `ok` if a `&mut` to the first bytes of `S`, or the last with `tail`, as a `D` compiles, or why
+/// not, in a word.
 fn part_mut<S: ?Sized + Pun, D: ?Sized + Pun>(tail: bool) -> String {
   let message = if tail { Plan::<S, D>::check_tail_mut() } else { Plan::<S, D>::check_head_mut() };
   let Some(message) = message else { return "ok".into() };
@@ -308,7 +304,7 @@ fn part_mut<S: ?Sized + Pun, D: ?Sized + Pun>(tail: bool) -> String {
   word.into()
 }
 
-/// The rule of `Distinct` over other fields: one restricted to ASCII, and one that is any `u8`.
+/// The rule of `Distinct` over a field restricted to ASCII and one of any `u8`.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate, assert(a != b))]
@@ -317,7 +313,7 @@ struct DistinctAscii {
   b: u8,
 }
 
-/// The same rule, over a larger struct: `size_of_val(self)` is not the same.
+/// The same rule over a larger struct, so `size_of_val(self)` differs.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate, assert(a != b))]
@@ -327,7 +323,6 @@ struct DistinctWide {
   c: u8,
 }
 
-/// Two rules, and the same two in the other order.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate, assert(a != b), assert(a != 0))]
@@ -344,7 +339,7 @@ struct TwoRulesSwapped {
   b: u8,
 }
 
-/// Two regions at the cursor, and the same two in the other order, which places each elsewhere.
+/// Two regions at the cursor, which the other order places elsewhere.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate)]
@@ -365,7 +360,7 @@ struct TwoRegionsSwapped {
   tail: [u8],
 }
 
-/// A rule that reads `size_of_val(self)`, over a slice: the same rule, the same extent.
+/// A rule that reads `size_of_val(self)`, over a slice.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate, assert(size_of_val(self) > n))]
@@ -382,7 +377,7 @@ struct LongerAscii {
   t: [crate::num::u8in<0, 0x7f>],
 }
 
-/// The same rule over a slice of other elements: the extent is not the same.
+/// The same rule over a slice of other elements, so the extent differs.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(crate, assert(size_of_val(self) > n))]
@@ -518,8 +513,7 @@ const TAIL_UNSIZED: &str = "\ncannot pun: the source is unsized: where its last 
                             depends on its length, which is only known at run time.\nUse \
                             `from_tail` to take a value from the end of bytes";
 
-/// Returns the sum of the 16-bit words of `bytes`, folded at each step: what `sum16` computes
-/// faster.
+/// `sum16`, computed word by word.
 fn sum16_reference(bytes: &[u8]) -> u16 {
   let (mut sum, mut i) = (0u64, 0);
   while i < bytes.len() {
@@ -531,7 +525,6 @@ fn sum16_reference(bytes: &[u8]) -> u16 {
   sum as u16
 }
 
-/// Returns `len` pseudo-random bytes, from `seed`.
 fn noise(len: usize, seed: &mut u64) -> Vec<u8> {
   (0..len)
     .map(|_| {
@@ -570,8 +563,7 @@ fn sum16_is_the_sum_word_by_word() {
   assert_eq!(sum, 0xffff);
 }
 
-/// Returns the CRC of `bytes` of the given parameters, computed bit by bit as the catalogue of
-/// CRCs defines it: what `crc32` and `Crc` compute faster.
+/// The CRC of `bytes`, bit by bit as the catalogue of CRCs defines it.
 fn crc_reference(
   width: u32,
   poly: u64,
@@ -612,7 +604,7 @@ fn crcs_are_the_crcs_bit_by_bit() {
       )),*]
     };
   }
-  /// The width, the polynomial, the initial value, whether it is reflected, the final xor.
+  /// The width, the polynomial, the initial value, the reflection and the final xor.
   type Params = (u32, u64, u64, bool, u64);
   let crcs: [(&Crc, Params); 9] = crcs![
     (32, 0x04c1_1db7, 0xffff_ffff, true, 0xffff_ffff),
@@ -663,8 +655,8 @@ fn crcs_are_the_crcs_bit_by_bit() {
   assert_eq!(const { Crc::new(16, 0x8005, 0xffff, true, 0).check(b"123456789") }, 0x4b37);
 }
 
-/// A CRC with one table, a byte at a time, as on a 16-bit target (`CRC_TABLES`): the same as with
-/// sixteen, for every length around the blocks of sixteen bytes.
+/// One table, a byte at a time as on a 16-bit target (`CRC_TABLES`), gives what sixteen give, at
+/// every length around the blocks of sixteen bytes.
 #[test]
 fn a_crc_a_byte_at_a_time_is_the_same() {
   use crate::layout::Crc;
@@ -680,8 +672,8 @@ fn a_crc_a_byte_at_a_time_is_the_same() {
   }
 }
 
-/// Two patterns are the same by their states and edges: an `id` is a field that safe code writes,
-/// which only tells two apart. Nor is an automaton checked as UTF-8 for having its `id`.
+/// An `id`, which safe code writes, only tells two automata apart: it does not make one checked as
+/// UTF-8.
 #[test]
 fn patterns_are_the_same_by_their_states() {
   use crate::layout::{Dfa, DfaState, Layout};
@@ -701,8 +693,8 @@ fn patterns_are_the_same_by_their_states() {
   assert!(!ANY.is_utf8() && !AGAIN.is_utf8());
 }
 
-/// An automaton that a rule names is checked by `Layout::structure`, whether or not it was made
-/// with `Op::matches`: one whose edge leads to no state would fail a validation.
+/// An automaton that a rule names is checked, made with `Op::matches` or not, since an edge to no
+/// state would fail a validation.
 #[test]
 #[should_panic(expected = "a DFA edge is empty or leads to no state")]
 fn an_automaton_of_a_rule_is_checked() {
@@ -711,8 +703,8 @@ fn an_automaton_of_a_rule_is_checked() {
   check_ops(&[Op::Lit(0), Op::Lit(1), Op::Matches(BROKEN)], 1, false, 0, 0);
 }
 
-/// A check reads the bytes of the source that every layout has there: not those of a struct
-/// whose fields Rust may put in another order, though every order makes the same bytes.
+/// A check reads only what every layout has there, not a struct that Rust may reorder, though
+/// every order makes the same bytes.
 #[test]
 fn a_check_reads_what_every_layout_has_there() {
   // Proven in every layout, whichever field is where.
@@ -764,8 +756,8 @@ fn a_check_reads_what_every_layout_has_there() {
   }
 }
 
-/// Declares a struct in each of two functions, at one place: the place of the outermost macro
-/// call, which `line!()` and `column!()` give of both.
+/// Declares a struct in each of two functions at one place, that of the outermost macro call,
+/// which `line!()` and `column!()` give of both.
 macro_rules! one_in_each {
   () => {
     fn first() -> &'static crate::layout::Layout {
@@ -785,8 +777,7 @@ macro_rules! one_in_each {
 
 one_in_each!();
 
-/// Two types declared at one place are two types: what `rustc` makes of one is not what it makes
-/// of the other, and they prove nothing of each other.
+/// Two types declared at one place prove nothing of each other.
 #[test]
 fn two_types_at_one_place_are_two() {
   // The derive names the crate that `rustc` compiles, from the arguments of `rustc`, which it
@@ -799,8 +790,8 @@ fn two_types_at_one_place_are_two() {
   }
 }
 
-/// A part that is a `ManuallyDrop<T>` is of the type of a part that is a `T`, since they have one
-/// layout, but a type made of one is not made of the other.
+/// A `ManuallyDrop<T>` part is of the type of a `T` part, which has its layout, but a type made of
+/// one is not made of the other.
 #[test]
 fn manually_drop_is_its_part_not_a_parameter() {
   use core::mem::ManuallyDrop;
@@ -812,8 +803,8 @@ fn manually_drop_is_its_part_not_a_parameter() {
   assert!(<(ManuallyDrop<u8>, u16)>::LAYOUT.id.equals(&<(ManuallyDrop<u8>, u16)>::LAYOUT.id));
 }
 
-/// The identity of a tuple of 12 elements, the most that `Pun` is implemented for, is made of each
-/// of its elements, the last included, and of their number.
+/// `Pun` is implemented for tuples of up to 12, and the identity of one of 12 is made of each
+/// element, the last included, and of their number.
 #[test]
 fn a_tuple_of_twelve_is_named_by_each_element() {
   type Twelve = (u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8);
@@ -842,8 +833,7 @@ fn each_value_of_a_const_parameter_is_another_type() {
   }
 }
 
-/// Returns the labels of the links of a Markdown text, in lowercase: `label` in `[label]: url`, in
-/// `[text][label]` and in `[label]` alone. A link with its URL inline, `[text](url)`, has none.
+/// Returns the link labels of a Markdown text, in lowercase, but not of `[text](url)`.
 fn link_labels(text: &str) -> Vec<String> {
   let mut labels = Vec::new();
   let mut rest = text;
@@ -866,12 +856,10 @@ fn link_labels(text: &str) -> Vec<String> {
   labels
 }
 
-/// The README is the start of the documentation of the crate (`#![doc = include_str!(..)]` in
-/// `lib.rs`), so the links that it defines are defined in all of that documentation. A label that
-/// the README defines and the rest of it also defines or uses would make one of the two links point
-/// to the target of the other. The labels that `lib.rs` defines on purpose are those of the links
-/// of the README to the chapters of the reference, which name the files of `docs/` on GitHub:
-/// `lib.rs` defines each before the README, as an intra-doc link, and the first definition counts.
+/// The README starts the crate documentation, so a link label that it shares with the rest of that
+/// documentation would send one link to the target of the other. `lib.rs` defines on purpose,
+/// before the README, the labels of its links to the chapters, as intra-doc links, since the first
+/// definition counts.
 #[test]
 #[cfg_attr(
   miri,
@@ -903,8 +891,7 @@ fn the_crate_documentation_redefines_only_the_links_of_the_readme_to_chapters() 
   assert!(shared.is_empty(), "labels of both the README and `lib.rs`: {shared:?}");
 }
 
-/// Returns the ids that rustdoc gives the headings of a Markdown text: the text in lowercase, its
-/// spaces as `-`, and only its letters, digits, `-` and `_`.
+/// Returns the ids that rustdoc gives the headings of a Markdown text.
 fn heading_ids(text: &str) -> Vec<String> {
   text
     .lines()
@@ -925,8 +912,8 @@ fn heading_ids(text: &str) -> Vec<String> {
     .collect()
 }
 
-/// A README heading with the same id as a heading elsewhere in the crate documentation takes that
-/// id, and the other becomes `id-1`, so a link to the other one would lead to the README instead.
+/// A README heading takes the id of a heading elsewhere in the crate documentation, which becomes
+/// `id-1`, so a link to that one would lead to the README.
 #[test]
 #[cfg_attr(
   miri,

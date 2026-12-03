@@ -8,7 +8,6 @@
 //! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [aims#regions]: super::aims#regions
 //! [how_puns_decides#requirements]: super::how_puns_decides#requirements
-//! [how_puns_decides#why-the-pair-decides]: super::how_puns_decides#why-the-pair-decides
 //! [fn@crc32]: fn@layout::crc32
 //! [fn@sum16]: fn@layout::sum16
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
@@ -18,7 +17,6 @@
 //! [macro@Pun#pointer]: macro@Pun#pointer
 //! [macro@Pun#regions]: macro@Pun#regions
 //! [macro@Pun#size]: macro@Pun#size
-//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
 #![doc = include_str!("../../docs/rules.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

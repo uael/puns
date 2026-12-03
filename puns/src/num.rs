@@ -2,76 +2,32 @@
 //!
 //! # Byte order
 //!
-//! [`u16le`] is a little-endian `u16`, which stores its least significant byte first, and
-//! [`u16be`] a big-endian one, which stores it last. There are such types for the unsigned
-//! integers of 16, 24, 32, 48, 64 and 128 bits, for `i16` to `i128`, and for `f32` and `f64`.
+//! [`u16le`] is a little-endian `u16`, and [`u16be`] a big-endian one. There are such types for
+//! the unsigned integers of 16, 24, 32, 48, 64 and 128 bits, for `i16` to `i128`, and for `f32` and
+//! `f64`. Each is a byte array, so any bytes of its size are a valid value, and its alignment is 1:
+//! a `repr(C)` struct of these types and bytes, without `align(..)`, has no padding and can be at
+//! any address.
 //!
-//! Each type is a byte array, so any bytes of its size are a valid value, and its alignment is 1:
-//! it can be at any address. A `repr(C)` struct without `align(..)` whose fields are these types,
-//! bytes, or such structs, has no padding and can be at any address too. A field of alignment 1
-//! may still hold padding of its own, as an enum `repr(u8)` with fields may.
-//!
-//! Integers are compared, ordered and formatted as their values. A floating-point number is
-//! formatted as its value and has no order, and two of them are equal if their bytes are. So,
-//! unlike with `f64`, a NaN equals a NaN of the same bytes, and `-0.0` is not `0.0`.
-//!
-//! The rules of `#[derive(Pun)]` read a signed integer under a cast, `field as u128`,
-//! sign-extended, and do not read a floating-point number, whose bits are not its value as an
-//! integer ([Fields in a rule](crate::reference::rules#fields-in-a-rule)).
-//!
-//! Reading and comparing numbers of each byte order:
+//! Integers are compared, ordered and formatted as their values. Floating-point numbers have no
+//! order, and are equal if their bytes are, so a NaN equals a NaN of the same bytes, and `-0.0` is
+//! not `0.0`:
 //!
 //! ```
-//! use puns::num::{f64le, i16be, u16be, u16le, u24be};
+//! use puns::num::f64le;
 //!
-//! // The same bytes in each byte order.
-//! assert_eq!(u16le::from_bytes([1, 2]).get(), 0x0201);
-//! assert_eq!(u16be::from_bytes([1, 2]).get(), 0x0102);
-//! assert_eq!(u16be::new(0x0102).to_bytes(), [1, 2]);
-//!
-//! // One byte into an array, which an alignment of 1 allows.
-//! let bytes = [0, 1, 2, 3];
-//! let x: &u24be = puns::from_head(&bytes[1..]).unwrap().0;
-//! assert_eq!(x.get(), 0x01_0203);
-//!
-//! assert_eq!(i16be::from_bytes([0xff, 0xfe]).get(), -2);
-//!
-//! // Floating-point numbers are equal if their bytes are.
 //! assert_eq!(f64le::new(f64::NAN), f64le::new(f64::NAN));
 //! assert_ne!(f64le::new(-0.0), f64le::new(0.0));
 //! ```
 //!
+//! A rule of `#[derive(Pun)]` reads a signed integer under a cast, and does not read a
+//! floating-point number ([Fields in a rule](crate::reference::rules#fields-in-a-rule)).
+//!
 //! # Constant types and ranges
 //!
-//! A *constant type*, for a magic number, a version or a type tag, is an integer whose only valid
-//! value is its parameter `V`: [`u8c<V>`](u8c), and one for each unsigned type above, such as
-//! [`u32bec<V>`](u32bec). A pun of it as its unsigned type, such as `u32bec<V>` as `u32be`, is
-//! proven, since `V` is a valid value of that type.
-//!
-//! [`u8in<MIN, MAX>`](u8in) is a `u8` from `MIN` to `MAX`.
-//!
-//! Constant types and `u8in` [guarantee] their values: their field is private, and only their
-//! constructors or a pun that proves or checks the bytes make a value. So a pun can rely on them,
-//! as it cannot on a [requirement].
-//!
-//! ```
-//! use puns::{Pun, num::{u16be, u32bec}};
-//!
-//! /// The start of a Java class file.
-//! #[derive(Pun)]
-//! #[repr(C)]
-//! struct Class {
-//!   magic: u32bec<0xcafe_babe>,
-//!   minor: u16be,
-//!   major: u16be,
-//! }
-//!
-//! let class: &Class = puns::from_bytes(&[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 65]).unwrap();
-//! // Java 21.
-//! assert_eq!(class.major.get(), 65);
-//! // Other bytes than the magic number fail the check.
-//! assert!(puns::from_bytes::<Class>(&[0; 8]).is_err());
-//! ```
+//! A *constant type*, for a magic number, is an integer whose only valid value is its parameter
+//! `V`: [`u8c<V>`](u8c), and one for each unsigned type above, such as [`u32bec<V>`](u32bec).
+//! [`u8in<MIN, MAX>`](u8in) is a `u8` from `MIN` to `MAX`. Their field is private, so they
+//! [guarantee] their values, which a pun can rely on, as it cannot on a [requirement].
 //!
 //! # Integers that are not zero
 //!
@@ -98,8 +54,8 @@ macro_rules! endian {
   };
 }
 
-/// Expands to `$narrow` for an integer of fewer bytes than its `$raw` (`u24` and `u48`), which
-/// some values of `$raw` do not fit, and to `$exact` otherwise.
+/// Expands to `$narrow` for an integer of fewer bytes than its `$raw` (`u24`, `u48`), and to
+/// `$exact` otherwise.
 macro_rules! narrower {
   (u32 3, $narrow:expr, $exact:expr) => {
     $narrow
@@ -112,11 +68,9 @@ macro_rules! narrower {
   };
 }
 
-/// Expands to the text that the examples of an integer of `$size` bytes write.
-///
-/// With `$endian`, it is the value whose bytes in memory are 1, 2, 3 and so on in that byte
-/// order. With `bytes`, it is those bytes. The size is matched as a token, since `ints!` takes it
-/// as a `tt`, and a `literal` fragment matches no literal.
+/// Expands to the value of an integer of `$size` bytes whose bytes are 1, 2, 3 and so on in the
+/// byte order `$endian`, or with `bytes` to those bytes. The size is a `tt`, since a `literal`
+/// fragment matches no literal.
 macro_rules! sample {
   (Little 2) => {
     "0x0201"
@@ -174,9 +128,8 @@ macro_rules! sample {
   };
 }
 
-/// Defines, for each `$name $literal: $raw[$size] $endian`, an unsigned integer `$name` of
-/// `$size` bytes of the byte order `$endian`, read as a `$raw`, and the integer `$literal<V>` of
-/// that type whose only valid value is `V`.
+/// Defines, for each `$name $literal: $raw[$size] $endian`, an unsigned integer `$name` and its
+/// constant type `$literal<V>`.
 macro_rules! ints {
   ($($name:ident $literal:ident: $raw:ident[$size:tt] $endian:ident;)+) => {$(
     #[doc = narrower!(
@@ -484,10 +437,8 @@ macro_rules! ints {
   )+};
 }
 
-/// Implements `From<$raw>` for each `$name: $raw`, by `$name::new`.
-///
-/// `u24le`, `u24be`, `u48le` and `u48be` have none, since `new` panics on the values of their
-/// `$raw` that do not fit.
+/// Implements `From<$raw>` for each `$name: $raw`. `u24` and `u48` have none, since their `new`
+/// panics.
 macro_rules! from {
   ($($name:ident: $raw:ident;)+) => {$(
     impl From<$raw> for $name {
@@ -519,9 +470,7 @@ ints! {
   u128be u128bec: u128[16] Big;
 }
 
-/// The method of the `Spec` of a number of `numbers!` that holds a `$raw`, by how the rules of
-/// `#[derive(Pun)]` read it: not at all for a floating-point number, whose bits are not its value,
-/// and under a cast for a signed integer.
+/// The method of the `Spec` of a number of `numbers!` that tells how a rule reads a `$raw`.
 macro_rules! reading {
   (f32) => {
     Spec::not_a_number
@@ -534,8 +483,8 @@ macro_rules! reading {
   };
 }
 
-/// Defines, for each `$name: $raw[$size] $endian = $value`, a number `$name` of `$size` bytes of
-/// the byte order `$endian`, read as a `$raw`. Its examples use the value `$value`.
+/// Defines, for each `$name: $raw[$size] $endian = $value`, a number `$name`, whose examples use
+/// `$value`.
 macro_rules! numbers {
   ($($name:ident: $raw:ident[$size:literal] $endian:ident = $value:literal;)+) => {$(
     #[doc = concat!("A ", endian!($endian, "little", "big"), "-endian `", stringify!($raw), "`.")]
@@ -706,9 +655,7 @@ numbers! {
   f64be: f64[8] Big = -1.5;
 }
 
-/// Implements `PartialOrd` and `Ord` by value, whatever the bytes, for each signed integer type.
-///
-/// A crate of self-relative pointers (`nearest`) needs its offsets ordered so, among other uses.
+/// Implements `PartialOrd` and `Ord` by value for each signed integer type.
 macro_rules! ordered {
   ($($name:ident)+) => {$(
     impl PartialOrd for $name {
@@ -729,12 +676,10 @@ macro_rules! ordered {
 
 ordered!(i16le i16be i32le i32be i64le i64be i128le i128be);
 
-/// An integer of this module that has a form that is not zero, a [`NonZero`]: the signed and
-/// unsigned integers of 2, 4, 8 and 16 bytes, of either byte order. Sealed.
+/// An integer of this module that has a [`NonZero`]: the integers of 2, 4, 8 and 16 bytes. Sealed.
 ///
 /// Each is a byte array of its size, valid for any initialized bytes, whose `Stored` is the
-/// `core::num::NonZero` of that size, valid for any bytes not all zero. [`NonZero::new`] and
-/// [`NonZero::get`] rely on this, which only this module implements.
+/// `core::num::NonZero` of that size, which [`NonZero::new`] and [`NonZero::get`] rely on.
 ///
 /// # Examples
 ///
@@ -761,14 +706,13 @@ mod seal {
   pub trait NonZeroable {}
 }
 
-/// A `T` of this module that is not zero: an integer of a fixed byte order without the value 0,
-/// as [`core::num::NonZero`] is an integer of the byte order of the target without it.
+/// A `T` of this module that is not zero, as [`core::num::NonZero`] is for the byte order of the
+/// target.
 ///
-/// Its bytes are those of the `T`, never all zero, and its alignment is 1, as `T`'s. It holds a
-/// packed `core::num::NonZero` of its size, whose niche `rustc` keeps, so `Option<NonZero<T>>` has
-/// the size of `T`, with `None` as zeros. `core` does not document the niche of a packed struct, so
-/// `puns` assumes it where it lays out such an `Option`, and checks it when compiling
-/// ([`Spec::stored_as`]). It is compared, ordered and formatted as its value.
+/// Its alignment is 1, and `Option<NonZero<T>>` has the size of `T`, with `None` as zeros. `core`
+/// does not document this niche of the packed `core::num::NonZero` that it holds, so `puns` assumes
+/// it and checks it when compiling ([`Spec::stored_as`]). It is compared, ordered and formatted as
+/// its value.
 ///
 /// # Examples
 ///
@@ -776,14 +720,10 @@ mod seal {
 /// use puns::num::{NonZero, i32le};
 ///
 /// let two = NonZero::new(i32le::new(-2)).unwrap();
-/// assert_eq!(two.get(), i32le::new(-2));
-/// assert_eq!(NonZero::new(i32le::new(0)), None);
 /// assert_eq!((align_of::<NonZero<i32le>>(), size_of::<Option<NonZero<i32le>>>()), (1, 4));
-/// // Zeros are `None`, and any other bytes are a value.
-/// let some = (-2i32).to_le_bytes();
+/// // Zeros are `None`.
 /// assert_eq!(puns::try_pun::<[u8; 4], Option<NonZero<i32le>>>([0; 4]), Ok(None));
-/// assert_eq!(puns::try_pun::<[u8; 4], Option<NonZero<i32le>>>(some), Ok(Some(two)));
-/// assert!(puns::from_bytes::<NonZero<i32le>>(&[0; 4]).is_err());
+/// assert_eq!(puns::try_pun::<_, Option<NonZero<i32le>>>((-2i32).to_le_bytes()), Ok(Some(two)));
 /// ```
 #[repr(C, packed)]
 pub struct NonZero<T: NonZeroable>(T::Stored, PhantomData<T>);
@@ -891,9 +831,8 @@ impl<T: NonZeroable + fmt::Display> fmt::Display for NonZero<T> {
   }
 }
 
-/// Defines, for each `$name: $raw $bits $endian`, the [`NonZero`] of the integer `$name`, of the
-/// byte order `$endian`, read as a `$raw`, whose bit patterns are those of a `$bits`, signed with
-/// `signed`.
+/// Defines, for each `$name: $raw $bits $endian`, the [`NonZero`] of `$name`, whose bits are
+/// those of a `$bits`.
 macro_rules! non_zero {
   ($($name:ident: $raw:ident $bits:ident $endian:ident $($signed:ident)?;)+) => {$(
     impl seal::NonZeroable for $name {}

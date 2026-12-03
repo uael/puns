@@ -29,7 +29,6 @@ of bytes.
     - [Proven, checked and refused][how_puns_decides#proven-checked-and-refused]
     - [Why the pair decides][how_puns_decides#why-the-pair-decides]
     - [The analysis][how_puns_decides#the-analysis]
-      - [Bounds of the analysis][how_puns_decides#bounds-of-the-analysis]
   - [The API][functions]
     - [Reinterpreting a value][api#reinterpreting-a-value]
     - [Reading bytes][api#reading-bytes]
@@ -38,31 +37,15 @@ of bytes.
     - [In a constant][api#in-a-constant]
     - [Compile-time errors][api#compile-time-errors]
     - [The conditions of the functions][api#the-conditions-of-the-functions]
-      - [Sizes][api#sizes]
-      - [Alignment][api#alignment]
-      - [Initialized bytes][api#initialized-bytes]
-      - [Proven target][api#proven-target]
-      - [Accepted by a check][api#accepted-by-a-check]
-      - [Inhabited target][api#inhabited-target]
-      - [Writes leave a valid source][api#writes-leave-a-valid-source]
-      - [No eager aim][api#no-eager-aim]
-      - [Bytes for a pointee][api#bytes-for-a-pointee]
   - [Layouts][layouts]
     - [Padding and extent][layouts#padding-and-extent]
     - [Scalars][layouts#scalars]
     - [Patterns][layouts#patterns]
     - [Enums and their tags][layouts#enums-and-their-tags]
-      - [Niches][layouts#niches]
     - [Unions][layouts#unions]
     - [`MaybeUninit` and `PhantomData`][layouts#maybeuninit-and-phantomdata]
     - [Uninhabited types][layouts#uninhabited-types]
     - [Unspecified layouts][layouts#unspecified-layouts]
-      - [Layout independence][layouts#layout-independence]
-      - [The `unstable` feature][layouts#the-unstable-feature]
-      - [What a check may read][layouts#what-a-check-may-read]
-      - [How a part with an unspecified layout is proven][layouts#proven]
-      - [What `puns` assumes][layouts#what-puns-assumes]
-      - [The same type][layouts#the-same-type]
   - [The language of rules][rules]
     - [Values and types][rules#values-and-types]
     - [Fields in a rule][rules#fields-in-a-rule]
@@ -74,7 +57,6 @@ of bytes.
     - [Limits of the evaluator][rules#limits-of-the-evaluator]
   - [Aims][aims]
     - [Checking an aim][aims#checking-an-aim]
-      - [Bounds of a check][aims#bounds-of-a-check]
     - [The order of the pointees][aims#the-order-of-the-pointees]
     - [Regions][aims#regions]
     - [Reading a pointee][aims#reading-a-pointee]
@@ -84,8 +66,6 @@ of bytes.
     - [What deriving `Pun` means][soundness#what-deriving-pun-means]
     - [What the derive trusts][soundness#what-the-derive-trusts]
     - [What `puns` relies on][soundness#what-puns-relies-on]
-      - [What Rust documents][soundness#what-rust-documents]
-      - [What no documentation states][soundness#what-no-documentation-states]
   - [Testing][testing]
     - [The model check][testing#the-model-check]
     - [Miri][testing#miri]
@@ -95,7 +75,6 @@ of bytes.
     - [Commands][testing#commands]
   - [Measured performance][performance]
     - [Machine code][performance#machine-code]
-      - [Compared with `zerocopy` and `bytemuck`][performance#compared-with-zerocopy-and-bytemuck]
     - [Time][performance#time]
     - [Build time][performance#build-time]
     - [Costs][performance#costs]
@@ -149,7 +128,7 @@ This is at byte 0 of the target.
 ```
 
 `cargo build` reports refusals, but `cargo check`, and therefore your editor, doesn't. [Compile-time
-errors] says why, and explains each message.
+errors][api#compile-time-errors] says why, and explains each message.
 
 ```sh
 cargo add puns
@@ -340,9 +319,9 @@ compute, for your own code.
   [`AimOf`][AimOf] and [`AIM_PARTS`][AIM_PARTS] declare and bound the aims of a struct
   ([Aims][aims]).
 - [`num`][num] has numbers of a fixed byte order, and integers restricted to some values.
-- [`layout`][layout] has the types that describe a layout, and the checksums.
-- The [reference] explains how `puns` decides, teaches the attributes and the rules from examples,
-  and says what its soundness rests on.
+- [`layout`][layout] has the types that declare a scalar by hand, and the checksums.
+- The [reference] explains how `puns` decides and the language of rules, and says what its
+  soundness rests on. The [derive's documentation][derive] shows each attribute.
 
 The tests and the [examples] of the repository show more uses. The examples read parts of more
 than 40 formats, from TLS and DNS to ELF and SQLite, and each says which parts it doesn't cover,
@@ -404,8 +383,8 @@ were measured, the machine code and the build times.
 ### Safety and testing
 
 `puns` is built on `unsafe` code so that yours doesn't have to be: crates that use it, derive
-included, can keep `#![forbid(unsafe_code)]`. [Soundness][soundness] states what a pun guarantees, and [What
-`puns` relies on][rust] what that code relies on, including behaviors of `rustc` that no
+included, can keep `#![forbid(unsafe_code)]`. [Soundness][soundness] states what a pun guarantees,
+and [What `puns` relies on][rust] what that code relies on, including behaviors of `rustc` that no
 documentation guarantees.
 
 On every pair of test types of the same size, the analysis is compared with oracles that don't use
@@ -458,7 +437,6 @@ option.
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 `puns` by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
 additional terms or conditions.
-
 [valid]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#what-is-a-valid-value
 [kinds]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#proven-checked-and-refused
 [pairs]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#why-the-pair-decides
@@ -524,6 +502,9 @@ additional terms or conditions.
 [typic]: https://github.com/jswrenn/typic
 [typenum]: https://github.com/paholg/typenum
 [transmute-from]: https://doc.rust-lang.org/nightly/core/mem/trait.TransmuteFrom.html
+[rust]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-puns-relies-on
+[unstable]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#the-unstable-feature
+[assumed]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#what-puns-assumes
 [concepts]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md
 [how_puns_decides#pun-source-and-target]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#pun-source-and-target
 [how_puns_decides#what-is-a-valid-value]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#what-is-a-valid-value
@@ -531,7 +512,6 @@ additional terms or conditions.
 [how_puns_decides#proven-checked-and-refused]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#why-the-pair-decides]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#why-the-pair-decides
 [how_puns_decides#the-analysis]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#the-analysis
-[how_puns_decides#bounds-of-the-analysis]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#bounds-of-the-analysis
 [functions]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md
 [api#reinterpreting-a-value]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#reinterpreting-a-value
 [api#reading-bytes]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#reading-bytes
@@ -540,31 +520,15 @@ additional terms or conditions.
 [api#in-a-constant]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#in-a-constant
 [api#compile-time-errors]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#compile-time-errors
 [api#the-conditions-of-the-functions]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#the-conditions-of-the-functions
-[api#sizes]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#sizes
-[api#alignment]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#alignment
-[api#initialized-bytes]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#initialized-bytes
-[api#proven-target]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#proven-target
-[api#accepted-by-a-check]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#accepted-by-a-check
-[api#inhabited-target]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#inhabited-target
-[api#writes-leave-a-valid-source]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#writes-leave-a-valid-source
-[api#no-eager-aim]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#no-eager-aim
-[api#bytes-for-a-pointee]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/api.md#bytes-for-a-pointee
 [layouts]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md
 [layouts#padding-and-extent]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#padding-and-extent
 [layouts#scalars]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#scalars
 [layouts#patterns]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#patterns
 [layouts#enums-and-their-tags]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#enums-and-their-tags
-[layouts#niches]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#niches
 [layouts#unions]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#unions
 [layouts#maybeuninit-and-phantomdata]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#maybeuninit-and-phantomdata
 [layouts#uninhabited-types]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#uninhabited-types
 [layouts#unspecified-layouts]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#unspecified-layouts
-[layouts#layout-independence]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#layout-independence
-[layouts#the-unstable-feature]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#the-unstable-feature
-[layouts#what-a-check-may-read]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#what-a-check-may-read
-[layouts#proven]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#how-a-part-with-an-unspecified-layout-is-proven
-[layouts#what-puns-assumes]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#what-puns-assumes
-[layouts#the-same-type]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#the-same-type
 [rules]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rules.md
 [rules#values-and-types]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rules.md#values-and-types
 [rules#fields-in-a-rule]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rules.md#fields-in-a-rule
@@ -576,7 +540,6 @@ additional terms or conditions.
 [rules#limits-of-the-evaluator]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rules.md#limits-of-the-evaluator
 [aims]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/aims.md
 [aims#checking-an-aim]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/aims.md#checking-an-aim
-[aims#bounds-of-a-check]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/aims.md#bounds-of-a-check
 [aims#the-order-of-the-pointees]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/aims.md#the-order-of-the-pointees
 [aims#regions]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/aims.md#regions
 [aims#reading-a-pointee]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/aims.md#reading-a-pointee
@@ -586,8 +549,6 @@ additional terms or conditions.
 [soundness#what-deriving-pun-means]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-deriving-pun-means
 [soundness#what-the-derive-trusts]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-the-derive-trusts
 [soundness#what-puns-relies-on]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-puns-relies-on
-[soundness#what-rust-documents]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-rust-documents
-[soundness#what-no-documentation-states]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-no-documentation-states
 [testing]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/testing.md
 [testing#the-model-check]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/testing.md#the-model-check
 [testing#miri]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/testing.md#miri
@@ -597,7 +558,6 @@ additional terms or conditions.
 [testing#commands]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/testing.md#commands
 [performance]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/performance.md
 [performance#machine-code]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/performance.md#machine-code
-[performance#compared-with-zerocopy-and-bytemuck]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/performance.md#compared-with-zerocopy-and-bytemuck
 [performance#time]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/performance.md#time
 [performance#build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/performance.md#build-time
 [performance#costs]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/performance.md#costs
@@ -606,6 +566,3 @@ additional terms or conditions.
 [rust_version_and_targets#limits-of-rust]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rust_version_and_targets.md#limits-of-rust
 [rust_version_and_targets#targets]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/rust_version_and_targets.md#targets
 [not-yet]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/not_yet.md
-[rust]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/soundness.md#what-puns-relies-on
-[unstable]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#the-unstable-feature
-[assumed]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/layouts.md#what-puns-assumes

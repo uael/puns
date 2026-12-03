@@ -1,35 +1,9 @@
 //! Layouts of types as values, and the checksums that rules compute.
 //!
-//! A *layout* is what `puns` knows of a type: its size, alignment, field offsets and [valid]
-//! values. It is a `const` tree: its leaves are scalars ([`Spec`]) and byte tails that an automaton
-//! accepts ([`Dfa`]), and its nodes are arrays, slices, structs ([`Field`], with their [`Rule`]s),
-//! and enums with fields and unions ([`Enum`], [`Variant`]). It is also an automaton whose states
-//! are its positions: the analysis walks the source and target layouts together, position by
-//! position.
-//!
-//! `#[derive(Pun)]` and the implementations of [`Scalar`](crate::Scalar) make layouts with this
-//! module's `const fn`s, evaluated in constants, where a panic is a compile error.
-//!
-//! # Scalars, automata and checksums
-//!
-//! The items that declare a `Scalar`, or compute what rules compute:
-//!
-//! - [`Spec`] describes the values of a scalar, the `SPEC` of a `Scalar`, and [`Endian`] its byte
-//!   order.
-//! - [`Dfa`] is an automaton over bytes, which `matches(DFA, start, end)` runs in a rule.
-//! - [`crc32`], [`sum16`], [`Crc`] and [`Checksum`] are the checksums of rules, and [`Varint`]
-//!   names the variable-length integers that rules read.
-//! - [`UNSTABLE`] is whether the `unstable` feature is enabled.
-//!
-//! # Layouts of types
-//!
-//! The rest is what code of `#[derive(Pun)]` calls. [`Layout`] is the layout of a type, made by its
-//! functions. [`Field`] is a struct field, and [`Rule`] one of its rules, an expression of [`Op`]s.
-//! [`Aim`] is an aim of a struct: where its pointee is ([`Start`]), its size ([`Extent`]), and when
-//! it is checked ([`Check`]). [`Enum`] and [`Variant`] are an enum with fields or a union.
-//! [`DfaState`] is a state of a `Dfa`, and [`sorted_ranges`] makes the ranges of a `Spec`.
-//!
-//! [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
+//! A *layout* is what `puns` knows of a type ([Layouts](crate::reference::layouts)). [`Spec`] and
+//! [`Endian`] describe a [`Scalar`](crate::Scalar), [`Dfa`] is an automaton over bytes, [`crc32`],
+//! [`sum16`] and [`Crc`] are checksums of rules, and [`UNSTABLE`] tells whether the `unstable`
+//! feature is enabled. The other items are hidden: `#[derive(Pun)]` calls them.
 
 use core::mem;
 
@@ -66,13 +40,11 @@ impl Endian {
   pub const NATIVE: Endian =
     if cfg!(target_endian = "little") { Endian::Little } else { Endian::Big };
 
-  /// Returns whether the byte order is [`Endian::Little`].
   #[inline]
   pub(crate) const fn is_little(self) -> bool {
     matches!(self, Endian::Little)
   }
 
-  /// Returns whether `self` and `other` are the same byte order, in `const`.
   #[inline]
   pub(crate) const fn equals(self, other: Endian) -> bool {
     self.is_little() == other.is_little()
@@ -82,39 +54,22 @@ impl Endian {
 // -------------------------------------------------------------------------------------------------
 // `Spec`
 
-/// A set of values of a scalar.
 #[derive(Copy, Clone, Debug)]
 pub(crate) enum Valid {
   /// Any bytes, uninitialized bytes included.
   Uninit,
   /// Any initialized bytes.
   Any,
-  /// The values in these inclusive ranges, read as an unsigned integer in the scalar's byte order.
-  ///
-  /// The ranges are sorted, disjoint, not adjacent, never empty, and never the single range of
-  /// every value, which is [`Valid::Any`].
+  /// Inclusive ranges in the scalar's byte order: sorted, disjoint, not adjacent, never empty, and
+  /// never every value, which is [`Valid::Any`].
   In(&'static [(u128, u128)]),
 }
 
 /// The size, the byte order and the valid values of a scalar.
 ///
-/// A `Spec` is the [`SPEC`](crate::Scalar::SPEC) of a [`Scalar`](crate::Scalar) type, from which
-/// [`Layout::scalar`] makes its layout. A scalar is bytes in a byte order, whose value is those
-/// bytes read as an unsigned integer in that order, with sorted valid ranges: `bool` is `0..=1`,
-/// `char` is two ranges, and `NonZero` is `1..`. A scalar that restricts its values is 1 to 16
-/// bytes, while one that accepts any bytes may have any size.
-///
-/// A `Spec` holds two sets of values. It *accepts* what a target [requires][requirement], so a pun
-/// makes a value of the scalar only from one of these. It is *known* to hold what every value of
-/// the type guarantees, whatever safe code does, so a source proves these and no others. The sets
-/// are the same, except that:
-///
-/// - a field restricted by `#[pun(valid(..))]` ([`Layout::restricted`]) accepts fewer values than
-///   it is known to hold;
-/// - a scalar that may be uninitialized ([`Spec::maybe_uninit`]) accepts some values, but is known
-///   to hold anything, padding included.
-///
-/// [requirement]: crate::reference::how_puns_decides#requirements
+/// A `Spec` is the [`SPEC`](crate::Scalar::SPEC) of a [`Scalar`](crate::Scalar). The value of a
+/// scalar is its bytes read as an unsigned integer in its byte order: `bool` is `0..=1`, `char` two
+/// ranges, and `NonZero` `1..`. A scalar that restricts its values is 1 to 16 bytes.
 ///
 /// # Examples
 ///
@@ -127,56 +82,35 @@ pub(crate) enum Valid {
 /// ```
 #[derive(Copy, Clone, Debug)]
 pub struct Spec {
-  /// The size of the scalar in bytes.
   pub(crate) size: usize,
-  /// The byte order in which the scalar's bytes are its value.
   pub(crate) endian: Endian,
-  /// The values that a target requires.
   pub(crate) valid: Valid,
-  /// The values that every value of the type holds, whatever safe code does, so a source
-  /// guarantees them.
-  ///
-  /// This is `valid`, except for a scalar that may be uninitialized, and for a field restricted by
-  /// `#[pun(valid(..))]`, known only to hold what its type guarantees, since safe code may write
-  /// any value of that type to it.
+  /// The values that every value of the type holds whatever safe code does, which a source proves.
+  /// It is `valid`, except for a scalar that may be uninitialized, and for a field restricted by
+  /// `#[pun(valid(..))]`, to which safe code may write any value of its type.
   pub(crate) known: Valid,
-  /// How the rules of `#[derive(Pun)]` read the value of the scalar, if they read it.
   pub(crate) number: Number,
-  /// Whether `known` is exactly what Rust allows for the type, which is so only for the types of
-  /// `core` that `puns` knows and whose validity Rust restricts (`bool`, `char`, `NonZero`), and
-  /// for the enums without fields that derive `Pun`. `rustc` puts a niche outside these values
-  /// ([`assume`](crate::assume)).
+  /// Whether `known` is exactly what Rust allows (`bool`, `char`, `NonZero`, derived enums without
+  /// fields), so that `rustc` puts a niche outside it ([`assume`](crate::assume)).
   pub(crate) validity: bool,
-  /// The layout of the type that the scalar's bytes are, if its `Scalar` declares one
-  /// ([`Spec::stored_as`]). Its niche is the scalar's.
   pub(crate) stored: Option<&'static Layout>,
 }
 
-/// How the rules of `#[derive(Pun)]` read the value of a scalar ([`Spec::signed`],
-/// [`Spec::not_a_number`]).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Number {
-  /// An unsigned integer, whose value is its bytes in its byte order, which a rule reads as is.
   Unsigned,
-  /// A signed integer in two's complement. A rule reads it under a cast, as Rust converts it:
-  /// sign-extended, so that `-1` is `u128::MAX`.
   Signed,
-  /// A floating-point number, a `bool`, a `char` or an enum, whose bits are not an integer, which a
-  /// rule does not read.
   Not,
 }
 
-/// Returns the greatest value of an unsigned integer of `size` bytes, `u128::MAX` from 16 bytes.
 #[inline]
 pub(crate) const fn max_value(size: usize) -> u128 {
   if size >= 16 { u128::MAX } else { (1u128 << (8 * size)) - 1 }
 }
 
 impl Spec {
-  /// Returns the scalar of the size of `T` that accepts any initialized bytes.
-  ///
-  /// It is in the target's byte order, and rules read it as an unsigned integer unless
-  /// [`Spec::not_a_number`] says otherwise.
+  /// Returns the scalar of the size of `T` that accepts any initialized bytes, in the target's byte
+  /// order.
   ///
   /// # Examples
   ///
@@ -184,9 +118,7 @@ impl Spec {
   /// use puns::layout::Spec;
   ///
   /// let spec = Spec::any::<u16>();
-  /// assert!(spec.contains(0) && spec.contains(0xffff));
-  /// // Not a value of 2 bytes.
-  /// assert!(!spec.contains(0x1_0000));
+  /// assert!(spec.contains(0) && spec.contains(0xffff) && !spec.contains(0x1_0000));
   /// ```
   #[inline]
   #[must_use]
@@ -203,9 +135,7 @@ impl Spec {
     }
   }
 
-  /// Returns the scalar of `size` bytes, in the target's byte order, that accepts any initialized
-  /// bytes: the tag, which has no type of its own, of an enum of the `Rust` representation found
-  /// by `discover.rs`.
+  /// Returns the scalar of a tag of `size` bytes of an enum of the `Rust` representation.
   ///
   /// # Panics
   ///
@@ -225,14 +155,12 @@ impl Spec {
 
   /// Returns the scalar of the size of `T` that accepts any bytes, uninitialized ones included.
   ///
-  /// Nothing is known of what a source holds there, not even that it is initialized: it is padding.
-  ///
   /// # Examples
   ///
   /// ```
   /// use puns::layout::{Layout, Spec};
   ///
-  /// // Its bytes may be uninitialized: it is not plain data, as one of `Spec::any` is.
+  /// // Not plain data, since its bytes may be uninitialized.
   /// assert!(!Layout::scalar::<u16>(Spec::uninit::<u16>()).is_plain());
   /// assert!(Layout::scalar::<u16>(Spec::any::<u16>()).is_plain());
   /// ```
@@ -251,10 +179,8 @@ impl Spec {
     }
   }
 
-  /// Returns the scalar of the size of `T` whose value, read as an unsigned integer in the byte
-  /// order `endian`, is in one of `ranges`, as [`Spec::with_ranges`] takes them.
-  ///
-  /// [`sorted_ranges`] makes the ranges from a list of values.
+  /// Returns the scalar of the size of `T` whose value, in the byte order `endian`, is in one of
+  /// `ranges`, as [`Spec::with_ranges`] takes them.
   ///
   /// # Panics
   ///
@@ -266,8 +192,7 @@ impl Spec {
   /// use puns::layout::{Endian, Spec};
   ///
   /// let spec = Spec::ranges::<u8>(Endian::NATIVE, &[(1, 3), (7, 7)]);
-  /// assert!(spec.contains(1) && spec.contains(3) && spec.contains(7));
-  /// assert!(!spec.contains(0) && !spec.contains(5));
+  /// assert!(spec.contains(3) && spec.contains(7) && !spec.contains(5));
   /// ```
   #[must_use]
   pub const fn ranges<T>(endian: Endian, ranges: &'static [(u128, u128)]) -> Self {
@@ -286,10 +211,9 @@ impl Spec {
 
   /// Returns the same scalar, whose values are those of `ranges`.
   ///
-  /// The ranges are inclusive, sorted, disjoint and not adjacent. The scalar accepts them and is
-  /// known to hold them, since the type guarantees them. A single range of every value accepts any
-  /// initialized bytes, as [`Spec::any`] does. To make a field require values that its type does
-  /// not guarantee, use [`Layout::restricted`].
+  /// The ranges are inclusive, sorted, disjoint and not adjacent. A source is known to hold them,
+  /// so they are values that the type guarantees: to require more of a field, use
+  /// [`valid`](macro@crate::Pun#valid).
   ///
   /// # Panics
   ///
@@ -305,12 +229,10 @@ impl Spec {
   /// assert!(digit.contains(b'7'.into()) && !digit.contains(b'a'.into()));
   /// ```
   ///
-  /// Two adjacent ranges are one range, and must be written as one:
+  /// Adjacent ranges are written as one:
   ///
   /// ```should_panic
-  /// use puns::layout::Spec;
-  ///
-  /// let _ = Spec::any::<u8>().with_ranges(&[(0, 4), (5, 9)]);
+  /// let _ = puns::layout::Spec::any::<u8>().with_ranges(&[(0, 4), (5, 9)]);
   /// ```
   #[must_use]
   pub const fn with_ranges(self, ranges: &'static [(u128, u128)]) -> Self {
@@ -335,10 +257,8 @@ impl Spec {
 
   /// Returns the same scalar, in which a source may hold uninitialized bytes.
   ///
-  /// A target still requires initialized bytes whose value `self` accepts, while a source may hold
-  /// anything, as in [`Spec::uninit`]. This describes bytes that are the scalar or padding, with no
-  /// way to tell which: requiring the scalar's values is sound in either case, and so is knowing
-  /// nothing.
+  /// A target still requires initialized bytes that `self` accepts, while nothing is known of a
+  /// source, as with [`Spec::uninit`]. This describes bytes that are either the scalar or padding.
   ///
   /// # Panics
   ///
@@ -349,12 +269,9 @@ impl Spec {
   /// ```
   /// use puns::layout::{Endian, Layout, Spec};
   ///
-  /// let tag = Spec::ranges::<u8>(Endian::NATIVE, &[(0, 2)]);
-  /// // Required: the same values.
-  /// assert!(tag.maybe_uninit().contains(2) && !tag.maybe_uninit().contains(3));
-  /// // Known: nothing, not even that its bytes are initialized.
-  /// assert!(Layout::scalar::<u8>(tag).is_plain());
-  /// assert!(!Layout::scalar::<u8>(tag.maybe_uninit()).is_plain());
+  /// let tag = Spec::ranges::<u8>(Endian::NATIVE, &[(0, 2)]).maybe_uninit();
+  /// assert!(tag.contains(2) && !tag.contains(3));
+  /// assert!(!Layout::scalar::<u8>(tag).is_plain());
   /// ```
   #[must_use]
   pub const fn maybe_uninit(self) -> Self {
@@ -365,7 +282,6 @@ impl Spec {
     Self { known: Valid::Uninit, ..self }
   }
 
-  /// Returns whether a source may hold uninitialized bytes in this scalar.
   #[inline]
   pub(crate) const fn may_be_uninit(&self) -> bool {
     matches!(self.known, Valid::Uninit)
@@ -373,42 +289,14 @@ impl Spec {
 
   /// Returns the same scalar, whose bytes are not an integer.
   ///
-  /// This is the scalar of a floating-point number, a `bool`, a `char` or an enum, whose bits are
-  /// not its value, which a rule does not read as a field
-  /// ([Fields in a rule](crate::reference::rules#fields-in-a-rule)). A signed integer is
-  /// [`Spec::signed`].
+  /// This is the scalar of a floating-point number, a `bool`, a `char` or an enum, which a rule
+  /// does not read as a field ([Fields in a rule](crate::reference::rules#fields-in-a-rule)).
   ///
   /// # Examples
   ///
-  /// The `Spec` of `f32` is `Spec::any::<f32>().not_a_number()`, and a floating-point number of two
-  /// bytes of your own is declared the same way:
-  ///
   /// ```should_panic
-  /// use puns::{
-  ///   Scalar,
-  ///   layout::{Endian, Op, Spec},
-  /// };
-  ///
-  /// /// A floating-point number of two bytes (half precision), the most significant first.
-  /// #[derive(Clone, Copy)]
-  /// #[repr(transparent)]
-  /// struct F16be([u8; 2]);
-  ///
-  /// // SAFETY: `F16be` is `repr(transparent)` over `[u8; 2]`, so it has the layout of a `[u8; 2]`
-  /// // [1], and `SPEC` has its size. Every value is two initialized bytes, which `Spec::any`
-  /// // accepts, any two initialized bytes are a valid `F16be`, and it holds no `UnsafeCell`.
-  /// //
-  /// // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.transparent.layout-abi:
-  /// //
-  /// //     Structs and enums with this representation have the same layout and ABI as the only
-  /// //     non-size 0 non-alignment 1 field, if present, or unit otherwise.
-  /// unsafe impl Scalar for F16be {
-  ///   const SPEC: Spec = Spec::any::<F16be>().with_endian(Endian::Big).not_a_number();
-  /// }
-  ///
-  /// // A rule reads a `u16`, but neither an `f32` nor an `F16be`.
-  /// let _ = Op::load::<u16>(0);
-  /// let _ = Op::load::<F16be>(0); // Panics: not a number.
+  /// // The `SPEC` of `f32` is `Spec::any::<f32>().not_a_number()`: a rule does not read it.
+  /// let _ = puns::layout::Op::load::<f32>(0);
   /// ```
   #[must_use]
   pub const fn not_a_number(self) -> Self {
@@ -417,56 +305,32 @@ impl Spec {
 
   /// Returns the same scalar, whose bytes are a signed integer in two's complement.
   ///
-  /// This is the scalar of `i8` to `i128`, `isize`, their `NonZero`, and the signed integers of
-  /// [`num`](crate::num). The expressions of `#[pun(..)]` compute on `u128`s, which hold no
-  /// negative number, so a rule reads such a field only under a cast (`field as u128`,
-  /// `field as u16`), as Rust converts it: sign-extended to 128 bits, then truncated to the cast
-  /// type. A rule that names the field alone does not compile.
+  /// A rule reads such a field only under a cast (`field as u128`, `field as u16`), which
+  /// sign-extends it as Rust does ([Fields in a rule](crate::reference::rules#fields-in-a-rule)).
   ///
   /// # Examples
   ///
+  /// [`i16be`](crate::num::i16be) is `signed`:
+  ///
   /// ```
-  /// use puns::{
-  ///   Pun, Scalar,
-  ///   layout::{Endian, Spec},
-  /// };
-  ///
-  /// /// A signed number of two bytes, the most significant first.
-  /// #[derive(Clone, Copy)]
-  /// #[repr(transparent)]
-  /// struct I16be([u8; 2]);
-  ///
-  /// // SAFETY: `I16be` is `repr(transparent)` over `[u8; 2]`, so it has the layout of a `[u8; 2]`
-  /// // [1], and `SPEC` has its size. Every value is two initialized bytes, which `Spec::any`
-  /// // accepts, any two initialized bytes are a valid `I16be`, and it holds no `UnsafeCell`.
-  /// //
-  /// // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.transparent.layout-abi:
-  /// //
-  /// //     Structs and enums with this representation have the same layout and ABI as the only
-  /// //     non-size 0 non-alignment 1 field, if present, or unit otherwise.
-  /// unsafe impl Scalar for I16be {
-  ///   const SPEC: Spec = Spec::any::<I16be>().with_endian(Endian::Big).signed();
-  /// }
+  /// use puns::{Pun, num::i16be};
   ///
   /// /// A change of -10 to 10: `-3 as u16` is `0xfffd`, as in Rust.
   /// #[derive(Pun)]
   /// #[repr(C)]
   /// #[pun(assert((delta as u16) <= 10 || (delta as u16) >= 0xfff6))]
   /// struct Change {
-  ///   delta: I16be,
+  ///   delta: i16be,
   /// }
   ///
   /// assert!(puns::from_bytes::<Change>(&(-3i16).to_be_bytes()).is_ok());
   /// assert!(puns::from_bytes::<Change>(&(-11i16).to_be_bytes()).is_err());
-  /// assert!(puns::from_bytes::<Change>(&10i16.to_be_bytes()).is_ok());
   /// ```
   #[must_use]
   pub const fn signed(self) -> Self {
     Self { number: Number::Signed, ..self }
   }
 
-  /// Returns the same scalar, whose values are those that Rust allows for its type
-  /// ([`Spec::validity`]), for the types that `puns` implements `Scalar` for and for the derive.
   #[must_use]
   pub(crate) const fn validity(self) -> Self {
     Self { validity: true, ..self }
@@ -474,56 +338,27 @@ impl Spec {
 
   /// Returns the same scalar, whose bytes are a value of the type `T`, of the same size.
   ///
-  /// A scalar declared by hand says this when it is a `repr(transparent)` struct around a type of
-  /// `core` that `rustc` gives a niche, as a stored integer that is never zero is a `NonZero`. The
-  /// scalar's niche is then that of `T`, in the bytes and byte order of `T`, whatever the scalar
-  /// accepts. Without it, and without the `unstable` feature, an `Option` of the scalar is a layout
-  /// that Rust leaves to the compiler ([What `puns`
-  /// assumes](crate::reference::layouts#what-puns-assumes)). A struct around a `u8` whose
-  /// constructor keeps it from 1 to 5 is a `u8`, which has no niche, so its `Option` has a tag.
-  ///
-  /// The alignment of `T` does not matter: a niche is a set of values, which `rustc` keeps through
-  /// `repr(packed)` and `repr(transparent)`, so a `repr(C, packed)` struct around a `NonZero<i32>`
-  /// declares `NonZero<i32>`. The enum that holds the scalar is laid out with the scalar's
-  /// alignment, and only the niche is read from `T`.
-  ///
-  /// A false declaration is not unsound, and is not a requirement of the `# Safety` of
-  /// [`Scalar`](crate::Scalar): it fails to compile, as [What `puns`
-  /// assumes](crate::reference::layouts#what-puns-assumes) says.
+  /// Declare it for a `repr(transparent)` struct around a type with a niche, such as a `NonZero`:
+  /// an `Option` of the scalar then has the layout that `puns`
+  /// [assumes](crate::reference::layouts#what-puns-assumes), which is otherwise unspecified without
+  /// the `unstable` feature. A false declaration fails to compile, so it is not a condition of the
+  /// `# Safety` of [`Scalar`](crate::Scalar).
   ///
   /// # Panics
   ///
-  /// Panics if `T` does not have the scalar's size, since its bytes would not be the scalar's. In
-  /// the `SPEC` of a [`Scalar`](crate::Scalar), this is a compile error.
+  /// Panics if `T` does not have the scalar's size. In the `SPEC` of a [`Scalar`](crate::Scalar),
+  /// this is a compile error.
   ///
   /// # Examples
   ///
-  /// A `u32` stored little-endian, never zero, as an offset of another crate may be:
+  /// [`NonZero<u32le>`](crate::num::NonZero) is `stored_as::<core::num::NonZero<u32>>()`:
   ///
   /// ```
-  /// use core::num::NonZero;
+  /// use puns::num::{NonZero, u32le};
   ///
-  /// use puns::{
-  ///   Scalar,
-  ///   layout::{Endian, Spec},
-  /// };
-  ///
-  /// #[derive(Clone, Copy, Debug, PartialEq)]
-  /// #[repr(transparent)]
-  /// struct U32le(NonZero<u32>);
-  ///
-  /// // SAFETY: `U32le` is `repr(transparent)` over a `NonZero<u32>`, so it has its size, and its
-  /// // valid values are every bytes but zeros, which `SPEC` accepts, read in either byte order. It
-  /// // holds no `UnsafeCell`.
-  /// unsafe impl Scalar for U32le {
-  ///   const SPEC: Spec = Spec::ranges::<U32le>(Endian::Little, &[(1, u32::MAX as u128)])
-  ///     .stored_as::<NonZero<u32>>();
-  /// }
-  ///
-  /// // `None` is the zeros of the `NonZero`, so an `Option<U32le>` is 4 bytes, proven.
-  /// assert_eq!(puns::pun::<Option<U32le>, [u8; 4]>(None), [0; 4]);
-  /// assert_eq!(puns::try_pun::<[u8; 4], Option<U32le>>([0; 4]), Ok(None));
-  /// assert!(puns::try_pun::<[u8; 4], Option<U32le>>([1, 0, 0, 0]).unwrap().is_some());
+  /// // `None` is the zeros of the `NonZero`, so an `Option` of it is 4 bytes, proven.
+  /// assert_eq!(puns::pun::<Option<NonZero<u32le>>, [u8; 4]>(None), [0; 4]);
+  /// assert_eq!(puns::try_pun::<[u8; 4], Option<NonZero<u32le>>>([0; 4]), Ok(None));
   /// ```
   #[must_use]
   pub const fn stored_as<T: crate::Pun>(self) -> Self {
@@ -534,16 +369,15 @@ impl Spec {
     Self { stored: Some(const { &T::LAYOUT }), ..self }
   }
 
-  /// Returns whether `T` has a size of 0, for `#[derive(Pun)]`.
+  /// Returns whether `T` has a size of 0.
   #[doc(hidden)]
   #[must_use]
   pub const fn is_zero_sized<T>() -> bool {
     size_of::<T>() == 0
   }
 
-  /// Returns [`Spec::ranges`] in the target's byte order, not a number ([`Spec::not_a_number`]),
-  /// for `#[derive(Pun)]`: the scalar of an enum without fields, whose values are its
-  /// discriminants.
+  /// Returns [`Spec::ranges`] in the target's byte order, not a number: the scalar of an enum
+  /// without fields.
   ///
   /// # Panics
   ///
@@ -555,14 +389,14 @@ impl Spec {
     Self::ranges::<T>(Endian::NATIVE, ranges).not_a_number().validity()
   }
 
-  /// Returns [`sorted_ranges`] of `values`, for `#[derive(Pun)]`.
+  /// Returns `sorted_ranges` of `values`.
   #[doc(hidden)]
   #[must_use]
   pub const fn sorted_ranges<const N: usize>(values: [u128; N]) -> ([(u128, u128); N], usize) {
     sorted_ranges(values)
   }
 
-  /// Returns [`range`] of these bounds, for `#[derive(Pun)]`.
+  /// Returns [`range`] of these bounds.
   ///
   /// # Panics
   ///
@@ -573,7 +407,7 @@ impl Spec {
     range::<T>(start, end, inclusive)
   }
 
-  /// Returns [`merge_ranges`] of `ranges`, for `#[derive(Pun)]`.
+  /// Returns [`merge_ranges`] of `ranges`.
   #[doc(hidden)]
   #[must_use]
   pub const fn merge_ranges<const N: usize>(
@@ -582,7 +416,7 @@ impl Spec {
     merge_ranges(ranges)
   }
 
-  /// Returns [`bits_of`] of `value`, for `#[derive(Pun)]`.
+  /// Returns [`bits_of`] of `value`.
   ///
   /// # Panics
   ///
@@ -601,11 +435,8 @@ impl Spec {
     unsafe { bits_of(value) }
   }
 
-  /// Returns whether the scalar requires values that its type does not guarantee, as a field
-  /// restricted by `#[pun(valid(..))]` does.
-  ///
-  /// As a target, such a scalar is proven by what the source requires at its place, not only by
-  /// what it guarantees, because a requirement proves a requirement.
+  /// Returns whether the scalar requires more than its type guarantees (`#[pun(valid(..))]`), so
+  /// that a requirement of the source proves it.
   #[inline]
   pub(crate) const fn is_soft(&self) -> bool {
     matches!(self.known, Valid::Any) && matches!(self.valid, Valid::In(_))
@@ -616,30 +447,10 @@ impl Spec {
   /// # Examples
   ///
   /// ```
-  /// use puns::{
-  ///   Scalar,
-  ///   layout::{Endian, Op, Spec},
-  /// };
+  /// use puns::{layout::Op, num::u16be};
   ///
-  /// /// Two bytes, the most significant first.
-  /// #[derive(Clone, Copy)]
-  /// #[repr(transparent)]
-  /// struct Be16([u8; 2]);
-  ///
-  /// // SAFETY: `Be16` is `repr(transparent)` over `[u8; 2]`, so it has the layout of a `[u8; 2]`
-  /// // [1], and `SPEC` has its size. Every value is two initialized bytes, which `Spec::any`
-  /// // accepts, any two initialized bytes are a valid `Be16`, and it holds no `UnsafeCell`.
-  /// //
-  /// // [1] Per https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.transparent.layout-abi:
-  /// //
-  /// //     Structs and enums with this representation have the same layout and ABI as the only
-  /// //     non-size 0 non-alignment 1 field, if present, or unit otherwise.
-  /// unsafe impl Scalar for Be16 {
-  ///   const SPEC: Spec = Spec::any::<Be16>().with_endian(Endian::Big);
-  /// }
-  ///
-  /// // What a rule reads of it.
-  /// assert_eq!(Op::load::<Be16>(0), Op::Load { offset: 0, size: 2, big: true, signed: false });
+  /// // The `SPEC` of `u16be` is `Spec::any::<u16be>().with_endian(Endian::Big)`.
+  /// assert_eq!(Op::load::<u16be>(0), Op::Load { offset: 0, size: 2, big: true, signed: false });
   /// ```
   #[inline]
   #[must_use]
@@ -674,15 +485,12 @@ impl Spec {
     unsafe { load(ptr, self.size, self.endian) }
   }
 
-  /// Returns whether the scalar accepts only some initialized values.
   #[inline]
   pub(crate) const fn is_constrained(&self) -> bool {
     matches!(self.valid, Valid::In(_))
   }
 
   /// Returns whether the scalar accepts `value`, the value of its bytes as an unsigned integer.
-  ///
-  /// A scalar that accepts any initialized bytes accepts every value that fits in its size.
   ///
   /// # Examples
   ///
@@ -703,8 +511,6 @@ impl Spec {
 
   /// Returns whether the scalar accepts the value of its bytes at `ptr`.
   ///
-  /// A scalar that accepts any initialized bytes, or uninitialized ones, reads nothing.
-  ///
   /// # Safety
   ///
   /// The caller must ensure that:
@@ -723,9 +529,7 @@ impl Spec {
   }
 }
 
-/// Returns whether `value` is in one of the inclusive `ranges`.
-///
-/// Every range must have its low bound at most its high bound.
+/// Returns whether `value` is in one of the inclusive `ranges`, whose bounds must be in order.
 #[inline(always)]
 pub(crate) const fn contains(ranges: &[(u128, u128)], value: u128) -> bool {
   let mut i = 0;
@@ -793,8 +597,6 @@ pub(crate) const unsafe fn load(ptr: *const u8, size: usize, endian: Endian) -> 
   }
 }
 
-/// Returns the signed integer of `size` bytes whose bits are the low bits of `value`, sign-extended
-/// to 128 bits in two's complement: what `as u128` makes of it in Rust.
 #[inline(always)]
 pub(crate) const fn sign_extend(value: u128, size: usize) -> u128 {
   if size >= 16 {
@@ -805,18 +607,8 @@ pub(crate) const fn sign_extend(value: u128, size: usize) -> u128 {
 }
 
 /// Returns the inclusive ranges of `values`, sorted, disjoint and not adjacent, and their count.
-///
-/// The first `count` elements of the array are the ranges, as [`Spec::ranges`] takes them, and the
-/// others `(0, 0)`. Repeated values count once.
-///
-/// # Examples
-///
-/// ```
-/// use puns::layout::sorted_ranges;
-///
-/// assert_eq!(sorted_ranges([7, 1, 0, 2]), ([(0, 2), (7, 7), (0, 0), (0, 0)], 2));
-/// ```
 #[must_use]
+#[doc(hidden)]
 pub const fn sorted_ranges<const N: usize>(mut values: [u128; N]) -> ([(u128, u128); N], usize) {
   // Insertion sort.
   let mut i = 1;
@@ -845,71 +637,45 @@ pub const fn sorted_ranges<const N: usize>(mut values: [u128; N]) -> ([(u128, u1
 // -------------------------------------------------------------------------------------------------
 // `Layout`
 
-/// What every byte of a layout is, if every byte is the same thing.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Uniform {
-  /// The bytes are not all the same thing, so the layout must be looked into.
   No,
-  /// Every byte is padding.
   Pad,
-  /// Every byte is initialized, and may hold any value.
   Any,
 }
 
-/// What a layout has in common with every layout that Rust allows for its type.
-///
-/// Rust leaves part of some layouts ([Unspecified
-/// layouts](crate::reference::layouts#unspecified-layouts)) to the compiler, which may choose
-/// differently in its next version, or at random under `-Zrandomize-layout`. A `Stable`, computed
-/// from the layouts of the parts, says which facts of a layout hold under every choice.
-///
-/// Without the `unstable` feature, the analysis does not look into a layout that is not `fixed`
-/// ([`Layout::is_opaque`]), and [Layouts that Rust leaves to the
-/// compiler](crate::analysis#layouts-that-rust-leaves-to-the-compiler) says what it does instead.
+/// What a layout has in common with every layout that Rust allows ([Unspecified
+/// layouts](crate::reference::layouts#unspecified-layouts)). Without the `unstable` feature, the
+/// analysis does not look into a layout that is not `fixed`.
 #[derive(Copy, Clone, Debug)]
 #[expect(clippy::struct_excessive_bools, reason = "six facts of a layout, each asked alone")]
 pub(crate) struct Stable {
-  /// The offsets of the parts and the size are the same in every layout that Rust allows, given the
-  /// sizes of the parts, or every layout of the type is the same bytes (`Layout::rust`). The
-  /// analysis may look into such a layout.
+  /// The offsets of the parts and the size are the same in every layout that Rust allows, or every
+  /// layout is the same bytes (`Layout::rust`).
   pub(crate) fixed: bool,
-  /// Each byte of a value belongs to the same part in every layout that Rust allows.
-  ///
-  /// This is `fixed`, except for a struct whose field orders all make the same bytes, such as
-  /// `(u8, u8)`: which field each byte holds differs, and so does what a check would read.
+  /// Each byte belongs to the same part in every layout. It is `fixed`, except for a struct whose
+  /// field orders all make the same bytes, such as `(u8, u8)`.
   pub(crate) ordered: bool,
-  /// The size is the same in every layout that Rust allows.
   pub(crate) size: bool,
-  /// Every part, at any depth, is `fixed`.
   pub(crate) deep: bool,
-  /// Every byte is initialized in every layout that Rust allows. Used only if not `fixed`.
   pub(crate) init: bool,
-  /// Rust specifies the representation of the node itself, or `puns` assumes it without the
-  /// `unstable` feature ([`Layout::assumed`]): where its parts are, given their layouts, and the
-  /// tags of an enum. It is `false` for any other node of the `Rust` representation, and for
-  /// `Option` and `Result` of other types, whatever their parts. A node that Rust specifies may
-  /// still not be `fixed`, where the size of a part is not.
+  /// Rust specifies the representation of the node itself, or `puns` assumes it
+  /// ([`Layout::assumed`]). A specified node may still not be `fixed`, where the size of a part is
+  /// not.
   pub(crate) specified: bool,
 }
 
 impl Stable {
-  /// The facts of a layout that Rust specifies, of parts that it specifies.
   pub(crate) const FIXED: Self = Self::computed(true, true);
 
-  /// Returns the facts of a layout for which Rust specifies at most the size: the size if `size`,
-  /// and that every byte is initialized if both `size` and `init`.
   const fn opaque(size: bool, init: bool) -> Self {
     Self { fixed: false, ordered: false, size, deep: false, init: size && init, specified: false }
   }
 
-  /// Returns the facts of a node whose offsets Rust computes from the sizes and alignments of its
-  /// parts, as for a `repr(C)` struct, given whether every part's size is the same in every layout
-  /// (`size`), and whether every part is `deep`.
   const fn computed(size: bool, deep: bool) -> Self {
     Self { fixed: size, ordered: size, size, deep: size && deep, init: false, specified: true }
   }
 
-  /// Returns the facts of a node of the `parts`, as [`Stable::computed`] says.
   const fn of_parts(parts: &[Field]) -> Self {
     let (mut size, mut deep, mut i) = (true, true, 0);
     while i < parts.len() {
@@ -920,8 +686,6 @@ impl Stable {
     Self::computed(size, deep)
   }
 
-  /// Returns the facts of an enum of a representation that Rust specifies, or of a union, as
-  /// [`Stable::of_parts`] does, since its variants are `repr(C)` structs.
   const fn of_variants(variants: &[Variant]) -> Self {
     let (mut size, mut deep, mut i) = (true, true, 0);
     while i < variants.len() {
@@ -932,8 +696,6 @@ impl Stable {
     Self::computed(size, deep)
   }
 
-  /// Returns the facts of a node of one repeated part, the element of an array or a slice, as
-  /// [`Stable::computed`] says.
   const fn of_part(part: &Layout) -> Self {
     Self::computed(part.stable.size, part.stable.deep)
   }
@@ -941,24 +703,18 @@ impl Stable {
 
 /// The identity of a type, which tells two types apart where their layouts are the same.
 ///
-/// [The same type](crate::reference::layouts#the-same-type) says why `puns` gives a type an
-/// identity, its uses, and which types have one, and [The identity of a type and the
-/// compiler](crate::reference::soundness#what-the-derive-trusts) how the derive names
-/// a type, and when two types may share one. This crate names the `core` types it supports. A
-/// parameter's identity is its `Pun::ID`, which needs no layout, and a const parameter's is
-/// [`Id::value`]. Two identities are equal only if both are known, with the same name, length and
-/// parameters, except that a layout of `ManuallyDrop<T>` is of the same type as `T` (`Id::equals`).
-/// [`Id::NONE`], and an identity with a parameter that has none, equals no identity, not even
-/// itself.
+/// [The same type](crate::reference::layouts#the-same-type) says what it is for, and [How the
+/// derive names a type](crate::reference::layouts#how-the-derive-names-a-type) how the derive makes
+/// one. Two identities are equal only if both are known, with the same name, length and parameters,
+/// except that `ManuallyDrop<T>` is `T` (`Id::equals`). [`Id::NONE`], and an identity with a
+/// parameter that has none, equals no identity, not even itself.
 #[doc(hidden)]
 #[derive(Copy, Clone, Debug)]
 pub struct Id {
-  /// The name of the type, empty if it has none.
   name: &'static str,
-  /// The identities of its parameters.
   args: &'static [Id],
-  /// The length of an array type, or the value that tells apart the types of one name that are
-  /// not told apart by their parameters, such as the value of a const parameter.
+  /// The length of an array, or the value that tells apart types of one name, such as that of a
+  /// const parameter.
   len: usize,
 }
 
@@ -966,7 +722,6 @@ impl Id {
   /// The identity of a type that has none, equal to no identity.
   pub const NONE: Self = Self { name: "", args: &[], len: 0 };
 
-  /// The name of `ManuallyDrop<T>`, whose one parameter is `T`.
   pub(crate) const MANUALLY_DROP: &'static str = "ManuallyDrop";
 
   /// Returns the identity of the type `name`, whose parameters have the identities `args`.
@@ -984,13 +739,9 @@ impl Id {
     Self { name, args, len }
   }
 
-  /// Returns the identity of the value of a const parameter, `value` as an `i128`, or [`Id::NONE`]
-  /// if it is too large for a `usize` once its sign is folded in (`-n` is `2n - 1` and `n` is
-  /// `2n`), which only refuses.
-  ///
-  /// A const parameter of a stable Rust type (an integer, a `bool` or a `char`) is a distinct
-  /// `i128` for each distinct value, and the declaration of its generic type gives the type of each
-  /// parameter, so two values of one parameter have two identities.
+  /// Returns the identity of the value of a const parameter, or [`Id::NONE`] if it does not fit in
+  /// a `usize` once its sign is folded in (`-n` is `2n - 1` and `n` is `2n`), which only refuses.
+  /// Distinct values of one parameter are distinct `i128`s, so they have distinct identities.
   #[doc(hidden)]
   #[must_use]
   pub const fn value(value: i128) -> Self {
@@ -1002,8 +753,6 @@ impl Id {
     Self { name: "const", args: &[], len: folded as usize }
   }
 
-  /// Returns whether the identity is known: whether the type and every parameter, at any depth,
-  /// have a name.
   pub(crate) const fn known(&self) -> bool {
     if self.name.is_empty() {
       return false;
@@ -1018,8 +767,6 @@ impl Id {
     true
   }
 
-  /// Returns the identity of the type that `self` holds in `ManuallyDrop`, as many times as it is
-  /// wrapped, or `self` if it is not.
   const fn unwrapped(&self) -> &Self {
     let mut id = self;
     while id.args.len() == 1 && same_name(id.name, Self::MANUALLY_DROP) {
@@ -1028,28 +775,19 @@ impl Id {
     id
   }
 
-  /// Returns whether two layouts whose identities are `self` and `other` are layouts of the same
-  /// type: the identities are the same once the `ManuallyDrop`s that wrap the whole of either are
-  /// taken off.
-  ///
-  /// `ManuallyDrop<T>` has the layout of `T`, so the two prove each other. As a parameter, it is
-  /// not `T`: `-Zrandomize-layout` arranges `Three<ManuallyDrop<u8>, u16, u32>` and
-  /// `Three<u8, u16, u32>` differently, for `struct Three<A, B, C> { a: A, b: B, c: C }`.
+  /// Returns whether `self` and `other` are of the same type once the `ManuallyDrop`s that wrap the
+  /// whole of either are taken off. Those of a parameter stay, since `-Zrandomize-layout` may
+  /// arrange `S<ManuallyDrop<u8>, u16>` and `S<u8, u16>` differently.
   pub(crate) const fn equals(&self, other: &Id) -> bool {
     self.unwrapped().same(other.unwrapped())
   }
 
-  /// Returns a hash of the identity without the `ManuallyDrop`s that wrap the whole, as
-  /// [`Id::equals`] compares it, so that identities it finds equal have one hash.
-  ///
-  /// A check compares it before `equals`, which it does not replace: two identities of one hash
-  /// may still be of two types (`validate::PointeeType`).
+  /// Returns a hash of the identity as [`Id::equals`] compares it. Equal hashes do not prove equal
+  /// identities.
   pub(crate) const fn key(&self) -> u64 {
     self.unwrapped().hash(0xcbf2_9ce4_8422_2325)
   }
 
-  /// Returns the FNV-1a hash of the name, the length and the parameters of the identity, from `h`,
-  /// the hash of what comes before it.
   const fn hash(&self, mut h: u64) -> u64 {
     const PRIME: u64 = 0x0100_0000_01b3;
     let name = self.name.as_bytes();
@@ -1067,8 +805,6 @@ impl Id {
     h
   }
 
-  /// Returns whether `self` and `other` are the identity of the same type (both are known, with the
-  /// same name, length and parameters).
   const fn same(&self, other: &Id) -> bool {
     if !self.known() || !other.known() || self.len != other.len {
       return false;
@@ -1087,7 +823,6 @@ impl Id {
   }
 }
 
-/// Returns whether the names `a` and `b` are the same.
 const fn same_name(a: &str, b: &str) -> bool {
   let (a, b) = (a.as_bytes(), b.as_bytes());
   if a.len() != b.len() {
@@ -1103,19 +838,15 @@ const fn same_name(a: &str, b: &str) -> bool {
   true
 }
 
-/// What a layout is made of.
 #[derive(Copy, Clone, Debug)]
 pub(crate) enum Kind {
   /// A scalar, which is also the layout of an enum without fields.
   Scalar(Spec),
-  /// An array of this many elements of this layout.
   Array(&'static Layout, usize),
-  /// A slice of elements of this layout.
   Slice(&'static Layout),
   /// A struct: its fields, sorted by offset, and its rules. This is also the layout of a variant,
   /// of padding, and of `MaybeUninit`.
   Struct(&'static [Field], &'static [Rule]),
-  /// A tail of bytes that a [`Dfa`] accepts.
   Pattern(&'static Dfa),
   /// An enum with fields, a union, or a type without values: a tag, and the fields of the variant
   /// that the tag selects.
@@ -1123,132 +854,25 @@ pub(crate) enum Kind {
 }
 
 /// The tag and the variants of an enum with fields, or the fields of a union.
-///
-/// [`Layout::enumeration`] makes the layout of an enum from it, and `#[derive(Pun)]` that of a
-/// union from one, with functions of its own. The *tag* of an enum is a scalar at a fixed place
-/// whose value tells the variant, and each [`Variant`] has its tags and a struct of its fields. The
-/// tag is where the representation puts it, if Rust specifies it. With the `Rust` representation,
-/// it is where `rustc` put it, as `#[derive(Pun)]` finds by experiments in const evaluation: a
-/// direct tag, or a [niche](crate::reference::layouts#what-puns-assumes), and then the variant
-/// whose fields hold it has several tags, and a variant that holds an [uninhabited] type has none,
-/// since it has no value.
-///
-/// A union of `repr(C)` is an enum without a tag whose variants are its fields, each at offset 0.
-/// A target union is one of its fields, while a source union may hold any bytes
-/// ([Unions](crate::reference::layouts#unions)).
-///
-/// [uninhabited]: crate::reference::layouts#uninhabited-types
-///
-/// # Examples
-///
-/// The layout of `#[repr(u8)] enum Shape { Dot, Square(u16) }`, as `#[derive(Pun)]` makes it:
-///
-/// ```
-/// use core::mem::offset_of;
-///
-/// use puns::layout::{Endian, Enum, Field, Layout, Spec, Variant};
-///
-/// #[derive(Clone, Copy)]
-/// #[repr(u8)]
-/// enum Shape {
-///   Dot,
-///   Square(u16),
-/// }
-///
-/// // The `repr(C)` structs of the variants that `repr(u8)` specifies: a tag, then fields.
-/// #[repr(C)]
-/// struct Dot(u8);
-/// #[repr(C)]
-/// struct Square(u8, u16);
-///
-/// // The tags are 0 and 1.
-/// const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-/// const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-/// // The fields of each variant, from the start of the enum.
-/// const SQUARE_FIELDS: [Field; 1] =
-///   Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
-/// const DOT: Layout = Layout::variant::<Shape>(&[]);
-/// const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
-/// const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
-/// const SHADOWS: [(usize, usize); 2] =
-///   [(size_of::<Dot>(), align_of::<Dot>()), (size_of::<Square>(), align_of::<Square>())];
-/// const SHAPE: Enum = Enum::new(&TAG, false, &SHADOWS, 0, &VARIANTS);
-/// const LAYOUT: Layout = Layout::enumeration::<Shape>(&SHAPE);
-///
-/// assert_eq!((LAYOUT.size(), LAYOUT.align()), (size_of::<Shape>(), align_of::<Shape>()));
-/// ```
 #[derive(Debug)]
+#[doc(hidden)]
 pub struct Enum {
-  /// The tag, a scalar whose valid values are the tags of the variants, at its offset in the enum.
-  /// For a union and for a type without values, it is a scalar of size 0.
   pub(crate) tag: Field,
-  /// The variants, in the order of their declarations.
   pub(crate) variants: &'static [Variant],
-  /// The size and alignment that the enum's representation gives, before any `align(N)`. Unused
-  /// for a union.
+  /// The size and alignment that the representation gives, before any `align(N)`.
   pub(crate) specified: (usize, usize),
-  /// Whether this is a union, which has no tag, whose variants are its fields, and whose bytes are
-  /// valid if they are valid for one of them.
+  /// Whether this is a union, whose variants are its fields, valid if one of them is.
   pub(crate) union: bool,
 }
 
 impl Enum {
   /// Returns the enum that `repr(C)`, `repr(u8)` or another integer type, or both, specify, laid
-  /// out as [RFC 2195] describes.
-  ///
-  /// The tag is the scalar `tag`, whose valid values are the tags of the `variants`. Each variant
-  /// is a `repr(C)` struct of its fields, its *shadow*, and `shadows` holds the size and alignment
-  /// of each shadow. With `repr(C)`, the tag is `outside` the shadows, which start at the offset
-  /// `fields`: this must be [`Enum::fields`] of `tag` and `shadows`, and a field is at that offset
-  /// plus its offset in its shadow. With an integer type alone, the tag is the first field of each
-  /// shadow, and `fields` must be 0.
-  ///
-  /// [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
+  /// out as RFC 2195 describes.
   ///
   /// # Panics
   ///
   /// Panics if `fields` is not where the shadows start, or if the size of the enum overflows a
   /// `usize`.
-  ///
-  /// # Examples
-  ///
-  /// With the types of the example of [`Enum`]:
-  ///
-  /// ```
-  /// # use core::mem::offset_of;
-  /// #
-  /// # use puns::layout::{Endian, Enum, Field, Layout, Spec, Variant};
-  /// #
-  /// # #[derive(Clone, Copy)]
-  /// # #[repr(u8)]
-  /// # enum Shape {
-  /// #   Dot,
-  /// #   Square(u16),
-  /// # }
-  /// #
-  /// # // The `repr(C)` structs of the variants that `repr(u8)` specifies: a tag, then fields.
-  /// # #[repr(C)]
-  /// # struct Dot(u8);
-  /// # #[repr(C)]
-  /// # struct Square(u8, u16);
-  /// #
-  /// # // The tags are 0 and 1.
-  /// # const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-  /// # const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-  /// # // The fields of each variant, from the start of the enum.
-  /// # const SQUARE_FIELDS: [Field; 1] =
-  /// #   Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
-  /// # const DOT: Layout = Layout::variant::<Shape>(&[]);
-  /// # const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
-  /// # const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
-  /// const SHADOWS: [(usize, usize); 2] =
-  ///   [(size_of::<Dot>(), align_of::<Dot>()), (size_of::<Square>(), align_of::<Square>())];
-  /// const SHAPE: Enum = Enum::new(&TAG, false, &SHADOWS, 0, &VARIANTS);
-  /// const LAYOUT: Layout = Layout::enumeration::<Shape>(&SHAPE);
-  ///
-  /// // Each variant has a tag of its own: which bytes are padding depends on it.
-  /// assert!(!LAYOUT.is_plain());
-  /// ```
   #[must_use]
   pub const fn new(
     tag: &'static Layout,
@@ -1279,11 +903,7 @@ impl Enum {
   }
 
   /// Returns the enum of the `Rust` representation that `rustc` laid out, as `discover.rs` found
-  /// it, for `#[derive(Pun)]`.
-  ///
-  /// The tag is the scalar `tag` at `offset`. The `variants` are in declaration order, as
-  /// `Variant::discovered` makes them, and `specified` is the size and alignment of the enum.
-  /// [`Layout::enumeration`] checks the result against the enum.
+  /// it.
   #[doc(hidden)]
   #[must_use]
   pub const fn discovered(
@@ -1295,38 +915,22 @@ impl Enum {
     Self { tag: Field::new(offset, tag), variants, specified, union: false }
   }
 
-  /// Returns the `repr(C)` union of `fields`, for `#[derive(Pun)]`.
-  ///
-  /// Each field is a variant with one field at offset 0, in declaration order. `Layout::union`
-  /// checks the result against the union.
+  /// Returns the `repr(C)` union of `fields`.
   #[doc(hidden)]
   #[must_use]
   pub const fn union(fields: &'static [Variant]) -> Self {
     Self { tag: Field::new(0, &NO_TAG), variants: fields, specified: (0, 1), union: true }
   }
 
-  /// The enum without variants, which has no value.
   const NEVER: Self =
     Self { tag: Field::new(0, &NO_TAG), variants: &[], specified: (0, 1), union: false };
 
   /// Returns where the variants' fields start in a `repr(C)` enum, whose tag is outside the
-  /// `shadows` ([`Enum::new`]): the size of `tag`, rounded up to the greatest shadow alignment.
+  /// `shadows` (`Enum::new`).
   ///
   /// # Panics
   ///
   /// Panics if the offset overflows a `usize`.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Enum, Layout, Spec};
-  ///
-  /// // `#[repr(C, u8)] enum E { A(u8), B(u16) }`: the tag, then the fields of a variant, aligned
-  /// // for the most aligned of the variants.
-  /// const TAG: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// let shadows = [(size_of::<u8>(), align_of::<u8>()), (size_of::<u16>(), align_of::<u16>())];
-  /// assert_eq!(Enum::fields(&TAG, &shadows), align_of::<u16>());
-  /// ```
   #[must_use]
   pub const fn fields(tag: &Layout, shadows: &[(usize, usize)]) -> usize {
     let (mut align, mut i) = (1, 0);
@@ -1341,76 +945,27 @@ impl Enum {
 }
 
 /// A variant of an enum with fields, or a field of a union.
-///
-/// A variant holds its tags, and the layout of the enum when it is this variant: a struct of its
-/// fields ([`Layout::variant`]), whose offsets are counted from the start of the enum.
-///
-/// # Examples
-///
-/// With the types of the example of [`Enum`]:
-///
-/// ```
-/// # use core::mem::offset_of;
-/// #
-/// # use puns::layout::{Endian, Enum, Field, Layout, Spec, Variant};
-/// #
-/// # #[derive(Clone, Copy)]
-/// # #[repr(u8)]
-/// # enum Shape {
-/// #   Dot,
-/// #   Square(u16),
-/// # }
-/// #
-/// # // The `repr(C)` structs of the variants that `repr(u8)` specifies: a tag, then fields.
-/// # #[repr(C)]
-/// # struct Dot(u8);
-/// # #[repr(C)]
-/// # struct Square(u8, u16);
-/// #
-/// # // The tags are 0 and 1.
-/// # const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-/// # const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-/// # // The fields of each variant, from the start of the enum.
-/// # const SQUARE_FIELDS: [Field; 1] =
-/// #   Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
-/// # const DOT: Layout = Layout::variant::<Shape>(&[]);
-/// # const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
-/// const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
-/// const SHADOWS: [(usize, usize); 2] =
-///   [(size_of::<Dot>(), align_of::<Dot>()), (size_of::<Square>(), align_of::<Square>())];
-/// const SHAPE: Enum = Enum::new(&TAG, false, &SHADOWS, 0, &VARIANTS);
-/// const LAYOUT: Layout = Layout::enumeration::<Shape>(&SHAPE);
-///
-/// // A value of it exists: one of its variants has one.
-/// assert!(LAYOUT.is_inhabited());
-/// ```
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub struct Variant {
-  /// The value of the tag for this variant, if `ranges` is `None`. Otherwise, the index of the
-  /// variant, which tells it apart from the others in the type-level lists of variants.
+  /// The value of the tag for this variant, if `ranges` is `None`.
   pub(crate) tag: u128,
   /// The values of the tag for this variant, as sorted inclusive ranges, if they are not `tag`
-  /// alone. The variant of a niche has several, and a variant that holds a type without values has
-  /// none.
+  /// alone.
   pub(crate) ranges: Option<&'static [(u128, u128)]>,
-  /// Whether the tag is in the fields of this variant, as a niche.
   pub(crate) holds_tag: bool,
   /// The enum when it is this variant, a struct of its fields in which the tag is padding, except
   /// in the variant that holds it.
   pub(crate) layout: &'static Layout,
 }
 
-/// A set of values of a tag, as sorted inclusive ranges, read one range at a time.
 #[derive(Copy, Clone)]
 pub(crate) struct Tags {
-  /// The one range, if `ranges` is `None`.
   one: (u128, u128),
-  /// The ranges, sorted, if there is more than one.
   ranges: Option<&'static [(u128, u128)]>,
 }
 
 impl Tags {
-  /// Returns the set of the values `lo..=hi`.
   pub(crate) const fn range(lo: u128, hi: u128) -> Self {
     Self { one: (lo, hi), ranges: None }
   }
@@ -1420,7 +975,6 @@ impl Tags {
     Self { one: (0, 0), ranges: Some(ranges) }
   }
 
-  /// Returns the number of ranges.
   pub(crate) const fn len(&self) -> usize {
     match self.ranges {
       Some(ranges) => ranges.len(),
@@ -1440,7 +994,6 @@ impl Tags {
     }
   }
 
-  /// Returns whether `value` is in the set.
   pub(crate) const fn has(&self, value: u128) -> bool {
     let mut i = 0;
     while i < self.len() {
@@ -1453,7 +1006,6 @@ impl Tags {
     false
   }
 
-  /// Returns whether a value is in both `self` and `other`.
   pub(crate) const fn meets(&self, other: &Tags) -> bool {
     let (mut mine, mut theirs) = (0, 0);
     while mine < self.len() && theirs < other.len() {
@@ -1470,7 +1022,6 @@ impl Tags {
     false
   }
 
-  /// Returns whether every value of `self` is in `other`.
   pub(crate) const fn within(&self, other: &Tags) -> bool {
     let mut i = 0;
     while i < self.len() {
@@ -1488,7 +1039,6 @@ impl Tags {
     true
   }
 
-  /// Returns whether `self` and `other` have the same ranges.
   const fn equals(&self, other: &Tags) -> bool {
     if self.len() != other.len() {
       return false;
@@ -1507,14 +1057,6 @@ impl Tags {
 
 impl Variant {
   /// Returns the variant whose tag is `tag`, and whose fields are `layout`.
-  ///
-  /// `tag` is read as an unsigned integer in the tag's byte order, and `layout` is the
-  /// [`Layout::variant`] of the fields. [`Layout::enumeration`] checks the tags.
-  ///
-  /// # Examples
-  ///
-  /// With the types of the example of [`Enum`], [`Layout::enumeration`] refuses two variants with
-  /// the same tag:
   ///
   /// ```compile_fail,E0080
   /// # use core::mem::offset_of;
@@ -1554,35 +1096,7 @@ impl Variant {
   }
 
   /// Returns the tags of the variants of `E`, an enum with fields and a primitive or `C`
-  /// representation, each read as an unsigned integer in the target's byte order, for
-  /// `#[derive(Pun)]`.
-  ///
-  /// `tags` are the variants of `T`, the enum without fields that the derive declares with the
-  /// representation and discriminant expressions of `E`, `Self` replaced by `E`. They are the tags
-  /// of `E` only if each expression has the same value in both enums, but `T` is declared
-  /// elsewhere, where a name that a macro writes may mean another item. So each tag is compared
-  /// with the one in `E`:
-  ///
-  /// - If `samples[i]` is a value of the variant `i`, it starts with its tag ([RFC 2195]), which
-  ///   must have the bytes of `tags[i]`.
-  /// - Otherwise, `declared[i]` tells whether the tag is known from the declaration: `Some(true)`
-  ///   for an expression that holds no macro and no attribute and that the derive parsed in full,
-  ///   which has the same value in both enums, `Some(false)` for another expression, and `None` for
-  ///   no discriminant, which is the tag before it plus one (0 for the first), so known if that one
-  ///   is.
-  ///
-  /// A variant without a sample whose value may exist in a source (`exists`) holds a union none of
-  /// whose fields has values, and its tag must be known. The tag of a variant of which no value may
-  /// exist need not be: no value has it, and it is no other variant's tag, since the tags of `T`
-  /// are distinct, and those of the variants of which a value may exist are those of `E`.
-  ///
-  /// [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
-  ///
-  /// # Panics
-  ///
-  /// Panics if `T` is larger than 16 bytes, or larger than `E`, if a sample does not start with the
-  /// bytes of its variant of `T`, or if a variant of which a value may exist has no sample and a
-  /// tag that is not known.
+  /// representation, as unsigned integers in the target's byte order.
   ///
   /// # Safety
   ///
@@ -1590,6 +1104,12 @@ impl Variant {
   ///
   /// - Every byte of each of `tags` is initialized.
   /// - The first `size_of::<T>()` bytes of each sample are initialized.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `T` is larger than 16 bytes, or larger than `E`, if a sample does not start with the
+  /// bytes of its variant of `T`, or if a variant of which a value may exist has no sample and a
+  /// tag that is not known.
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn declared_tags<E, T, const N: usize>(
@@ -1633,11 +1153,7 @@ impl Variant {
   }
 
   /// Returns the `index`th variant of an enum of the `Rust` representation, as `discover.rs` found
-  /// it, for `#[derive(Pun)]`.
-  ///
-  /// `ranges` are the values of the tag for this variant, sorted and disjoint, and empty if no
-  /// value can be this variant. If `holds_tag`, the tag is in the variant's fields, as a niche.
-  /// `layout` is the [`Layout::variant`] of its fields.
+  /// it.
   #[doc(hidden)]
   #[must_use]
   pub const fn discovered(
@@ -1649,19 +1165,17 @@ impl Variant {
     Self { tag: index as u128, ranges: Some(ranges), holds_tag, layout }
   }
 
-  /// Returns the values of the tag for this variant.
   pub(crate) const fn tags(&self) -> Tags {
     Tags { one: (self.tag, self.tag), ranges: self.ranges }
   }
 
-  /// Returns whether a value can be this variant (some value of the tag selects it, and its fields
-  /// have values).
+  /// Returns whether some value of the tag selects the variant, and its fields have values.
   pub(crate) const fn is_present(&self) -> bool {
     !matches!(self.ranges, Some(ranges) if ranges.is_empty()) && self.layout.is_inhabited()
   }
 
-  /// Returns whether a value of a source may be this variant (some value of the tag selects it,
-  /// and a value of its fields may exist, [`Layout::may_exist`]).
+  /// Returns whether some value of the tag selects the variant, and a value of its fields may
+  /// exist.
   pub(crate) const fn may_exist(&self) -> bool {
     !matches!(self.ranges, Some(ranges) if ranges.is_empty()) && self.layout.may_exist()
   }
@@ -1677,70 +1191,21 @@ impl Variant {
   }
 }
 
-/// A field of a struct or of a variant: its offset and its layout.
-///
-/// [`Layout::sort_fields`] numbers the fields of a struct and sorts them by offset, and
-/// [`Layout::structure`] makes the layout of the struct from them.
-///
-/// # Examples
-///
-/// ```
-/// use core::mem::offset_of;
-///
-/// use puns::layout::{Field, Layout, Spec};
-///
-/// #[repr(C)]
-/// struct Pair {
-///   low: u8,
-///   high: u16,
-/// }
-///
-/// const LOW: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-/// const HIGH: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-/// const FIELDS: [Field; 2] = Layout::sort_fields([
-///   Field::new(offset_of!(Pair, low), &LOW),
-///   Field::new(offset_of!(Pair, high), &HIGH),
-/// ]);
-/// // SAFETY: `Pair` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-/// const PAIR: Layout = unsafe { Layout::structure::<Pair>(core::ptr::null(), &FIELDS, &[]) };
-///
-/// assert_eq!((PAIR.size(), PAIR.align()), (size_of::<Pair>(), align_of::<Pair>()));
-/// ```
+/// A field of a struct or of a variant.
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub struct Field {
   /// The offset of the field in its struct, or in its enum for the field of a variant.
   pub(crate) offset: usize,
-  /// The layout of the field.
   pub(crate) layout: &'static Layout,
-  /// The index of the field in declaration order.
   pub(crate) index: usize,
   /// The number of leaves ([`Layout::leaves`]) of the fields declared before this one.
   pub(crate) leaf: usize,
-  /// Whether the layout is a scalar that requires more than the field type guarantees
-  /// ([`Layout::restricted`]).
   pub(crate) restricted: bool,
 }
 
 impl Field {
   /// Returns the field at `offset` in its struct, of the layout `layout`.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Field, Layout, Spec};
-  ///
-  /// #[repr(C)]
-  /// struct Wrapper(u32);
-  ///
-  /// const VALUE: Layout = Layout::scalar::<u32>(Spec::any::<u32>());
-  /// const FIELDS: [Field; 1] = [Field::new(0, &VALUE)];
-  /// // SAFETY: `Wrapper` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  /// const WRAPPER: Layout =
-  ///   unsafe { Layout::structure::<Wrapper>(core::ptr::null(), &FIELDS, &[]) };
-  ///
-  /// // Every byte is the field's: plain data, with nothing to check.
-  /// assert!(WRAPPER.is_plain() && WRAPPER.is_free());
-  /// ```
   #[inline]
   #[must_use]
   pub const fn new(offset: usize, layout: &'static Layout) -> Self {
@@ -1750,35 +1215,9 @@ impl Field {
   /// Returns the field at `offset`, with the scalar `layout`, which requires more than the field
   /// type guarantees.
   ///
-  /// This is what `#[pun(valid(..))]` makes of a field, with a `layout` made by
-  /// [`Layout::restricted`]. The field must hold the values of `layout`, but is known to hold only
-  /// what its type guarantees, since safe code may write any value of its type to it: a
-  /// [requirement], not a guarantee.
-  ///
-  /// [requirement]: crate::reference::how_puns_decides#requirements
-  ///
   /// # Panics
   ///
   /// Panics if `layout` is not a scalar.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Field, Layout, Spec};
-  ///
-  /// #[repr(C)]
-  /// struct Version(u8);
-  ///
-  /// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// const DIGIT: Layout = BYTE.restricted(&[(0, 9)]);
-  /// const FIELDS: [Field; 1] = [Field::restricted(0, &DIGIT)];
-  /// // SAFETY: `Version` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  /// const VERSION: Layout =
-  ///   unsafe { Layout::structure::<Version>(core::ptr::null(), &FIELDS, &[]) };
-  ///
-  /// // Its byte is checked where a `Version` is made.
-  /// assert!(!VERSION.is_free());
-  /// ```
   #[inline]
   #[must_use]
   pub const fn restricted(offset: usize, layout: &'static Layout) -> Self {
@@ -1786,7 +1225,7 @@ impl Field {
     Self { offset, layout, index: 0, leaf: 0, restricted: true }
   }
 
-  /// Returns the scalar of the field if it is restricted ([`Field::restricted`]), and `None`
+  /// Returns the scalar of the field if it is restricted (`Field::restricted`), and `None`
   /// otherwise.
   #[doc(hidden)]
   #[must_use]
@@ -1804,8 +1243,7 @@ impl Field {
     self.offset
   }
 
-  /// Returns the number of leaves of the fields declared before this one: where this field's leaves
-  /// start among its struct's.
+  /// Returns the number of leaves of the fields declared before this one.
   #[doc(hidden)]
   #[must_use]
   pub const fn leaf(&self) -> usize {
@@ -1813,56 +1251,26 @@ impl Field {
   }
 }
 
-/// The layout of a type: its size, its alignment, its parts, and its valid values.
-///
-/// It is the one that `rustc` chose for the build, since the size, alignment and offsets come from
-/// the compiler. It also records the type's identity and which of its parts are the same in every
-/// layout that Rust allows for the type. Without the `unstable` feature ([`UNSTABLE`]), the
-/// analysis relies only on those.
-///
-/// # Examples
-///
-/// ```
-/// use puns::layout::{Layout, Spec};
-///
-/// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-/// const WORD: Layout = Layout::array(&BYTE, 4);
-///
-/// assert_eq!((WORD.size(), WORD.align()), (4, 1));
-/// // Any 4 bytes are one.
-/// assert!(WORD.is_plain() && WORD.is_free());
-/// ```
+/// The layout of a type.
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub struct Layout {
-  /// What the layout is made of.
   pub(crate) kind: Kind,
   /// The size of the type if it is `Sized`, and otherwise the offset of the first element of its
   /// tail slice.
   pub(crate) size: usize,
-  /// The alignment of the type.
   pub(crate) align: usize,
   /// The size of an element of the tail slice, or 0 if the type is `Sized`.
   pub(crate) tail: usize,
-  /// Whether the type is unsized, ending with a slice or a pattern.
   pub(crate) unsized_: bool,
-  /// The number of leaves, the parts that the validation may have to check: scalars that accept
-  /// only some values (or none), patterns, enums with fields, unions, types without values, and
-  /// each rule of a struct, which are the last leaves of the struct, in order
-  /// ([`Layout::rule_leaf`]). The element of an array or a slice counts once.
+  /// The number of leaves, the parts that the validation may have to check.
   pub(crate) leaves: usize,
-  /// What every byte is, if every byte is the same thing.
   pub(crate) uniform: Uniform,
-  /// Whether a struct in the layout, at any depth, has rules. The fields of the variants of an enum
-  /// do not count, since the enum is checked as a whole.
   pub(crate) has_rules: bool,
-  /// What the layout has in common with every layout that Rust allows for its type.
   pub(crate) stable: Stable,
-  /// The identity of the type.
   pub(crate) id: Id,
 }
 
-/// The kind of a layout, without its parts. It is what [`validate`](crate::validate::validate) has
-/// to do for a type.
 #[derive(Copy, Clone)]
 pub(crate) enum Shape {
   Scalar(Spec),
@@ -1886,9 +1294,6 @@ pub(crate) const fn round_up(value: usize, align: usize) -> Option<usize> {
 
 /// Returns the offset of a field of a `repr(C)` struct, as the representation specifies it.
 ///
-/// The field is at `end`, where the previous field ends (0 for the first), rounded up to `align`,
-/// the alignment of the field type, a power of two.
-///
 /// # Panics
 ///
 /// Panics if the offset overflows a `usize`.
@@ -1901,7 +1306,6 @@ pub const fn tail_offset(end: usize, align: usize) -> usize {
   }
 }
 
-/// The tag of a union and of an enum without variants, a scalar of size 0.
 const NO_TAG: Layout = Layout::scalar::<()>(Spec::any::<()>());
 
 /// Does nothing. `Layout::PIN` holds instances of it, whose types name the types it pins.
@@ -1914,15 +1318,8 @@ fn pin<T>(_: T) {}
 pub const UNSTABLE: bool = cfg!(feature = "unstable");
 
 impl Layout {
-  /// The types whose functions the code of `#[derive(Pun)]` calls to make a layout, pinned to the
-  /// types of this crate.
-  ///
-  /// The generated code names these types by their path in the crate that `#[pun(crate = ..)]`
-  /// names, which safe code can make name something else. It also writes this constant with the
-  /// same paths, as a tuple of `fn` types, which nothing can replace since a `fn` type is not a
-  /// path, so a path that names another type does not compile. [The generated
-  /// code](crate::reference::soundness#what-the-derive-trusts) says what fixes the rest of what it
-  /// names.
+  /// The types whose functions the derive calls to make a layout, pinned to the types of this
+  /// crate.
   #[doc(hidden)]
   #[expect(
     clippy::type_complexity,
@@ -1954,9 +1351,8 @@ impl Layout {
     pin::<Varint>,
   );
 
-  /// The types whose functions the code of `#[derive(Pun)]` calls to make the aims of a struct with
-  /// regions or an eager aim, pinned as [`Layout::PIN`] pins the others, in a constant that the
-  /// derive writes only for such a struct.
+  /// The types whose functions the derive calls to make aims, pinned as `Layout::PIN` pins the
+  /// others.
   #[doc(hidden)]
   #[expect(
     clippy::type_complexity,
@@ -1965,20 +1361,12 @@ impl Layout {
   pub const PIN_AIMS: (fn(Aim), fn(Start), fn(Extent), fn(Check)) =
     (pin::<Aim>, pin::<Start>, pin::<Extent>, pin::<Check>);
 
-  /// Ties the field of an eager aim to the [`InPlace<T>`] of this crate, where `T` is the type of
-  /// the field in the layout, for `#[derive(Pun)]`, as [The generated
-  /// code](crate::reference::soundness#what-the-derive-trusts) says: the function that the derive
-  /// never calls (`item` of `homes`) gives it a `&mut` to a pointer to the field. The derive names
-  /// it through `Layout`, which the type of [`Pun::LAYOUT`] fixes, not through the path that
-  /// `#[pun(crate = ..)]` names.
-  ///
-  /// [`InPlace<T>`]: crate::InPlace
-  /// [`Pun::LAYOUT`]: crate::Pun::LAYOUT
+  /// Ties the field of an eager aim to the `InPlace<T>` of this crate, where `T` is the field's
+  /// type in the layout, as the crate docs of `puns-derive` ("The generated code") state.
   #[doc(hidden)]
   pub const fn in_place<T: ?Sized>(_: &mut *mut crate::InPlace<T>) {}
 
-  /// Returns an uninitialized `T`, for `#[derive(Pun)]`, which measures the offsets of the fields
-  /// of a struct by projecting a pointer into it.
+  /// Returns an uninitialized `T`, in which the derive measures the offsets of the fields.
   #[doc(hidden)]
   #[must_use]
   pub const fn uninit<T>() -> mem::MaybeUninit<T> {
@@ -1986,22 +1374,17 @@ impl Layout {
   }
 
   /// Returns a pointer to a `T` at the start of `memory`, whose slice tail, if any, has no element,
-  /// for `#[derive(Pun)]`, which measures the offsets of the fields of `T` by projecting it in
-  /// [`Offsets`].
-  ///
-  /// Every place of that `T` is in the allocation of `memory`, so `&raw const (*ptr).field` and
-  /// `byte_offset_from` on the result are defined. Nothing reads or writes it: a projection with
-  /// `&raw const` makes a pointer without an access.
-  ///
-  /// # Panics
-  ///
-  /// Panics if such a `T` is larger than `N` bytes.
+  /// in which `Offsets` measures the offsets of the fields.
   ///
   /// # Safety
   ///
   /// The caller must ensure that either `T` is `Sized`, or `T` is a struct whose last field is a
   /// slice, `str`, or a struct whose last field is one of these, at any depth, and `probe` is
   /// `<[E] as Pun>::PROBE` cast to `*const T` with `as` casts only.
+  ///
+  /// # Panics
+  ///
+  /// Panics if such a `T` is larger than `N` bytes.
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn measure_base<T: ?Sized, const N: usize>(
@@ -2017,25 +1400,21 @@ impl Layout {
     }
   }
 
-  /// Returns what the experiments find of the layout of the enum `E` of the `Rust`
-  /// representation, for `#[derive(Pun)]`, as the module `discover` explains.
-  ///
-  /// `samples` holds a sample of each of the `V` variants, in declaration order, or anything for a
-  /// variant that has no value, and `fields` the fields of each variant, at the offsets observed on
-  /// its sample.
-  ///
-  /// # Panics
-  ///
-  /// Panics, with the reason, if the experiments find no layout of a shape that `rustc` gives, or
-  /// if a sample is not its own variant.
+  /// Returns what the experiments find of the layout of the enum `E` of the `Rust` representation
+  /// (`discover`).
   ///
   /// # Safety
   ///
   /// The call must be evaluated at compile time, in a `const` item or block. The experiments read
   /// bytes that may be uninitialized, and the variants of values whose tags may be invalid, which
-  /// is undefined behavior at run time, and an error of const evaluation at compile time, which
-  /// no documentation promises ([Errors of const
+  /// is undefined behavior at run time, and an error of const evaluation at compile time, which no
+  /// documentation promises ([Errors of const
   /// evaluation](crate::reference::soundness#errors-of-const-evaluation)).
+  ///
+  /// # Panics
+  ///
+  /// Panics, with the reason, if the experiments find no layout of a shape that `rustc` gives, or
+  /// if a sample is not its own variant.
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn discover<E, const V: usize>(
@@ -2048,10 +1427,7 @@ impl Layout {
   }
 
   /// Returns the same layout of the enum `E` of the `Rust` representation, which the experiments
-  /// found as `desc` from variants of the `fields`, for `#[derive(Pun)]`: as it is where `puns`
-  /// assumes it ([`assume`](crate::assume)), and otherwise marked as one that Rust leaves to the
-  /// compiler ([`Layout::unspecified`]). With the `unstable` feature, it is always so marked, and
-  /// the analysis uses it as `rustc` chose it.
+  /// found as `desc` from variants of the `fields`.
   ///
   /// # Panics
   ///
@@ -2063,9 +1439,7 @@ impl Layout {
   }
 
   /// Returns whether `puns` assumes the layout of the enum without fields `E` of the `Rust`
-  /// representation, whose variants have the `discriminants` and are stored as the bytes `bits`,
-  /// for `#[derive(Pun)]` ([`assume`](crate::assume)). With the `unstable` feature, it returns
-  /// `false`, and the analysis uses the layout as `rustc` chose it.
+  /// representation, whose discriminants are `discriminants`, stored as `bits`.
   ///
   /// # Panics
   ///
@@ -2077,7 +1451,7 @@ impl Layout {
   }
 
   /// Returns a pointer to the sample of the variant `index` in `samples`, or a null pointer if the
-  /// variant has none, for `#[derive(Pun)]`.
+  /// variant has none.
   #[doc(hidden)]
   #[must_use]
   pub const fn sample_of<E, const N: usize>(samples: &Samples<E, N>, index: usize) -> *const E {
@@ -2087,9 +1461,7 @@ impl Layout {
     }
   }
 
-  /// Returns a copy of the sample at `sample` whose byte at `at` is `byte`, or an unchanged copy if
-  /// `at` is not within an `E`, for `#[derive(Pun)]`, which reads the variant of the copy to check
-  /// that a byte past the tag that it read is not a byte of the tag of the enum as compiled.
+  /// Returns a copy of the sample at `sample` whose byte at `at`, if within an `E`, is `byte`.
   ///
   /// # Safety
   ///
@@ -2138,8 +1510,8 @@ impl Layout {
     copy
   }
 
-  /// Asserts that `read`, the variant of a sample of the variant `index` whose byte past the tag
-  /// that the derive read was changed ([`Layout::with_byte`]), is `index`, for `#[derive(Pun)]`.
+  /// Asserts that `read`, the variant of a sample of the variant `index` changed by
+  /// `Layout::with_byte` past the tag that the derive read, is `index`.
   ///
   /// # Panics
   ///
@@ -2152,11 +1524,8 @@ impl Layout {
     );
   }
 
-  /// Returns a `T` that is valid in the sense of the Rust Reference, whose rules may not hold, made
-  /// from its layout alone, for the samples of the variants of an enum of the `Rust` representation
-  /// (`Layout::discover`).
-  ///
-  /// Every scalar holds the least of its values, and padding is uninitialized.
+  /// Returns a `T` made from its layout alone, valid but with rules that may not hold, as a sample
+  /// of a variant (`Layout::discover`).
   ///
   /// # Panics
   ///
@@ -2190,7 +1559,7 @@ impl Layout {
   }
 
   /// Returns whether a value of the type of each layout of `fields` may exist in a source
-  /// ([`Layout::may_exist`]), so that a value made of these fields may exist.
+  /// (`Layout::may_exist`), so that a value made of these fields may exist.
   #[doc(hidden)]
   #[must_use]
   pub const fn may_exist_all(fields: &[&'static Layout]) -> bool {
@@ -2205,13 +1574,7 @@ impl Layout {
   }
 
   /// Returns the offsets of `fields` in a `repr(C)` struct, and the size and alignment of the
-  /// struct, for `#[derive(Pun)]`.
-  ///
-  /// Each field is its size and alignment, and they follow what `start` says comes before them
-  /// (where it ends, and its alignment), as [RFC 2195] specifies the variants of an enum with
-  /// fields.
-  ///
-  /// [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
+  /// struct.
   ///
   /// # Panics
   ///
@@ -2234,7 +1597,7 @@ impl Layout {
     (offsets, (tail_offset(end, align), align))
   }
 
-  /// Returns the size and the alignment of `T`, for `#[derive(Pun)]`.
+  /// Returns the size and the alignment of `T`.
   #[doc(hidden)]
   #[must_use]
   pub const fn size_align<T>() -> (usize, usize) {
@@ -2243,37 +1606,19 @@ impl Layout {
 
   /// Returns the layout of the scalar type `T`, whose values `spec` describes.
   ///
-  /// Its size is that of `spec`, and its alignment that of `T`.
-  ///
   /// # Panics
   ///
   /// Panics if `spec` does not have the size of `T`.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Endian, Layout, Spec};
-  ///
-  /// const HALF: Layout =
-  ///   Layout::scalar::<u16>(Spec::ranges::<u16>(Endian::NATIVE, &[(0, 0x7fff)]));
-  /// assert_eq!((HALF.size(), HALF.align()), (size_of::<u16>(), align_of::<u16>()));
-  /// // Some values of a `u16` are not values of `HALF`, so a check is needed.
-  /// assert!(!HALF.is_free());
-  /// ```
   #[must_use]
   pub const fn scalar<T>(spec: Spec) -> Self {
     assert!(spec.size == size_of::<T>(), "`Spec` size mismatch");
     Self::of_scalar(spec, align_of::<T>())
   }
 
-  /// Returns the tag layout of an enum of the `Rust` representation, as `discover.rs` finds it.
-  ///
-  /// The tag has no type of its own, so its alignment is 1.
   pub(crate) const fn tag(spec: Spec) -> Self {
     Self::of_scalar(spec, 1)
   }
 
-  /// Returns the layout of the scalar `spec`, of alignment `align`.
   const fn of_scalar(spec: Spec, align: usize) -> Self {
     Self {
       kind: Kind::Scalar(spec),
@@ -2296,58 +1641,11 @@ impl Layout {
   /// Returns the same scalar, which requires its value to be in one of `ranges`, as a field with
   /// `#[pun(valid(..))]` does.
   ///
-  /// A target requires the values of `ranges`, while a source is known to hold only what the
-  /// scalar's type guarantees ([`Field::restricted`] makes the field). The ranges are as
-  /// [`Spec::with_ranges`] takes them, and must all be values of the scalar.
-  ///
-  /// A struct whose layout Rust specifies, that requires nothing, and that is one integer and
-  /// fields of size 0, such as a `#[repr(transparent)]` struct around an integer, has the integer's
-  /// values, so it is restricted as that integer: the result is the scalar, restricted, with the
-  /// struct's identity.
-  ///
   /// # Panics
   ///
   /// Panics if `self` is not a scalar of 1 to 16 bytes or such a struct, if it accepts
   /// uninitialized bytes ([`Spec::uninit`]), or if `ranges` are not as [`Spec::with_ranges`]
   /// requires or hold a value that the scalar does not accept.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Layout, Spec};
-  ///
-  /// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// assert!(BYTE.is_free());
-  /// assert!(!BYTE.restricted(&[(1, 9)]).is_free());
-  /// ```
-  ///
-  /// ```should_panic
-  /// use puns::layout::{Endian, Layout, Spec};
-  ///
-  /// // Not values of the scalar: it is 0 or 1.
-  /// let bit = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-  /// let _ = bit.restricted(&[(1, 2)]);
-  /// ```
-  ///
-  /// A field whose type is a struct around an integer, restricted as the integer:
-  ///
-  /// ```
-  /// use puns::Pun;
-  ///
-  /// #[derive(Pun, Clone, Copy)]
-  /// #[repr(transparent)]
-  /// struct Count(u16);
-  ///
-  /// #[derive(Pun)]
-  /// #[repr(C)]
-  /// struct Header {
-  ///   #[pun(valid(..=500))]
-  ///   count: Count,
-  /// }
-  ///
-  /// assert!(puns::from_bytes::<Header>(&500u16.to_ne_bytes()).is_ok());
-  /// assert!(puns::from_bytes::<Header>(&501u16.to_ne_bytes()).is_err());
-  /// ```
   #[must_use]
   pub const fn restricted(&self, ranges: &'static [(u128, u128)]) -> Self {
     if let Kind::Struct(..) = self.kind {
@@ -2388,47 +1686,21 @@ impl Layout {
   /// Returns the layout of the unsized type `T`, whose values are the bytes that `dfa` accepts, as
   /// `str` is.
   ///
-  /// `T` must be a slice of bytes, or have the layout of one, as a `repr(transparent)` struct of a
-  /// `[u8]` does. The layout has size 0, the offset of its bytes, and alignment 1.
+  /// # Safety
+  ///
+  /// The caller must ensure that:
+  ///
+  /// - `T` is a slice, `str`, or a struct whose last field is one of these, at any depth.
+  /// - `probe` is `<[u8] as Pun>::PROBE`, a null `*const [u8]` whose length is 3, cast to
+  ///   `*const T` with `as` casts only.
+  /// - The size of a value of `T` whose tail has the length of the tail of `probe` is at most
+  ///   `isize::MAX`.
   ///
   /// # Panics
   ///
   /// Panics if pointers to `T` are not represented as pointers to slices, or if a value of `T` is
   /// not its bytes alone. Also panics if `dfa` has no state or more than 64, or if an edge of a
   /// state is empty, leads to no state, or does not follow the edge before it.
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure that:
-  ///
-  /// - `T` is a slice, `str`, or a struct whose last field is one of these, at any depth.
-  /// - `probe` is `<[u8] as Pun>::PROBE`, a null `*const [u8]` whose length is 3, cast to `*const
-  ///   T` with `as` casts only.
-  /// - The size of a value of `T` whose tail has the length of the tail of `probe` is at most
-  ///   `isize::MAX`.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::{
-  ///   Pun,
-  ///   layout::{Dfa, Layout},
-  /// };
-  ///
-  /// /// Decimal digits.
-  /// #[repr(transparent)]
-  /// struct Digits([u8]);
-  ///
-  /// // SAFETY: `Digits` is a struct whose last field is a slice. The probe is that of a slice
-  /// // of bytes, cast to `*const Digits` with an `as` cast, and has 3 bytes, a size that fits in
-  /// // an `isize`.
-  /// const DIGITS: Layout =
-  ///   unsafe { Layout::pattern::<Digits>(<[u8] as Pun>::PROBE as *const Digits, Dfa::DIGITS) };
-  ///
-  /// // Unsized: its size is where its bytes start.
-  /// assert_eq!((DIGITS.size(), DIGITS.align()), (0, 1));
-  /// assert!(!DIGITS.is_free());
-  /// ```
   pub const unsafe fn pattern<T: ?Sized>(probe: *const T, dfa: &'static Dfa) -> Self {
     // SAFETY: By contract on the caller, `T` is a slice, `str`, or a struct whose last field is
     // one of these, and `probe` is `<[u8] as Pun>::PROBE` cast to `*const T` with `as` casts
@@ -2462,20 +1734,6 @@ impl Layout {
 
   /// Returns the layout of a type with the size and alignment of `T`, whose bytes are all padding,
   /// as those of `MaybeUninit<T>` are.
-  ///
-  /// As a target, it accepts any bytes. As a source, it proves nothing but a target that accepts
-  /// any bytes.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::Layout;
-  ///
-  /// const PADDING: Layout = Layout::padding::<u32>();
-  /// assert_eq!(PADDING.size(), size_of::<u32>());
-  /// // Nothing to check, and nothing that is known to be initialized.
-  /// assert!(PADDING.is_free() && !PADDING.is_plain());
-  /// ```
   #[must_use]
   pub const fn padding<T>() -> Self {
     Self {
@@ -2493,22 +1751,6 @@ impl Layout {
   }
 
   /// Returns whether a check of a value of the layout has nothing to read.
-  ///
-  /// A layout is free if it has none of the parts that a check reads: a scalar that accepts only
-  /// some values or none, a pattern, an enum with fields, a union, an uninhabited type, or a rule.
-  /// Any bytes initialized wherever the layout is not padding are then a valid value.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Endian, Layout, Spec};
-  ///
-  /// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// const BIT: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-  ///
-  /// assert!(BYTE.is_free() && Layout::array(&BYTE, 3).is_free());
-  /// assert!(!BIT.is_free() && !Layout::array(&BIT, 3).is_free());
-  /// ```
   #[must_use]
   pub const fn is_free(&self) -> bool {
     self.leaves == 0
@@ -2516,40 +1758,6 @@ impl Layout {
 
   /// Returns whether the layout shows that every value is initialized bytes of a fixed size, so
   /// that a value can be read as bytes.
-  ///
-  /// The layout is *plain* if it is a scalar that is never uninitialized, or an array or a struct
-  /// of plain parts with no byte between or after them. No other layout is plain, even one whose
-  /// values have no padding: an enum with fields, whose padding depends on its tag, a union, an
-  /// uninhabited type, and an unsized type, a pattern included. So `false` does not mean that some
-  /// value has an uninitialized byte.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use core::mem::offset_of;
-  ///
-  /// use puns::layout::{Field, Layout, Spec};
-  ///
-  /// #[repr(C)]
-  /// struct Padded {
-  ///   byte: u8,
-  ///   word: u32,
-  /// }
-  ///
-  /// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// const WORD: Layout = Layout::scalar::<u32>(Spec::any::<u32>());
-  /// const FIELDS: [Field; 2] = Layout::sort_fields([
-  ///   Field::new(offset_of!(Padded, byte), &BYTE),
-  ///   Field::new(offset_of!(Padded, word), &WORD),
-  /// ]);
-  /// // SAFETY: `Padded` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  /// const PADDED: Layout =
-  ///   unsafe { Layout::structure::<Padded>(core::ptr::null(), &FIELDS, &[]) };
-  ///
-  /// assert!(WORD.is_plain());
-  /// // Its bytes between the fields are padding, where `u32` is aligned to more than 1.
-  /// assert_eq!(PADDED.is_plain(), align_of::<u32>() == 1);
-  /// ```
   #[must_use]
   pub const fn is_plain(&self) -> bool {
     match self.kind {
@@ -2578,16 +1786,6 @@ impl Layout {
   /// # Panics
   ///
   /// Panics if `elem` is unsized, or if the size of the array overflows a `usize`.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Layout, Spec};
-  ///
-  /// const WORD: Layout = Layout::scalar::<u32>(Spec::any::<u32>());
-  /// const WORDS: Layout = Layout::array(&WORD, 3);
-  /// assert_eq!((WORDS.size(), WORDS.align()), (size_of::<[u32; 3]>(), align_of::<u32>()));
-  /// ```
   #[must_use]
   pub const fn array(elem: &'static Layout, len: usize) -> Self {
     assert!(!elem.unsized_);
@@ -2611,36 +1809,16 @@ impl Layout {
 
   /// Returns the layout of the slice `[T]`, whose elements have the layout `elem`.
   ///
-  /// The length is not part of the type, so the layout is that of the element alone. Its size is
-  /// 0, the offset of the first element.
-  ///
-  /// # Panics
-  ///
-  /// Panics if `elem` is unsized or does not have the size of `T`, or if pointers to `[T]` are not
-  /// represented as `probe` says.
-  ///
   /// # Safety
   ///
   /// The caller must ensure that:
   ///
   /// - `probe` is `<[T] as Pun>::PROBE`, a null `*const [T]` whose length is 3.
   ///
-  /// # Examples
+  /// # Panics
   ///
-  /// ```
-  /// use puns::{
-  ///   Pun,
-  ///   layout::{Layout, Spec},
-  /// };
-  ///
-  /// const WORD: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-  /// // SAFETY: The probe is `<[u16] as Pun>::PROBE`, as `Layout::slice` requires.
-  /// const WORDS: Layout = unsafe { Layout::slice::<u16>(<[u16] as Pun>::PROBE, &WORD) };
-  ///
-  /// // Unsized: its size is where its elements start.
-  /// assert_eq!((WORDS.size(), WORDS.align()), (0, align_of::<u16>()));
-  /// assert!(!WORDS.is_plain());
-  /// ```
+  /// Panics if `elem` is unsized or does not have the size of `T`, or if pointers to `[T]` are not
+  /// represented as `probe` says.
   pub const unsafe fn slice<T>(probe: *const [T], elem: &'static Layout) -> Self {
     assert!(!elem.unsized_ && elem.size == size_of::<T>());
     // SAFETY: `[T]` is a slice, and `probe` is `<[T] as Pun>::PROBE` by contract on the caller,
@@ -2662,10 +1840,19 @@ impl Layout {
 
   /// Returns the layout of the struct `T`, of the fields `fields` and the rules `rules`.
   ///
-  /// `fields` are as [`Layout::sort_fields`] returns them, and the bytes they do not cover are
-  /// padding. Their offsets, and the size and alignment of `T`, come from the compiler for any
-  /// `repr`. If the last field is unsized, so is `T`, and the size of a `T` whose tail has up to 8
-  /// elements is compared with the one that the layout computes ([`Layout::size`]).
+  /// # Safety
+  ///
+  /// The caller must ensure that:
+  ///
+  /// - If `T` is unsized, it is a struct whose last field is a slice, `str`, or a struct whose last
+  ///   field is one of these, at any depth.
+  /// - If `T` is unsized, `probe` is `<[E] as Pun>::PROBE`, a null `*const [E]` whose length is 3,
+  ///   for the element type `E` of its tail (`u8` for `str`), cast to `*const T` with `as` casts
+  ///   only. Otherwise `probe` may be any pointer, which is not read.
+  /// - If `T` is unsized, the size of a value of `T` whose tail has 8 elements is at most
+  ///   `isize::MAX`.
+  ///
+  /// [limit of the evaluator]: crate::reference::rules#limits-of-the-evaluator
   ///
   /// # Panics
   ///
@@ -2681,54 +1868,6 @@ impl Layout {
   /// - The size of `T` is not the one that the layout computes, as for a `packed` struct that ends
   ///   with an aligned unsized field.
   /// - `T` is unsized, and pointers to `T` are not represented as `probe` says.
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure that:
-  ///
-  /// - If `T` is unsized, it is a struct whose last field is a slice, `str`, or a struct whose last
-  ///   field is one of these, at any depth.
-  /// - If `T` is unsized, `probe` is `<[E] as Pun>::PROBE`, a null `*const [E]` whose length is 3,
-  ///   for the element type `E` of its tail (`u8` for `str`), cast to `*const T` with `as` casts
-  ///   only. Otherwise `probe` may be any pointer, which is not read.
-  /// - If `T` is unsized, the size of a value of `T` whose tail has 8 elements is at most
-  ///   `isize::MAX`.
-  ///
-  /// [limit of the evaluator]: crate::reference::rules#limits-of-the-evaluator
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use core::mem::offset_of;
-  ///
-  /// use puns::layout::{Field, Layout, Op, Rule, Spec};
-  ///
-  /// #[repr(C)]
-  /// struct Range {
-  ///   start: u8,
-  ///   end: u8,
-  /// }
-  ///
-  /// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// const FIELDS: [Field; 2] = Layout::sort_fields([
-  ///   Field::new(offset_of!(Range, start), &BYTE),
-  ///   Field::new(offset_of!(Range, end), &BYTE),
-  /// ]);
-  /// // `start < end`.
-  /// const OPS: [Op; 3] = [
-  ///   Op::load::<u8>(offset_of!(Range, start)),
-  ///   Op::load::<u8>(offset_of!(Range, end)),
-  ///   Op::Lt,
-  /// ];
-  /// const RULES: [Rule; 1] = [Rule::Assert(&OPS)];
-  /// // SAFETY: `Range` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  /// const RANGE: Layout =
-  ///   unsafe { Layout::structure::<Range>(core::ptr::null(), &FIELDS, &RULES) };
-  ///
-  /// assert_eq!(RANGE.size(), size_of::<Range>());
-  /// // Any bytes are valid fields, but they may break the rule, so a check is needed.
-  /// assert!(!RANGE.is_free());
-  /// ```
   pub const unsafe fn structure<T: ?Sized>(
     probe: *const T,
     fields: &'static [Field],
@@ -2855,47 +1994,6 @@ impl Layout {
   }
 
   /// Returns the layout of a variant of the enum `T`, of the fields `fields`.
-  ///
-  /// `fields` are as [`Layout::sort_fields`] returns them ([`Variant`] says where they are). The
-  /// layout is a struct with the size and alignment of `T`, whose bytes that no field covers are
-  /// padding, and [`Layout::enumeration`] checks the fields against the enum.
-  ///
-  /// # Examples
-  ///
-  /// With the types of the example of [`Enum`]:
-  ///
-  /// ```
-  /// # use core::mem::offset_of;
-  /// #
-  /// # use puns::layout::{Endian, Enum, Field, Layout, Spec, Variant};
-  /// #
-  /// # #[derive(Clone, Copy)]
-  /// # #[repr(u8)]
-  /// # enum Shape {
-  /// #   Dot,
-  /// #   Square(u16),
-  /// # }
-  /// #
-  /// # // The `repr(C)` structs of the variants that `repr(u8)` specifies: a tag, then fields.
-  /// # #[repr(C)]
-  /// # struct Dot(u8);
-  /// # #[repr(C)]
-  /// # struct Square(u8, u16);
-  /// #
-  /// # // The tags are 0 and 1.
-  /// # const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-  /// # const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-  /// // The fields of each variant, from the start of the enum.
-  /// const SQUARE_FIELDS: [Field; 1] =
-  ///   Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
-  /// const DOT: Layout = Layout::variant::<Shape>(&[]);
-  /// const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
-  /// # const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
-  ///
-  /// // As large as the enum. The bytes that the fields do not cover are padding.
-  /// assert_eq!(SQUARE.size(), size_of::<Shape>());
-  /// assert!(!SQUARE.is_plain());
-  /// ```
   #[must_use]
   pub const fn variant<T>(fields: &'static [Field]) -> Self {
     let (mut i, mut leaves, mut has_rules) = (0, 0, false);
@@ -2918,13 +2016,8 @@ impl Layout {
     }
   }
 
-  /// Returns the layout of a variant of the enum `T` of the `Rust` representation, of the
-  /// `fields`, sorted by offset, for `#[derive(Pun)]`.
-  ///
-  /// It is [`Layout::variant`], except that `rustc` chooses the field order, so with more than one
-  /// field of nonzero size, a byte does not hold the same field in every layout that Rust allows
-  /// ([`Stable::ordered`]). The enum's layout is looked into only where `puns` assumes it
-  /// ([`Layout::assumed`]), which requires every field order of a variant to give the same bytes.
+  /// Returns the layout of a variant of the enum `T` of the `Rust` representation, of the `fields`,
+  /// sorted by offset.
   #[doc(hidden)]
   #[must_use]
   pub const fn rust_variant<T>(fields: &'static [Field]) -> Self {
@@ -2942,14 +2035,6 @@ impl Layout {
 
   /// Returns the layout of the enum with fields `T`, whose tag and variants `layout` describes.
   ///
-  /// `layout` is the enum that its representation specifies ([`Enum::new`]) or, for the `Rust`
-  /// representation, the one that `rustc` laid out. As a source, a value of the enum is known by
-  /// its tag, and by the bytes that every variant of which a value may exist initializes
-  /// (`Layout::may_exist`), which includes a variant that holds a union whose fields have no values
-  /// ([Unions](crate::reference::layouts#unions)). As a target, it is proven variant by variant
-  /// where the source proves each variant it may be, and otherwise checked at run time, its tag
-  /// first, then what its variant's fields require.
-  ///
   /// # Panics
   ///
   /// Panics in any of the following cases.
@@ -2964,46 +2049,6 @@ impl Layout {
   ///   before it, or ends past the size of `T`, or a field overlaps the tag in a variant that does
   ///   not hold it.
   /// - More than one variant holds the tag.
-  ///
-  /// # Examples
-  ///
-  /// With the types of the example of [`Enum`]:
-  ///
-  /// ```
-  /// # use core::mem::offset_of;
-  /// #
-  /// # use puns::layout::{Endian, Enum, Field, Layout, Spec, Variant};
-  /// #
-  /// # #[derive(Clone, Copy)]
-  /// # #[repr(u8)]
-  /// # enum Shape {
-  /// #   Dot,
-  /// #   Square(u16),
-  /// # }
-  /// #
-  /// # // The `repr(C)` structs of the variants that `repr(u8)` specifies: a tag, then fields.
-  /// # #[repr(C)]
-  /// # struct Dot(u8);
-  /// # #[repr(C)]
-  /// # struct Square(u8, u16);
-  /// #
-  /// # // The tags are 0 and 1.
-  /// # const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
-  /// # const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
-  /// # // The fields of each variant, from the start of the enum.
-  /// # const SQUARE_FIELDS: [Field; 1] =
-  /// #   Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
-  /// # const DOT: Layout = Layout::variant::<Shape>(&[]);
-  /// # const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
-  /// # const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
-  /// # const SHADOWS: [(usize, usize); 2] =
-  /// #   [(size_of::<Dot>(), align_of::<Dot>()), (size_of::<Square>(), align_of::<Square>())];
-  /// # const SHAPE: Enum = Enum::new(&TAG, false, &SHADOWS, 0, &VARIANTS);
-  /// const LAYOUT: Layout = Layout::enumeration::<Shape>(&SHAPE);
-  ///
-  /// // Its tag is checked.
-  /// assert!(!LAYOUT.is_free());
-  /// ```
   #[must_use]
   pub const fn enumeration<T>(layout: &'static Enum) -> Self {
     let (size, tag) = (size_of::<T>(), &layout.tag);
@@ -3073,8 +2118,7 @@ impl Layout {
   // What every layout that Rust allows has (`docs/layouts.md`, "Layout independence")
 
   /// Returns the same layout, the layout of `T`, after asserting that the metadata of a pointer to
-  /// `T` ([`Pun::Metadata`](crate::Pun)) is `()` exactly when the layout is sized, as the derive
-  /// declares it: that of the last field of a struct.
+  /// `T` (`Pun::Metadata`) is `()` exactly when the layout is sized, as the derive declares it.
   ///
   /// # Panics
   ///
@@ -3098,9 +2142,6 @@ impl Layout {
 
   /// Returns whether a part of the layout that only the same type proves, at any depth, has no
   /// identity, so that nothing proves it, not even the same type.
-  ///
-  /// These are the outermost parts that are not `fixed`, where [`analysis`](crate::analysis)
-  /// compares identities. It is read only to explain a refusal.
   pub(crate) const fn unidentified(&self) -> bool {
     if !self.stable.fixed {
       return !self.id.known();
@@ -3133,12 +2174,6 @@ impl Layout {
 
   /// Returns the same layout, marked as one that Rust leaves to the compiler, except for a size of
   /// 0.
-  ///
-  /// This is an enum of the `Rust` representation, with or without fields, and `Option` and
-  /// `Result` except where `core` documents their layout, wherever `puns` does not assume it
-  /// ([`Layout::assumed`]). Rust specifies only that an enum without variants, or with one variant
-  /// whose fields have a size of 0, has a size of 0. Such a layout is not `fixed` ([`Stable`]), and
-  /// as a source is known to be initialized only if it has no bytes.
   #[doc(hidden)]
   #[must_use]
   pub const fn unspecified(self) -> Self {
@@ -3147,7 +2182,7 @@ impl Layout {
   }
 
   /// Returns the same layout, marked as the same in every layout that Rust allows wherever the size
-  /// of `like` is. This is the layout of `MaybeUninit<T>`, where `like` is the layout of `T`.
+  /// of `like` is.
   #[doc(hidden)]
   #[must_use]
   pub const fn sized_like(self, like: &Layout) -> Self {
@@ -3156,11 +2191,6 @@ impl Layout {
 
   /// Returns the facts of a struct whose representation specifies its offsets, as `repr(C)` and
   /// `repr(transparent)` do.
-  ///
-  /// The offsets are computed from the fields' sizes and alignments, so they are the same in every
-  /// layout if the sizes are. A rule that reads the struct's bytes by offset reads the same thing
-  /// in every layout only if every field is also `fixed`, at any depth. Otherwise, the struct is
-  /// not `fixed`, and its bytes are not known to be initialized.
   ///
   /// # Panics
   ///
@@ -3177,9 +2207,6 @@ impl Layout {
 
   /// Returns whether every field's size is a multiple of the greatest field alignment, as lowered
   /// by `packed(N)`.
-  ///
-  /// The fields with a size are then one right after another in every order, with no padding
-  /// between them.
   ///
   /// # Panics
   ///
@@ -3207,21 +2234,7 @@ impl Layout {
   }
 
   /// Returns the same layout, as that of a struct or tuple of the `Rust` representation packed to
-  /// `pack`, or `usize::MAX` if it is not packed, for `#[derive(Pun)]`.
-  ///
-  /// The layout records what is the same in every order of the fields ([How `rustc` places
-  /// fields](crate::reference::soundness#how-rustc-places-fields)):
-  ///
-  /// - The whole layout, if every order makes the same bytes and no rule reads the bytes by offset.
-  ///   This is so if one field has a size, which is then at offset 0. It is also so if the struct
-  ///   has no rule, each field's size is a multiple of every field's alignment ([`Layout::tiled`]),
-  ///   and the fields with a size are all bytes of any value without rules, as in `(u8, [u8; 3])`,
-  ///   or all the same layout, fixed at any depth, as in `(bool, bool)`. Either way, the struct's
-  ///   size must be the sum of its fields' sizes, rounded up to its alignment. A rule names fields,
-  ///   so `a < b` holds for other bytes in another order.
-  /// - Otherwise, the size, if every order gives the size that `rustc` chose, and whether every
-  ///   byte is initialized in every order, within the bound on orders of [Bounds of the
-  ///   analysis](crate::reference::how_puns_decides#bounds-of-the-analysis).
+  /// `pack`, or `usize::MAX` if it is not packed.
   ///
   /// # Panics
   ///
@@ -3302,9 +2315,6 @@ impl Layout {
 
   /// Returns whether every order of `fields`, packed to `pack`, gives the struct its size, and
   /// whether one of these orders leaves padding.
-  ///
-  /// With more than 6 fields that have a size or an alignment greater than 1, returns `(false,
-  /// true)` without trying the orders.
   const fn orders(&self, fields: &[Field], pack: usize) -> (bool, bool) {
     // (size, alignment) of the fields that matter, at most 6.
     let mut items = [(0usize, 1usize); 6];
@@ -3343,11 +2353,6 @@ impl Layout {
     (same, padded)
   }
 
-  /// Returns whether the first `n` of `items`, each a size and an alignment, placed in `order`,
-  /// give the struct the size of `self`, and whether they leave padding.
-  ///
-  /// Each field is placed at the first offset after the previous one that its alignment allows, as
-  /// `rustc` does. An overflow returns `(false, true)`.
   const fn place(&self, items: &[(usize, usize); 6], order: &[usize; 6], n: usize) -> (bool, bool) {
     let (mut end, mut padded, mut i) = (0usize, false, 0);
     while i < n {
@@ -3363,22 +2368,12 @@ impl Layout {
     }
   }
 
-  /// Returns whether the analysis must not look into the layout: without the `unstable` feature, if
-  /// it is not `fixed` ([`Stable`]).
-  ///
-  /// It is looked into all the same if its size is the same in every layout that Rust allows, it
-  /// has no rule, and its bytes are all of any value or all padding, since what its bytes are then
-  /// does not depend on where its fields are.
   pub(crate) const fn is_opaque(&self) -> bool {
     let same_bytes =
       self.stable.size && !self.has_rules && matches!(self.uniform, Uniform::Any | Uniform::Pad);
     !UNSTABLE && !self.stable.fixed && !same_bytes
   }
 
-  /// Returns whether the layout is plain in every layout that Rust allows.
-  ///
-  /// This is [`Layout::is_plain`], where a part that is not `fixed` counts for what it is in every
-  /// layout ([`Stable::init`]), and fields of size 0 are not looked at.
   pub(crate) const fn always_init(&self) -> bool {
     if !self.stable.fixed {
       return self.stable.init;
@@ -3403,49 +2398,13 @@ impl Layout {
     }
   }
 
-  /// Returns whether no part of the layout, at any depth, has an [unspecified layout] that `puns`
+  /// Returns whether no part of the layout, at any depth, has an unspecified layout that `puns`
   /// does not assume.
-  ///
-  /// A struct whose field orders all make the same bytes, such as `(u8, u8)`, counts as specified,
-  /// though which byte holds which field depends on the compiler. A check of every part of a value
-  /// of a specified layout gives the same answer in every layout that Rust allows. The answer does
-  /// not depend on the `unstable` feature, except for an enum whose layout `puns` assumes, which
-  /// counts as specified only without the feature, since the feature uses the layout that `rustc`
-  /// chose.
-  ///
-  /// [unspecified layout]: crate::reference::layouts#unspecified-layouts
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::Pun;
-  ///
-  /// #[derive(Pun)]
-  /// #[repr(C)]
-  /// struct Header {
-  ///   kind: u8,
-  ///   len: u16,
-  /// }
-  ///
-  /// // `LAYOUT` is hidden, and read here only to show the answer.
-  /// // `repr(C)` places the fields in order.
-  /// assert!(Header::LAYOUT.is_specified());
-  /// // The same bytes in either order of the fields.
-  /// assert!(<(u8, u8)>::LAYOUT.is_specified());
-  /// // The padding byte is before the `u16` or after it.
-  /// assert!(!<(u8, u16)>::LAYOUT.is_specified());
-  /// ```
   #[must_use]
   pub const fn is_specified(&self) -> bool {
     self.stable.deep
   }
 
-  /// Returns whether a part of the layout, at any depth, requires what a value of its type may not
-  /// hold: a rule, or a scalar whose valid values are not those that it is known to hold, such as a
-  /// field restricted by `#[pun(valid(..))]`.
-  ///
-  /// Safe code may write a value that breaks it, so the check of the layout may fail on a value of
-  /// the same type, or of a type that proves it through the same requirement.
   pub(crate) const fn holds_requirement(&self) -> bool {
     // Every requirement is a leaf.
     if self.leaves == 0 {
@@ -3481,11 +2440,6 @@ impl Layout {
     }
   }
 
-  /// Returns whether no part that is not `fixed`, at any depth, has something to check, or whether
-  /// the `unstable` feature is enabled.
-  ///
-  /// What a check of every part of a value of the layout does, as the check of an enum as a whole
-  /// or of the pointee of an eager aim makes, is then the same in every layout that Rust allows.
   pub(crate) const fn checks_kept(&self) -> bool {
     if UNSTABLE {
       return true;
@@ -3522,8 +2476,6 @@ impl Layout {
     }
   }
 
-  /// Returns the `which`th expression of the `rule`th rule of a struct ([`Rule::expression`]), or
-  /// no operation if there is no such rule or expression.
   pub(crate) const fn rule_ops(&self, rule: usize, which: usize) -> &'static [Op] {
     let rules = self.rules();
     if rule >= rules.len() {
@@ -3535,14 +2487,13 @@ impl Layout {
     }
   }
 
-  /// Returns the `index`th rule of a struct, if there is one.
   pub(crate) const fn rule(&self, index: usize) -> Option<Rule> {
     let rules = self.rules();
     if index < rules.len() { Some(rules[index]) } else { None }
   }
 
   /// Returns the tag of the `variant`th variant of an enum, or its index if the enum is of the
-  /// `Rust` representation (`Variant::discovered`), for `#[derive(Pun)]`.
+  /// `Rust` representation (`Variant::discovered`).
   ///
   /// # Panics
   ///
@@ -3555,7 +2506,7 @@ impl Layout {
   }
 
   /// Returns the values of the tag for the `variant`th variant of an enum, if they are not
-  /// [`Layout::variant_tag`] alone, for `#[derive(Pun)]`.
+  /// `Layout::variant_tag` alone.
   ///
   /// # Panics
   ///
@@ -3567,28 +2518,14 @@ impl Layout {
     layout.variants[variant].ranges
   }
 
-  /// Returns the layout of `T`, an enum without variants such as `Infallible`, which is
-  /// [uninhabited] and has size 0.
-  ///
-  /// [uninhabited]: crate::reference::layouts#uninhabited-types
+  /// Returns the layout of `T`, an enum without variants such as `Infallible`, which is uninhabited
+  /// and has size 0.
   ///
   /// # Panics
   ///
   /// Panics if `T` does not have size 0, which Rust guarantees of an enum without variants only
   /// from Rust 1.100 ([The size of an enum without
   /// variants](crate::reference::soundness#the-size-of-an-enum-without-variants)).
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use core::convert::Infallible;
-  ///
-  /// use puns::layout::Layout;
-  ///
-  /// const NEVER: Layout = Layout::uninhabited::<Infallible>();
-  /// assert!(!NEVER.is_inhabited());
-  /// assert_eq!(NEVER.size(), 0);
-  /// ```
   #[must_use]
   pub const fn uninhabited<T>() -> Self {
     assert!(size_of::<T>() == 0, "an enum without variants must have size 0");
@@ -3607,26 +2544,7 @@ impl Layout {
   }
 
   /// Returns whether a value of the layout can be made, valid under every proposal for the validity
-  /// of unions that the language may adopt ([Unions](crate::reference::layouts#unions)).
-  ///
-  /// An uninhabited type has no value, nor has an enum whose variants have none, or a struct or an
-  /// array of at least one element that holds an uninhabited type. A slice has values, since it may
-  /// be empty, and so has an array of no elements, whose one value is empty. So a struct that ends
-  /// with a slice or a `str` has values if its sized fields have, and one that ends with a struct
-  /// if that struct has. A union has values if one of its fields has.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use core::convert::Infallible;
-  ///
-  /// use puns::layout::Layout;
-  ///
-  /// const NEVER: Layout = Layout::uninhabited::<Infallible>();
-  /// assert!(!Layout::array(&NEVER, 1).is_inhabited());
-  /// // The empty array.
-  /// assert!(Layout::array(&NEVER, 0).is_inhabited());
-  /// ```
+  /// of unions.
   #[must_use]
   pub const fn is_inhabited(&self) -> bool {
     match self.kind {
@@ -3657,11 +2575,6 @@ impl Layout {
 
   /// Returns whether a value of the layout may exist, under some proposal for the validity of
   /// unions that the language may adopt.
-  ///
-  /// This is the question for a source. A union may hold any bytes under one of these proposals, so
-  /// it may exist even if none of its fields has values, though safe code cannot make such a union
-  /// ([`Layout::is_inhabited`]). Otherwise the answer is that of `is_inhabited`, with each part
-  /// asked the same question.
   #[must_use]
   pub(crate) const fn may_exist(&self) -> bool {
     match self.kind {
@@ -3691,40 +2604,13 @@ impl Layout {
     }
   }
 
-  /// Returns the layout of the `repr(C)` union `T`, whose fields are the variants of `layout`, for
-  /// `#[derive(Pun)]`.
-  ///
-  /// Only `Enum::union` makes a `layout` that it accepts. The language has not settled the validity
-  /// of unions, so this layout takes what is sound under each proposal being considered
-  /// ([Unions](crate::reference::layouts#unions)).
+  /// Returns the layout of the `repr(C)` union `T`, whose fields are the variants of `layout`.
   ///
   /// # Panics
   ///
   /// Panics if `layout` is not the layout of a union as `#[derive(Pun)]` makes it, if the layout of
   /// a variant does not have the size of `T` or has more than one field, or if a field is not at
   /// offset 0, is larger than `T`, or is unsized.
-  ///
-  /// # Examples
-  ///
-  /// What `#[derive(Pun)]` makes of a union:
-  ///
-  /// ```
-  /// use puns::{Pun, num::u8in};
-  ///
-  /// #[derive(Pun, Clone, Copy)]
-  /// #[repr(C)]
-  /// union Choice {
-  ///   flag: bool,
-  ///   small: u8in<0, 3>,
-  /// }
-  ///
-  /// // As a target: one of its fields.
-  /// assert!(puns::try_pun::<u8, Choice>(1).is_ok());
-  /// assert!(puns::try_pun::<u8, Choice>(3).is_ok());
-  /// assert!(puns::try_pun::<u8, Choice>(4).is_err());
-  /// ```
-  ///
-  /// As a source, nothing is known about it, not even that its byte is initialized:
   ///
   /// ```compile_fail,E0080
   /// # use puns::{Pun, num::u8in};
@@ -3771,8 +2657,7 @@ impl Layout {
     }
   }
 
-  /// Returns the `index`th declared field of the `variant`th variant of an enum, for
-  /// `#[derive(Pun)]`.
+  /// Returns the `index`th declared field of the `variant`th variant of an enum.
   ///
   /// # Panics
   ///
@@ -3795,17 +2680,6 @@ impl Layout {
 
   /// Returns whether the bytes from `offset` are initialized, and the offset where this may stop
   /// being so.
-  ///
-  /// With `always`, the bytes are initialized in every value of the layout, as a source guarantees.
-  /// Without it, they are initialized in some value, as a target may require. The answer holds for
-  /// every byte up to the returned end, which may be before the answer changes.
-  ///
-  /// An array whose bytes are not all initialized or all padding is not looked into: with
-  /// `always`, its bytes are not known to be initialized, and without it, all are taken to be
-  /// required.
-  ///
-  /// With `checked` and without `always`, the padding of a struct whose rules read the bytes of its
-  /// value counts as required, since these rules may be checked.
   ///
   /// # Panics
   ///
@@ -3875,36 +2749,6 @@ impl Layout {
   }
 
   /// Returns the fields of a struct, given in declaration order, numbered and sorted by offset.
-  ///
-  /// Each field gets its index in declaration order, and the number of parts that a check reads
-  /// ([`Layout::is_free`]) in the fields declared before it. The sort is stable, so fields at the
-  /// same offset, which all have size 0 but one, keep their declaration order.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use core::mem::offset_of;
-  ///
-  /// use puns::layout::{Field, Layout, Spec};
-  ///
-  /// // With the `Rust` representation, `rustc` chooses the order of the fields.
-  /// struct Mixed {
-  ///   narrow: u8,
-  ///   wide: u32,
-  /// }
-  ///
-  /// const NARROW: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// const WIDE: Layout = Layout::scalar::<u32>(Spec::any::<u32>());
-  /// const FIELDS: [Field; 2] = Layout::sort_fields([
-  ///   Field::new(offset_of!(Mixed, narrow), &NARROW),
-  ///   Field::new(offset_of!(Mixed, wide), &WIDE),
-  /// ]);
-  /// // SAFETY: `Mixed` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  /// const MIXED: Layout =
-  ///   unsafe { Layout::structure::<Mixed>(core::ptr::null(), &FIELDS, &[]) };
-  ///
-  /// assert_eq!(MIXED.size(), size_of::<Mixed>());
-  /// ```
   #[must_use]
   pub const fn sort_fields<const N: usize>(mut fields: [Field; N]) -> [Field; N] {
     let (mut i, mut leaf) = (0, 0);
@@ -3927,16 +2771,6 @@ impl Layout {
   }
 
   /// Returns the alignment of the type.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Layout, Spec};
-  ///
-  /// const WORD: Layout = Layout::scalar::<u64>(Spec::any::<u64>());
-  /// assert_eq!(WORD.align(), align_of::<u64>());
-  /// assert_eq!(Layout::array(&WORD, 2).align(), align_of::<u64>());
-  /// ```
   #[inline]
   #[must_use]
   pub const fn align(&self) -> usize {
@@ -3944,50 +2778,29 @@ impl Layout {
   }
 
   /// Returns the size of the type if it is `Sized`, and otherwise the offset of its tail.
-  ///
-  /// The size of an unsized value is this offset plus the size of its tail, rounded up to the
-  /// type's alignment.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::{
-  ///   Pun,
-  ///   layout::{Layout, Spec},
-  /// };
-  ///
-  /// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-  /// assert_eq!(Layout::array(&BYTE, 5).size(), 5);
-  /// // SAFETY: The probe is `<[u8] as Pun>::PROBE`, as `Layout::slice` requires.
-  /// const BYTES: Layout = unsafe { Layout::slice::<u8>(<[u8] as Pun>::PROBE, &BYTE) };
-  /// assert_eq!(BYTES.size(), 0);
-  /// ```
   #[inline]
   #[must_use]
   pub const fn size(&self) -> usize {
     self.size
   }
 
-  /// Returns whether the type is unsized.
   #[inline]
   pub(crate) const fn is_unsized(&self) -> bool {
     self.unsized_
   }
 
-  /// Returns whether the size of a value of the type depends on the length of its tail.
   #[inline]
   pub(crate) const fn is_dynamic(&self) -> bool {
     self.unsized_ && self.tail > 0
   }
 
-  /// Returns the size of an element of the tail if the type is unsized, and 0 otherwise.
   #[inline]
   pub(crate) const fn stride(&self) -> usize {
     if self.unsized_ { self.tail } else { 0 }
   }
 
   /// Returns the size of a value whose tail has `len` elements, trailing padding included, or
-  /// `None` if it overflows a `usize`. The size of a `Sized` type does not depend on `len`.
+  /// `None` if it overflows a `usize`.
   #[inline]
   pub(crate) const fn size_of_val(&self, len: usize) -> Option<usize> {
     if !self.unsized_ {
@@ -4033,7 +2846,7 @@ impl Layout {
   }
 
   /// Returns the number of leaves in the fields of a struct that are declared before its `index`th
-  /// field ([`Field::leaf`]).
+  /// field (`Field::leaf`).
   ///
   /// # Panics
   ///
@@ -4044,7 +2857,6 @@ impl Layout {
     self.field(index).leaf
   }
 
-  /// Returns the kind of the layout, without its parts.
   #[inline]
   pub(crate) const fn shape(&self) -> Shape {
     match self.kind {
@@ -4057,11 +2869,6 @@ impl Layout {
     }
   }
 
-  /// Returns whether a rule of the struct reads the bytes of its value by offset, rather than its
-  /// fields, with `le`, `be`, a variable-length integer, a checksum, a CRC, `matches`, or a walk
-  /// that does one of these.
-  ///
-  /// The padding of the struct, if any, is then read when the rule is checked.
   pub(crate) const fn rules_read_bytes(&self) -> bool {
     let (rules, mut i) = (self.rules(), 0);
     while i < rules.len() {
@@ -4073,12 +2880,6 @@ impl Layout {
     false
   }
 
-  /// Returns the first scalar, by offset, in the sized part of the layout that accepts only some
-  /// values, such as the EtherType of a frame or the version of a header, as its offset and the
-  /// scalar.
-  ///
-  /// Whatever bytes a value of the layout is made from, the validation checks them there. The
-  /// function looks into structs and arrays, but not into enums.
   pub(crate) const fn key(&self) -> Option<(usize, Spec)> {
     match self.kind {
       Kind::Scalar(spec) if spec.is_constrained() => Some((0, spec)),
@@ -4100,13 +2901,6 @@ impl Layout {
     }
   }
 
-  /// Returns how many elements of this layout the validation of a slice checks at a time, without
-  /// stopping between them (`validate::validate_elems`).
-  ///
-  /// This is as many as fit in 64 bytes, if an element is 1 to 16 bytes and checking one takes a
-  /// few comparisons ([`Layout::is_cheap`]), and 1 otherwise. It is 1 for an element that holds an
-  /// eager aim, whose check is that of its pointee, and claims it: a block that is not valid is
-  /// checked again, an element at a time, to find where, and a pointee is claimed once.
   pub(crate) const fn block(&self) -> usize {
     if self.size == 0
       || self.size > 16
@@ -4119,10 +2913,6 @@ impl Layout {
     64 / self.size
   }
 
-  /// Returns whether checking a value of this layout takes a few comparisons.
-  ///
-  /// This is so for a scalar, for an array of at most 16 such elements, and for a struct of such
-  /// fields whose rules compute on its fields alone ([`cheap_ops`]).
   const fn is_cheap(&self) -> bool {
     match self.kind {
       Kind::Scalar(_) => true,
@@ -4150,7 +2940,6 @@ impl Layout {
     }
   }
 
-  /// Returns the rules of a struct, or none if the layout is not a struct.
   #[inline]
   pub(crate) const fn rules(&self) -> &'static [Rule] {
     match self.kind {
@@ -4159,13 +2948,10 @@ impl Layout {
     }
   }
 
-  /// Returns the leaf of the rule `r` of a struct, from its first leaf: its rules are its last
-  /// leaves, one each, in order, so that each is proven or checked on its own.
   pub(crate) const fn rule_leaf(&self, r: usize) -> usize {
     self.leaves - self.rules().len() + r
   }
 
-  /// Returns the fields of a struct sorted by offset, or none if the layout is not a struct.
   pub(crate) const fn struct_fields(&self) -> &'static [Field] {
     match self.kind {
       Kind::Struct(fields, _) => fields,
@@ -4173,36 +2959,12 @@ impl Layout {
     }
   }
 
-  /// Returns whether a value of the layout holds an eager aim ([`Check::Eager`]): a struct of it,
-  /// at any depth, has one, in a variant of an enum or an element of an array or a slice too.
-  ///
-  /// No function makes a value that holds one, and a check of one follows it to its pointee. A
-  /// crate of pointers tells by it which of its types hold pointers.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::{InPlace, Pun};
-  ///
-  /// #[derive(Pun)]
-  /// #[repr(transparent)]
-  /// struct Ptr {
-  ///   #[pun(pointer(u32 = off as u128))]
-  ///   off: InPlace<i32>,
-  /// }
-  ///
-  /// // `LAYOUT` is hidden, and read here only to show the answer.
-  /// assert!(<[Option<Ptr>; 2]>::LAYOUT.holds_eager_aims());
-  /// assert!(!<(u32, u8)>::LAYOUT.holds_eager_aims());
-  /// ```
+  /// Returns whether a value of the layout holds an eager aim (`Check::Eager`).
   #[must_use]
   pub const fn holds_eager_aims(&self) -> bool {
     self.holds_eager(false)
   }
 
-  /// Returns the most eager aims ([`Check::Eager`]) that a value of the layout holds, at any depth:
-  /// those of a struct and of its fields, of the variant that holds the most, and of each element
-  /// of an array, and [`usize::MAX`] for a slice whose elements hold one.
   pub(crate) const fn most_eager_aims(&self) -> usize {
     // An aim is a rule, which is a leaf.
     if self.leaves == 0 {
@@ -4250,10 +3012,6 @@ impl Layout {
     }
   }
 
-  /// Returns whether a struct of the layout, at any depth, has an eager aim
-  /// ([`Check::Eager`]), and, if `unidentified`, one whose pointee has no identity, which nothing
-  /// proves ([`Aim::equals`]). The variants of an enum count, and the elements of an array or a
-  /// slice.
   pub(crate) const fn holds_eager(&self, unidentified: bool) -> bool {
     // An aim is a rule, which is a leaf.
     if self.leaves == 0 {
@@ -4295,13 +3053,6 @@ impl Layout {
     }
   }
 
-  /// Returns the number of parts of the layout: the layout itself, and the parts of each of its
-  /// fields, its rules, the element of an array or a slice, and the variants of an enum. A rule is
-  /// one part, and the pointee of an aim is not a part of the layout.
-  ///
-  /// The validation of a value nests at most a few calls for each part of its layout, so the stack
-  /// that it takes grows with the parts, whatever the type. The check of the pointees of eager aims
-  /// in place counts them to bound its stack ([`AIM_PARTS`](crate::AIM_PARTS)).
   pub(crate) const fn parts(&self) -> usize {
     let mut parts = 1;
     match self.kind {
@@ -4326,10 +3077,6 @@ impl Layout {
     parts
   }
 
-  /// Returns the rule that tells how long a value is from its first bytes, if there is one.
-  ///
-  /// This is the first `Size` or `Len` rule of the struct, or else of its last field if the struct
-  /// is unsized, and so on, at the offset of the struct that has it.
   pub(crate) const fn length_rule(&self) -> Option<LengthRule> {
     let (mut layout, mut base) = (self, 0);
     loop {
@@ -4351,12 +3098,6 @@ impl Layout {
     }
   }
 
-  /// Returns whether a value of the layout tells the length of its tail from its sized fields: it
-  /// is sized, or its `size` or `len` rule reads only its sized fields ([`LengthRule::in_head`]).
-  /// The pointee of an aim whose extent is what it stores ([`Extent::Pointee`]) is such a value, or
-  /// a [`Thin`](crate::Thin), and both the check of the aim and the read of its pointee evaluate
-  /// the rule over the sized fields, so that a pointee that the check accepts is one that the read
-  /// reads.
   pub(crate) const fn stores_length(&self) -> bool {
     match self.length_rule() {
       _ if !self.unsized_ => true,
@@ -4366,9 +3107,6 @@ impl Layout {
   }
 
   /// Returns the scalar of the unsigned integer that the layout is, if it is one.
-  ///
-  /// This is what [`Layout::as_number`] returns, if it is unsigned. Rules read such a field as it
-  /// is.
   #[doc(hidden)]
   #[must_use]
   pub const fn as_integer(&self) -> Option<Spec> {
@@ -4378,11 +3116,6 @@ impl Layout {
     }
   }
 
-  /// Returns the scalar that ends a sized layout, if it is an integer of 1 to 8 bytes, signed or
-  /// not, with no padding after it: the layout itself, or the last field of a struct, at any depth.
-  /// This is the length that a [`Thin`](crate::Thin) stores at the end of its `M`, right before its
-  /// value. Its valid values may be fewer than those of its type (`#[pun(valid(..))]`): what is
-  /// stored before a value is checked before its length is read.
   pub(crate) const fn last_integer(&self) -> Option<Spec> {
     match self.kind {
       Kind::Scalar(spec)
@@ -4401,12 +3134,6 @@ impl Layout {
     }
   }
 
-  /// Returns the scalar of the integer that the layout is, signed or not, if it is one.
-  ///
-  /// This is a scalar of 1 to 16 bytes, always initialized, whose value is an integer
-  /// ([`Spec::signed`], [`Spec::not_a_number`]), or a sized struct whose only field with a size is
-  /// such a scalar, at offset 0 and with the size of the struct. Rules read such a field, a signed
-  /// one under a cast.
   pub(crate) const fn as_number(&self) -> Option<Spec> {
     match self.kind {
       Kind::Scalar(spec)
@@ -4435,10 +3162,6 @@ impl Layout {
     }
   }
 
-  /// Returns the layout of the integer that a struct is, if Rust specifies its layout, it requires
-  /// nothing ([`is_free`](Self::is_free): no rule, no restricted value, no part without values),
-  /// and it is that integer and fields of size 0, the integer at offset 0 with the size of the
-  /// struct, at any depth.
   const fn number_field(&self) -> Option<&'static Layout> {
     let Kind::Struct(fields, _) = self.kind else { return None };
     if self.unsized_ || !self.is_free() || !(self.is_specified() || UNSTABLE) {
@@ -4464,9 +3187,6 @@ impl Layout {
     }
   }
 
-  /// Returns whether every byte of every value of the layout, up to the end of its tail, is
-  /// initialized: no padding, and no scalar that may be uninitialized. An enum is not taken to be,
-  /// though its variants may all be.
   pub(crate) const fn initialized(&self) -> bool {
     match self.kind {
       Kind::Scalar(spec) => !spec.may_be_uninit(),
@@ -4487,11 +3207,6 @@ impl Layout {
     }
   }
 
-  /// Returns the tail of a struct, as rules see it. This is its slice if it is unsized, and
-  /// otherwise its last declared field, along with the array that this field ends with, if any.
-  ///
-  /// The tail of a layout that is not a struct, or of a struct without fields, is empty and starts
-  /// at its size.
   pub(crate) const fn tail_shape(&self) -> TailShape {
     let mut shape = TailShape { start: self.size, bytes: 0, len: 0, array: false };
     let Kind::Struct(fields, _) = self.kind else { return shape };
@@ -4521,20 +3236,11 @@ impl Layout {
     }
   }
 
-  /// Returns the offset of the first byte of the tail, which is the size of a `Sized` type.
   #[inline]
   pub(crate) const fn head(&self) -> usize {
     self.size
   }
 
-  /// Returns whether bytes that are all zero are a valid value of the layout that meets its
-  /// `valid(..)` ranges.
-  ///
-  /// If `strict`, this is `false` where zero bytes make a part whose representation Rust does not
-  /// specify and `puns` does not assume ([`Stable::specified`]), other than a struct or a tuple:
-  /// the tags of such an enum of the `Rust` representation, `Option` or `Result`. The fields of a
-  /// struct are zeros in every order, and a part that zero bytes do not make, such as another field
-  /// of a union or another variant of an enum, does not count.
   pub(crate) const fn zeroable(&self, strict: bool) -> bool {
     if strict && !self.stable.specified && !matches!(self.kind, Kind::Struct(..)) {
       return false;
@@ -4587,13 +3293,7 @@ impl Layout {
   }
 
   /// Returns whether two structs compute their rules over the same extent, so that a rule of one is
-  /// the same function of the bytes of each as the same rule of the other ([`Layout::has_rule`]).
-  ///
-  /// A rule is a function of the bytes of its struct, of its size (`size_of_val(self)`, a `size`
-  /// rule), of the length of its tail (a `len` rule), and of the bytes of its tail (regions). So
-  /// two structs compute the same rule over the same bytes, whatever their fields, if they have the
-  /// same sized part and the same tail (where it starts, the size of an element, and, for a sized
-  /// struct, the size of the tail and the length of the array it ends with).
+  /// the same function of the bytes of each as the same rule of the other (`Layout::has_rule`).
   pub(crate) const fn same_extent(&self, other: &Layout) -> bool {
     let (Kind::Struct(..), Kind::Struct(..)) = (self.kind, other.kind) else {
       return false;
@@ -4608,10 +3308,6 @@ impl Layout {
       && tail.array == other_tail.array
   }
 
-  /// Returns whether the struct `self` has the rule `r` of the struct `other`, of the same extent
-  /// ([`Layout::same_extent`]), as the same function of its bytes: the same rule
-  /// ([`Rule::equals`]), and, for an aim at the cursor, after the same aims at the cursor, which
-  /// place it. A rule of any other kind does not depend on the other rules.
   pub(crate) const fn has_rule(&self, other: &Layout, r: usize) -> bool {
     let (mine, theirs) = (self.rules(), other.rules());
     let mut i = 0;
@@ -4643,11 +3339,6 @@ impl Layout {
     }
   }
 
-  /// Returns whether two layouts are the same: whether they require and guarantee the same values
-  /// at the same places.
-  ///
-  /// Identities are not compared. A scalar that may be uninitialized is equal to none. Two patterns
-  /// are equal only if their automata are, state by state.
   #[expect(
     clippy::many_single_char_names,
     reason = "`a` and `x` are parts of `self`, `b` and `y` the same parts of `other`"
@@ -4723,8 +3414,7 @@ impl Layout {
 }
 
 /// The offsets of the `C` fields of a struct, measured on the struct as compiled in `N` bytes of
-/// uninitialized memory, for `#[derive(Pun)]`, which implements it for every `N` with
-/// [`Layout::measure_base`]. `Layout::offsets` evaluates it for one `N`.
+/// uninitialized memory (`Layout::measure_base`).
 ///
 /// # Safety
 ///
@@ -4736,33 +3426,29 @@ pub unsafe trait Offsets<const N: usize, const C: usize> {
   const OFFSETS: [usize; C];
 }
 
-/// Returns the number of bytes of memory of class `k` in which `Layout::offsets` measures: 2 to
-/// the power `k`, or `isize::MAX` if that is larger, which no type is.
+/// Returns 2 to the power `k`, or `isize::MAX` if that is less: the bytes of memory of class `k`
+/// for `Layout::offsets`.
 const fn class(k: u32) -> usize {
   if k < usize::BITS - 1 { 1 << k } else { usize::MAX >> 1 }
 }
 
-/// Returns the offsets of `T` measured in `N` bytes. It is a function of its own, so that a call
-/// for one `N` evaluates no other: const evaluation evaluates every constant that a function names
-/// when it calls the function.
+/// Returns the offsets of `T` measured in `N` bytes, in a function of its own so that const
+/// evaluation for one `N` evaluates no constant of another.
 const fn offsets_in<T: ?Sized + Offsets<N, C>, const N: usize, const C: usize>() -> [usize; C] {
   T::OFFSETS
 }
 
 /// Declares `Layout::offsets` for the classes `$k` of [`class`], then the class `$last`, which
 /// holds every type.
+///
+/// The memory is that of the smallest class that holds a `T` with an empty tail, a local of the
+/// evaluation of `Offsets::OFFSETS`, freed when it ends: a constant would be kept until the end of
+/// the compilation, and hashed byte by byte by an incremental build. If const evaluation cannot
+/// allocate it, the build fails.
 macro_rules! offsets {
   ($($k:literal)*; $last:literal) => {
     impl Layout {
-      /// Returns the offsets of the `C` fields of `T`, measured on `T` as compiled, for
-      /// `#[derive(Pun)]`.
-      ///
-      /// They are measured in the memory of the smallest class that holds a `T` whose slice
-      /// tail, if any, has no element: a power of two from 4096 bytes up. The memory is a local
-      /// of the evaluation of [`Offsets::OFFSETS`], which nothing reads or writes, and which is
-      /// freed when the evaluation ends. A constant would be kept until the end of the
-      /// compilation, and an incremental build would hash each of its bytes. If const evaluation
-      /// cannot allocate the memory, the build fails.
+      /// Returns the offsets of the `C` fields of `T`, measured on `T` as compiled.
       ///
       /// # Safety
       ///
@@ -4814,22 +3500,12 @@ const fn same_valid(a: Valid, b: Valid, endian_a: Endian, endian_b: Endian) -> b
 
 /// A deterministic finite automaton over bytes, for the values of an unsized type such as `str`.
 ///
-/// An automaton has 1 to 64 states, the first of which is the initial one: the analysis holds a set
-/// of states in a `u64`, one bit per state. It accepts bytes if, from the initial state, each byte
-/// leads by an edge to a next state, and the state reached after the last byte accepts.
-/// [`Layout::pattern`] makes the layout of a type whose values are the bytes that an automaton
-/// accepts, and `matches(DFA, start, end)` runs one in a rule
-/// ([Functions](crate::reference::rules#functions)).
-///
-/// An automaton is known by its states and edges. Its `id`, a field that safe code can write, only
-/// tells two automata apart early: pattern types whose automata have different `id`s are different
-/// layouts without comparing states, and two patterns are the same layout only if their automata
-/// also have the same states and edges. Bytes are checked as UTF-8 by `str::from_utf8` only for an
-/// automaton with the `id`, states and edges of [`Dfa::UTF8`], decided at compile time.
+/// It has 1 to 64 states, and accepts bytes that lead edge by edge, from the first state, to a
+/// state that accepts. A rule runs one with `matches(DFA, start, end)`
+/// ([Functions](crate::reference::rules#functions)). Patterns of different `id`s are different
+/// layouts, so give one automaton one `id`.
 ///
 /// # Examples
-///
-/// An automaton of your own, in a rule:
 ///
 /// ```
 /// use puns::{
@@ -4855,21 +3531,6 @@ const fn same_valid(a: Valid, b: Valid, endian_a: Endian, endian_b: Endian) -> b
 ///
 /// assert!(puns::try_pun::<_, Nibble>(*b"0110").is_ok());
 /// assert!(puns::try_pun::<_, Nibble>(*b"0120").is_err());
-/// ```
-///
-/// An automaton of this crate, the octal digits of the size of a file in a tar header, which end
-/// with a NUL:
-///
-/// ```
-/// use puns::{Pun, layout::Dfa};
-///
-/// #[derive(Pun, Clone, Copy)]
-/// #[repr(C)]
-/// #[pun(assert(matches(Dfa::OCTAL, 0, 11) && be(11, 1) == 0))]
-/// struct Size([u8; 12]);
-///
-/// assert!(puns::try_pun::<_, Size>(*b"00000001750\0").is_ok());
-/// assert!(puns::try_pun::<_, Size>(*b"00000001790\0").is_err());
 /// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct Dfa {
@@ -5010,7 +3671,6 @@ impl Dfa {
     true
   }
 
-  /// Returns whether the automaton accepts `bytes`, by its states and edges alone.
   pub(crate) const fn accepts_bytes(&self, bytes: &[u8]) -> bool {
     let (mut state, mut i) = (0, 0);
     'bytes: while i < bytes.len() {
@@ -5077,7 +3737,6 @@ impl Dfa {
     (next, total)
   }
 
-  /// Returns whether every state of `set` accepts.
   pub(crate) const fn accepts(&self, set: u64) -> bool {
     let mut state = 0;
     while state < self.states.len() {
@@ -5089,7 +3748,6 @@ impl Dfa {
     true
   }
 
-  /// Returns the set of the states that bytes can reach from the initial one.
   pub(crate) const fn reachable(&self) -> u64 {
     let mut set = 1;
     loop {
@@ -5101,9 +3759,9 @@ impl Dfa {
     }
   }
 
-  /// Returns whether the automaton is [`Dfa::UTF8`], by its `id`, its states and its edges.
-  ///
-  /// It is meant to be called in a `const`, where it costs nothing at run time.
+  /// Returns whether the automaton is [`Dfa::UTF8`], by its `id`, states and edges, so that
+  /// [`Dfa::matches_utf8`] checks it. It is meant for a `const`, where it costs nothing at run
+  /// time.
   pub(crate) const fn is_utf8(&self) -> bool {
     self.id == Self::UTF8.id && self.same(Self::UTF8)
   }
@@ -5162,51 +3820,6 @@ impl Dfa {
 
 /// An operation of the expression of a [`Rule`], in postfix order.
 ///
-/// An expression is operations over a stack of values and a set of variables, and [The language
-/// of rules](crate::reference::rules) specifies what it means, how it fails, and its limits, which
-/// [`Layout::structure`] checks. A binary operation replaces the two values at the top of the
-/// stack with its result, the value pushed first being its left side. A comparison gives 1 if it
-/// holds, and 0 otherwise. An operation on the bytes from a start offset to an end offset fails if
-/// the start is after the end, or the end is past the value.
-///
-/// # Examples
-///
-/// The operations that `#[derive(Pun)]` writes for `#[pun(assert(count != 0 && count < 8))]` on a
-/// struct whose one field is `count`. Where the left side of `&&` is false, the right side and
-/// [`Op::Both`] are not computed, so the [`Op::Shortcut`] skips 4 operations:
-///
-/// ```
-/// use puns::layout::{Field, Layout, Op, Rule, Spec};
-///
-/// #[repr(C)]
-/// struct Count(u8);
-///
-/// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-/// const FIELDS: [Field; 1] = [Field::new(0, &BYTE)];
-/// const COUNT: Op = Op::load::<u8>(0);
-/// const RULES: [Rule; 1] = [Rule::Assert(&[
-///   // count != 0
-///   COUNT,
-///   Op::Lit(0),
-///   Op::Ne,
-///   Op::Shortcut { either: false, len: 4 },
-///   // count < 8
-///   COUNT,
-///   Op::Lit(8),
-///   Op::Lt,
-///   Op::Both,
-/// ])];
-/// // SAFETY: `Count` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-/// const COUNTED: Layout =
-///   unsafe { Layout::structure::<Count>(core::ptr::null(), &FIELDS, &RULES) };
-///
-/// // Its byte is of any value, but its rule is checked.
-/// assert!(COUNTED.is_plain() && !COUNTED.is_free());
-/// ```
-///
-/// [`Layout::structure`] refuses operations that do not make one value, such as a `Shortcut` that
-/// skips less than its right side and `Both`:
-///
 /// ```compile_fail,E0080
 /// use puns::layout::{Field, Layout, Op, Rule, Spec};
 ///
@@ -5231,6 +3844,7 @@ impl Dfa {
 ///   unsafe { Layout::structure::<Count>(core::ptr::null(), &FIELDS, &RULES) };
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum Op {
   /// Pushes a constant.
   Lit(u128),
@@ -5246,11 +3860,9 @@ pub enum Op {
     /// bits, as `as u128` converts it in Rust, so that `-1` is `u128::MAX`.
     signed: bool,
   },
-  /// Pushes the [extent](crate::reference::layouts#padding-and-extent) of the value in
-  /// bytes, `size_of_val(self)` in a rule.
+  /// Pushes the extent of the value in bytes, `size_of_val(self)` in a rule.
   Size,
-  /// Replaces an offset with the integer of `size` bytes at that offset in the value. Fails if
-  /// these bytes are not all within the value.
+  /// Replaces an offset with the integer of `size` bytes at that offset in the value.
   At {
     /// In bytes.
     size: u8,
@@ -5258,8 +3870,7 @@ pub enum Op {
     big: bool,
   },
   /// Replaces an offset with the variable-length integer of the form `form` at that offset in the
-  /// value, or, with `length`, with its length in bytes. Fails if the integer does not end within
-  /// the value, does not fit in a `u128`, or is in LEB128 and longer than 19 bytes.
+  /// value, or, with `length`, with its length in bytes.
   Varint {
     /// The form of the integer.
     form: Varint,
@@ -5268,29 +3879,28 @@ pub enum Op {
   },
   /// Replaces two offsets, a start and an end, with the [`crc32`] of the bytes between them.
   Crc32,
-  /// Replaces a start and an end with the [`sum16`] of the bytes between them, the IP checksum
-  /// before it is complemented.
+  /// Replaces a start and an end with the `sum16` of the bytes between them, the IP checksum before
+  /// it is complemented.
   Sum16,
   /// Replaces a start and an end with this CRC of the bytes between them.
   Crc(&'static Crc),
   /// Replaces four offsets with this CRC of the bytes between the first two, with the bytes between
-  /// the last two read as zeros, for a CRC that covers the field that holds it. Fails if either
-  /// range has its start after its end, or its end past the value.
+  /// the last two read as zeros, for a CRC that covers the field that holds it.
   CrcZeros(&'static Crc),
   /// Replaces a start and an end with this checksum of the bytes between them.
   Checksum(Checksum),
   /// Replaces a start and an end with 1 if the automaton accepts the bytes between them, and 0
   /// otherwise.
   Matches(&'static Dfa),
-  /// `+`. Fails on an overflow.
+  /// `+`.
   Add,
-  /// `-`. Fails below zero.
+  /// `-`.
   Sub,
-  /// `*`. Fails on an overflow.
+  /// `*`.
   Mul,
-  /// `/`, rounded down. Fails if the right side is zero.
+  /// `/`, rounded down.
   Div,
-  /// `%`. Fails if the right side is zero.
+  /// `%`.
   Rem,
   /// `&`, bitwise.
   And,
@@ -5298,9 +3908,9 @@ pub enum Op {
   Or,
   /// `^`, bitwise.
   Xor,
-  /// `<<`, which drops the bits it shifts out. Fails if the right side is 128 or more.
+  /// `<<`, which drops the bits it shifts out.
   Shl,
-  /// `>>`. Fails if the right side is 128 or more.
+  /// `>>`.
   Shr,
   /// `==`.
   Eq,
@@ -5314,42 +3924,31 @@ pub enum Op {
   Gt,
   /// `>=`.
   Ge,
-  /// `&&`, after its [`Op::Shortcut`] and its right side. Replaces the left side, which did not
-  /// decide, and the right side with the right side, as 1 or 0.
+  /// `&&`, after its `Op::Shortcut` and its right side.
   Both,
   /// `||`, as [`Op::Both`].
   Either,
-  /// Follows the left side of a `&&` (`either: false`) or of a `||` (`either: true`). If the left
-  /// side is `either`, it decides: it becomes the value, as 1 or 0, and the `len` operations that
-  /// follow, the right side and the [`Op::Both`] or [`Op::Either`], are not computed.
+  /// Follows the left side of a `&&` (`either` is `false`) or a `||` (`either` is `true`).
   Shortcut {
     /// The value of the left side that decides.
     either: bool,
     /// The operations not computed if it decides.
     len: u16,
   },
-  /// `!` on a `bool`, which replaces 0 with 1, and any other value with 0. `#[derive(Pun)]` writes
-  /// `!` on an integer, which is bitwise, as an [`Op::Xor`] with `u128::MAX`.
+  /// `!` on a `bool`, which replaces 0 with 1, and any other value with 0.
   Not,
-  /// Follows the condition of an `if`. If the condition is false, the operations that follow, as
-  /// many as the `u16` says, are not computed: the branch and its [`Op::Else`]. A placeholder
-  /// stands for the value of the branch.
+  /// Follows the condition of an `if`.
   Then(u16),
-  /// Follows the branch of an `if` that is taken when its condition is true. The operations that
-  /// follow, as many as the `u16` says, are the `else` branch, and are not computed. A placeholder
-  /// stands for its value.
+  /// Follows the branch of an `if` that is taken when its condition is true.
   Else(u16),
-  /// Follows the branches of an `if`. Replaces a condition and two values with the first value if
-  /// the condition is true, and with the second otherwise. Only that value was computed.
+  /// Follows the branches of an `if`.
   Select,
-  /// Takes a value off the stack into the variable of this index. As in Rust, what a `let` binds
-  /// is computed whether it is used or not.
+  /// Takes a value off the stack into the variable of this index.
   Set(u8),
   /// Pushes the variable of this index.
   Get(u8),
   /// Replaces a value with what it becomes when it is replaced by `next` for as long as `cond`
-  /// holds for it. In both expressions, the value is the variable `var`. Fails as a
-  /// [walk](crate::reference::rules#walks) does.
+  /// holds for it.
   Walk {
     /// The variable of the value.
     var: u8,
@@ -5360,9 +3959,7 @@ pub enum Op {
   },
 }
 
-/// The types of the constants of rules, the unsigned integer types, on which rules compute.
-///
-/// The trait is sealed, so only this crate implements it.
+/// The unsigned integer types, of the constants of rules. The trait is sealed.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
   message = "a constant of `#[pun(..)]` is an unsigned integer: `{Self}` is not one",
@@ -5371,7 +3968,6 @@ pub enum Op {
 )]
 pub trait Unsigned: Copy + seal::Unsigned {}
 
-/// The seal of [`Unsigned`].
 mod seal {
   /// The supertrait of `Unsigned`, which no other crate can name.
   pub trait Unsigned {}
@@ -5391,8 +3987,7 @@ impl Unsigned for u128 {}
 impl Unsigned for usize {}
 
 impl Op {
-  /// Returns [`Op::Matches`] of `dfa`, after checking that `dfa` is well formed, for
-  /// `#[derive(Pun)]`.
+  /// Returns `Op::Matches` of `dfa`, after checking that `dfa` is well formed.
   ///
   /// # Panics
   ///
@@ -5405,11 +4000,11 @@ impl Op {
     Op::Matches(dfa)
   }
 
-  /// The greatest value of a `usize`, as a `u128`. `as usize` keeps the bits of a value below it.
+  /// The greatest value of a `usize`, as a `u128`.
   #[doc(hidden)]
   pub const USIZE_MAX: u128 = usize::MAX as u128;
 
-  /// Returns the value of a constant of a rule, for `#[derive(Pun)]`.
+  /// Returns the value of a constant of a rule.
   #[doc(hidden)]
   #[must_use]
   pub const fn constant<T: Unsigned>(value: &T) -> u128 {
@@ -5424,23 +4019,8 @@ impl Op {
   ///
   /// # Panics
   ///
-  /// Panics if `T` is neither an unsigned integer ([`Spec::signed`] and [`Spec::not_a_number`] say
-  /// what is not one) nor a sized struct whose only field with a size is one and is as large as the
-  /// struct.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::{Pun, layout::Op, num::u16be};
-  ///
-  /// #[derive(Pun)]
-  /// #[repr(transparent)]
-  /// struct Port(u16be);
-  ///
-  /// assert_eq!(Op::load::<u16be>(4), Op::Load { offset: 4, size: 2, big: true, signed: false });
-  /// // A struct that holds one integer is that integer.
-  /// assert_eq!(Op::load::<Port>(4), Op::load::<u16be>(4));
-  /// ```
+  /// Panics if `T` is neither an unsigned integer nor a sized struct whose only field with a size
+  /// is one and is as large as the struct.
   #[must_use]
   pub const fn load<T: crate::Pun>(offset: usize) -> Self {
     let Some(spec) = T::LAYOUT.as_integer() else {
@@ -5454,10 +4034,8 @@ impl Op {
     Op::Load { offset, size: spec.size as u8, big: !spec.endian.is_little(), signed: false }
   }
 
-  /// Returns the operation that pushes the value of the field of type `T` at `offset`, as `as`
-  /// converts it, for `#[derive(Pun)]`, which writes it under a cast.
-  ///
-  /// A signed integer is sign-extended ([`Spec::signed`]).
+  /// Returns the operation that pushes the value of the field of type `T` at `offset`, as a cast
+  /// converts it.
   ///
   /// # Panics
   ///
@@ -5477,8 +4055,7 @@ impl Op {
     Op::Load { offset, size: spec.size as u8, big: !spec.endian.is_little(), signed }
   }
 
-  /// Returns [`Op::At`] of an unsigned integer of `size` bytes in the byte order `endian`, for
-  /// `#[derive(Pun)]`.
+  /// Returns `Op::At` of an unsigned integer of `size` bytes in the byte order `endian`.
   ///
   /// # Panics
   ///
@@ -5493,8 +4070,6 @@ impl Op {
     Op::At { size: size as u8, big: !endian.is_little() }
   }
 
-  /// Returns whether two operations are the same, data included. Two [`Op::Matches`] are the same
-  /// if their automata have the same states and edges.
   #[expect(
     clippy::many_single_char_names,
     reason = "`a`, `b`, `c` of one side are compared with `x`, `y`, `z` of the other"
@@ -5558,8 +4133,6 @@ impl Op {
     }
   }
 
-  /// Returns a number that tells the kind of the operation apart from the others, whatever its
-  /// data.
   const fn code(self) -> u8 {
     // A number for each variant, by an exhaustive `match`, so that a new variant needs one.
     match self {
@@ -5607,14 +4180,11 @@ impl Op {
 /// A CRC of 1 to 64 bits, given by its parameters in the [Catalogue of parametrised CRC
 /// algorithms][catalogue].
 ///
-/// The parameters are the `width` in bits, the polynomial `poly` without its high bit, the value
-/// `init` that the register starts with, whether the bits are `reflect`ed, and `xorout`, which is
-/// combined with the result by XOR. With reflected bits, each byte is taken least significant bit
-/// first, and the result is read the same way. In a rule, `crc::<WIDTH, POLY, INIT, REFLECT,
-/// XOROUT>(start, end)` is this CRC of the bytes from `start` to `end`.
-///
-/// A `Crc` holds 32 KiB of tables, or 2 KiB on a 16-bit target, of which a CRC of at most 32 bits
-/// uses half. They are made in const evaluation, so a `Crc` is meant to be a constant.
+/// The parameters are the `width` in bits, the polynomial `poly` without its high bit, the initial
+/// register `init`, whether bits are `reflect`ed (least significant first, in each byte and in the
+/// result), and `xorout`, combined with the result by XOR. A rule computes it with
+/// `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`. A `Crc` holds 32 KiB of tables (2 KiB
+/// on a 16-bit target), made in const evaluation, so it is meant to be a constant.
 ///
 /// [catalogue]: https://reveng.sourceforge.io/crc-catalogue/all.htm
 ///
@@ -5623,12 +4193,9 @@ impl Op {
 /// ```
 /// use puns::layout::Crc;
 ///
-/// // CRC-32C (Castagnoli, iSCSI, SCTP), CRC-16/MODBUS, CRC-16/XMODEM, CRC-15/CAN.
+/// // CRC-32C (Castagnoli, iSCSI, SCTP).
 /// static CASTAGNOLI: Crc = Crc::new(32, 0x1edc_6f41, 0xffff_ffff, true, 0xffff_ffff);
 /// assert_eq!(CASTAGNOLI.check(b"123456789"), 0xe306_9283);
-/// assert_eq!(Crc::new(16, 0x8005, 0xffff, true, 0).check(b"123456789"), 0x4b37);
-/// assert_eq!(Crc::new(16, 0x1021, 0, false, 0).check(b"123456789"), 0x31c3);
-/// assert_eq!(Crc::new(15, 0x4599, 0, false, 0).check(b"123456789"), 0x059e);
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Crc {
@@ -5637,51 +4204,42 @@ pub struct Crc {
   init: u64,
   reflect: bool,
   xorout: u64,
-  /// `tables[k][b]` is the register after the byte `b` followed by `k` zero bytes, starting from an
-  /// all-zero register, in its low bits if reflected, and in its high bits otherwise. Sixteen bytes
-  /// then take sixteen lookups that do not wait for each other (slicing by 16), instead of a chain
-  /// of sixteen.
+  /// `tables[k][b]` is the register after the byte `b` then `k` zero bytes, from zero, in its low
+  /// bits if reflected and its high bits otherwise, so that sixteen bytes take sixteen lookups that
+  /// do not wait for each other.
   tables: Tables,
 }
 
-/// The tables of a [`Crc`], [`CRC_TABLES`] of them, of `u32`s for a CRC of at most 32 bits, and of
-/// `u64`s otherwise.
-///
-/// Tables of `u32`s take 16 KiB, half of what tables of `u64`s take in the cache.
+/// The tables of a [`Crc`], [`CRC_TABLES`] of them, of `u32`s for a CRC of at most 32 bits, which
+/// take half the cache of `u64`s, and of `u64`s otherwise.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[expect(
   clippy::large_enum_variant,
   reason = "a `Crc` is a constant of 32 KiB, as it was with tables of `u64`s only: nothing to box"
 )]
 enum Tables {
-  /// The register in the low bits of a `u32` if reflected, and in its high bits otherwise.
   Narrow([[u32; 256]; CRC_TABLES]),
-  /// The register in the low bits of a `u64` if reflected, and in its high bits otherwise.
   Wide([[u64; 256]; CRC_TABLES]),
 }
 
-/// The number of tables of a [`Crc`], 16, for sixteen bytes at a time, but 1, for one byte at a
-/// time, on a 16-bit target.
-///
-/// Sixteen tables of `u64`s take 32 KiB, while a value on a 16-bit target is at most `isize::MAX`
-/// bytes, 32 KiB minus 1. One table takes 2 KiB, and the CRC is the same either way.
+/// The number of tables of a [`Crc`]: 16, or 1 on a 16-bit target, where a value of at most 32 KiB
+/// minus 1 cannot hold sixteen tables of `u64`s.
 pub(crate) const CRC_TABLES: usize = if cfg!(target_pointer_width = "16") { 1 } else { 16 };
 
 // The tables of a `Crc` are a value, which is at most `isize::MAX` bytes.
 const _: () = assert!(size_of::<[[u64; 256]; CRC_TABLES]>() <= isize::MAX as usize);
 
 impl Crc {
-  /// The CRC-32 of Ethernet, zlib and PNG, which [`crc32`] computes, and which is `crc32(start,
-  /// end)` in a rule.
+  /// The CRC-32 of Ethernet, zlib and PNG, which [`crc32`] computes, and `crc32(start, end)` in a
+  /// rule.
   ///
   /// # Examples
   ///
   /// ```
-  /// use puns::layout::{Crc, crc32};
+  /// use puns::layout::Crc;
   ///
   /// // Its check value.
   /// assert_eq!(Crc::CRC32.check(b"123456789"), 0xcbf4_3926);
-  /// assert_eq!(Crc::CRC32.check(b"puns"), u64::from(crc32(b"puns")));
   /// ```
   pub const CRC32: Self = Self::new(32, 0x04c1_1db7, 0xffff_ffff, true, 0xffff_ffff);
 
@@ -5804,7 +4362,6 @@ impl Crc {
     register ^ self.xorout
   }
 
-  /// Returns the register after `bytes`, from `register`.
   #[inline]
   const fn update(&self, register: u64, bytes: &[u8]) -> u64 {
     match &self.tables {
@@ -5818,8 +4375,6 @@ impl Crc {
     }
   }
 
-  /// Returns [`Crc::update`] with tables of `u32`s, which hold the register in the low bits if
-  /// `reflect`, and in the high bits otherwise, as [`crc32`] does.
   #[inline]
   const fn update_narrow(
     t: &[[u32; 256]; CRC_TABLES],
@@ -5872,7 +4427,6 @@ impl Crc {
     register
   }
 
-  /// Returns [`Crc::update`] with tables of `u64`s.
   #[inline]
   const fn update_wide(
     t: &[[u64; 256]; CRC_TABLES],
@@ -5925,8 +4479,7 @@ impl Crc {
     register
   }
 
-  /// Returns the CRC of `bytes` using only the first table, one byte at a time, as a target with
-  /// one table computes it, for the tests.
+  /// Returns the CRC of `bytes` with the first table only, as a target with one table computes it.
   #[cfg(test)]
   pub(crate) fn bytewise(&self, bytes: &[u8]) -> u64 {
     let mut register = if self.reflect {
@@ -5953,7 +4506,6 @@ impl Crc {
     register ^ self.xorout
   }
 
-  /// Returns whether two CRCs have the same parameters.
   const fn equals(&self, other: &Crc) -> bool {
     self.width == other.width
       && self.poly == other.poly
@@ -5963,49 +4515,20 @@ impl Crc {
   }
 }
 
-/// A checksum of bytes, which [`Op::Checksum`] computes: `sum(start, end)`, `fletcher16(start,
-/// end)` or `adler32(start, end)` in a rule.
-///
-/// # Examples
-///
-/// ```
-/// use puns::Pun;
-///
-/// /// Four bytes and their sum, modulo 256.
-/// #[derive(Pun, Clone, Copy)]
-/// #[repr(C)]
-/// #[pun(assert(sum(0, 4) % 256 == check))]
-/// struct Summed {
-///   data: [u8; 4],
-///   check: u8,
-/// }
-///
-/// /// The Adler-32 of "Wikipedia".
-/// #[derive(Pun, Clone, Copy)]
-/// #[repr(C)]
-/// #[pun(assert(adler32(0, 9) == 0x11e6_0398))]
-/// struct Wikipedia([u8; 9]);
-///
-/// assert!(puns::try_pun::<_, Summed>([1u8, 2, 3, 250, 0]).is_ok());
-/// assert!(puns::try_pun::<_, Summed>([1u8, 2, 3, 250, 1]).is_err());
-/// assert!(puns::try_pun::<_, Wikipedia>(*b"Wikipedia").is_ok());
-/// assert!(puns::try_pun::<_, Wikipedia>(*b"wikipedia").is_err());
-/// ```
+/// A checksum of bytes, which `Op::Checksum` computes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum Checksum {
-  /// The sum of the bytes, not reduced, as the tar header holds it. `% 256` makes it a one-byte
-  /// sum.
+  /// The sum of the bytes, not reduced, as the tar header holds it.
   Sum,
   /// Fletcher-16, two sums modulo 255, the first of the bytes and the second of the successive
-  /// values of the first, as `second << 8 | first`. It is 0 over data that holds its own ISO 8473
-  /// checksum, as in OSPF and IS-IS.
+  /// values of the first, as `second << 8 | first`.
   Fletcher16,
   /// Adler-32, of zlib, two sums modulo 65521, the first starting at 1, as `second << 16 | first`.
   Adler32,
 }
 
 impl Checksum {
-  /// Returns the checksum of `bytes`.
   const fn compute(self, bytes: &[u8]) -> u128 {
     let (modulo, mut first, mut second, mut i) = match self {
       Checksum::Sum => (0, 0u128, 0u128, 0),
@@ -6028,40 +4551,9 @@ impl Checksum {
   }
 }
 
-/// A form of variable-length integer, which [`Op::Varint`] reads: `leb128(offset)`,
-/// `quic(offset)` or `vlq(offset)` in a rule, and `leb128_len(offset)`, `quic_len(offset)` or
-/// `vlq_len(offset)` for its length in bytes.
-///
-/// # Examples
-///
-/// ```
-/// use puns::Pun;
-///
-/// /// A kind, then the length of what follows in LEB128, then that.
-/// #[derive(Pun)]
-/// #[repr(C)]
-/// #[pun(size = 1 + leb128_len(1) + leb128(1))]
-/// struct Packet {
-///   kind: u8,
-///   rest: [u8],
-/// }
-///
-/// /// A kind, then the length of what follows as QUIC writes it, then that.
-/// #[derive(Pun)]
-/// #[repr(C)]
-/// #[pun(size = 1 + quic_len(1) + quic(1))]
-/// struct Frame {
-///   kind: u8,
-///   rest: [u8],
-/// }
-///
-/// let (packet, after) = puns::from_head::<Packet>(&[0x30, 2, 0xaa, 0xbb, 0xcc]).unwrap();
-/// assert_eq!((packet.rest.len(), after), (3, &[0xcc][..]));
-/// // Two bytes (`0b01` in the high bits of the first), whose value is 2.
-/// let (frame, after) = puns::from_head::<Frame>(&[7, 0x40, 2, 0xaa, 0xbb, 0xcc]).unwrap();
-/// assert_eq!((frame.rest.len(), after), (4, &[0xcc][..]));
-/// ```
+/// A form of variable-length integer, which `Op::Varint` reads.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum Varint {
   /// Unsigned LEB128, of Protocol Buffers, WebAssembly, MQTT and DWARF, which has 7 bits per byte,
   /// least significant first, with the high bit set on every byte but the last.
@@ -6077,16 +4569,16 @@ pub enum Varint {
 impl Varint {
   /// Returns the value of the integer at `ptr`, of at most `size` bytes, and its length in bytes.
   ///
-  /// # Errors
-  ///
-  /// Returns `None` if the integer does not end within `size` bytes, does not fit in a `u128`, or
-  /// is in LEB128 and longer than 19 bytes.
-  ///
   /// # Safety
   ///
   /// The caller must ensure that:
   ///
   /// - `ptr` is valid for reads of `size` bytes, which are initialized.
+  ///
+  /// # Errors
+  ///
+  /// Returns `None` if the integer does not end within `size` bytes, does not fit in a `u128`, or
+  /// is in LEB128 and longer than 19 bytes.
   #[inline]
   const unsafe fn read(self, ptr: *const u8, size: usize) -> Option<(u128, usize)> {
     // SAFETY: As in `Dfa::matches`: `ptr` is valid for reads of `size` initialized bytes, by
@@ -6126,9 +4618,6 @@ impl Varint {
   }
 }
 
-/// Returns whether an expression computes on fields alone, with a few instructions each. This is so
-/// if it reads no byte by offset, computes no checksum, CRC or pattern, does not walk, and does not
-/// divide.
 const fn cheap_ops(ops: &[Op]) -> bool {
   let mut i = 0;
   while i < ops.len() {
@@ -6153,7 +4642,6 @@ const fn cheap_ops(ops: &[Op]) -> bool {
   true
 }
 
-/// Returns whether two expressions are the same, operation by operation ([`Op::equals`]).
 pub(crate) const fn same_ops(a: &[Op], b: &[Op]) -> bool {
   let mut i = 0;
   while i < a.len() && i < b.len() && a[i].equals(&b[i]) {
@@ -6163,50 +4651,6 @@ pub(crate) const fn same_ops(a: &[Op], b: &[Op]) -> bool {
 }
 
 /// A rule of a struct, what a value requires beyond the validity of its fields.
-///
-/// `#[derive(Pun)]` makes the rules of `size` and `assert` on a struct, of `len` and `regions` on
-/// its last field, and of `pointer` on a field of type [`InPlace<T>`](crate::InPlace). [The
-/// language of rules](crate::reference::rules) specifies them, and [Aims](crate::reference::aims)
-/// the rules that point at a place of the bytes.
-///
-/// # Examples
-///
-/// The rule that `#[derive(Pun)]` writes for `#[pun(assert(end - start >= 2))]`, an expression of
-/// [`Op`]s in postfix order:
-///
-/// ```
-/// use core::mem::offset_of;
-///
-/// use puns::layout::{Field, Layout, Op, Rule, Spec};
-///
-/// #[repr(C)]
-/// struct Span {
-///   start: u8,
-///   end: u8,
-/// }
-///
-/// const BYTE: Layout = Layout::scalar::<u8>(Spec::any::<u8>());
-/// const FIELDS: [Field; 2] = Layout::sort_fields([
-///   Field::new(offset_of!(Span, start), &BYTE),
-///   Field::new(offset_of!(Span, end), &BYTE),
-/// ]);
-/// // `end`, `start`, `-`, `2`, `>=`.
-/// const RULES: [Rule; 1] = [Rule::Assert(&[
-///   Op::load::<u8>(offset_of!(Span, end)),
-///   Op::load::<u8>(offset_of!(Span, start)),
-///   Op::Sub,
-///   Op::Lit(2),
-///   Op::Ge,
-/// ])];
-/// // SAFETY: `Span` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-/// const SPAN: Layout = unsafe { Layout::structure::<Span>(core::ptr::null(), &FIELDS, &RULES) };
-///
-/// // A check reads the rule.
-/// assert!(!SPAN.is_free());
-/// ```
-///
-/// [`Layout::structure`] refuses a rule that does not fit the struct, such as a `len` rule on a
-/// struct that does not end with an array, a slice or a `str`:
 ///
 /// ```compile_fail,E0080
 /// use puns::layout::{Field, Layout, Op, Rule, Spec};
@@ -6222,71 +4666,23 @@ pub(crate) const fn same_ops(a: &[Op], b: &[Op]) -> bool {
 ///   unsafe { Layout::structure::<Count>(core::ptr::null(), &FIELDS, &RULES) };
 /// ```
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub enum Rule {
-  /// The [extent](crate::reference::layouts#padding-and-extent) of the value is the value
-  /// of the expression.
+  /// The extent of the value is the value of the expression.
   Size(&'static [Op]),
   /// The length of the tail of the value, an array, a slice or a `str`, is the value of the
   /// expression.
   Len(&'static [Op]),
   /// The value of the expression is not 0.
   Assert(&'static [Op]),
-  /// A value at a place of the checked bytes that the struct points at ([`Aim`]), whose type is
-  /// the `Pointee` of the item of this rule in the list `Pun::Rules`.
+  /// A value at a place of the checked bytes that the struct points at (`Aim`), whose type is the
+  /// `Pointee` of the item of this rule in the list `Pun::Rules`.
   Aim(Aim),
 }
 
-/// A value at a place of the checked bytes, which a struct points at: its *pointee*, such as the
-/// value that a self-relative pointer points at, or a region of the tail of the struct.
-///
-/// An aim says three things:
-///
-/// - Where its pointee is ([`Start`]): where an expression over the struct says, from the start of
-///   the struct, or at the cursor of the tail of the struct, after the pointee of the aim before.
-/// - How large it is ([`Extent`]): what the pointee stores, the length that an expression over the
-///   struct gives, or, at the cursor only, the size in bytes that one gives, or the rest of the
-///   tail of the struct.
-/// - When it is checked ([`Check`]): with the struct, or when it is read. Only a pointee at the
-///   cursor, [`Start::Next`], says which: one at a stored place ([`Start::Stored`]) is checked with
-///   the struct.
-///
-/// The type of the pointee is a [`Pointee`](crate::Pointee): a [`Pun`](crate::Pun) type, or a
-/// [`Thin`](crate::Thin), which stores the length of its value before it. It is named by the item
-/// of the rule in the hidden list `Pun::Rules`, through which a read names its return type, and the
-/// validation reaches the pointee's checks, so a type that points at itself, as a list of pairs
-/// does, is checked by a recursive call of the same function. A layout cannot hold itself, so an
-/// aim records the size, alignment and identity of its pointee (`Pun::ID`, made without a layout)
-/// instead of its layout.
-///
-/// A pointee must be of a type that its extent applies to, which [`Aim::new`] asserts: what a
-/// pointee stores is its length only if it is sized, a `Thin`, or a struct whose `size` or `len`
-/// rule reads its sized fields; a length is given only to an unsized pointee; a `Thin` stores its
-/// own length, which no expression gives; and a pointee at a stored place is as large as what it
-/// stores or as a length makes it, as the metadata of a Rust pointer makes its referent.
-///
-/// The expressions of an aim read the struct that holds it, as those of the other rules do: one for
-/// where the pointee is if it is stored, and one for its length or its size if it is given.
-///
-/// `#[derive(Pun)]` makes an aim at a stored place with `#[pun(pointer(..))]` on a field, and the
-/// aims at the cursor with `#[pun(regions(..))]` on the last field ([`macro@crate::Pun`]).
-///
-/// # Examples
-///
-/// ```
-/// use puns::layout::{Aim, Check, Extent, Op, Start};
-///
-/// // The pointee of a self-relative pointer: a `u64` at the address of the struct plus the `u32`
-/// // at its offset 0, checked with the struct.
-/// const AT: [Op; 1] = [Op::load::<u32>(0)];
-/// const POINTER: Aim = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee);
-///
-/// // A region: as many bytes as the `u16` at offset 4 says, from the cursor, checked when read.
-/// const LEN: [Op; 1] = [Op::load::<u16>(4)];
-/// const REGION: Aim = Aim::new::<[u8]>(Start::Next(Check::Lazy), Extent::Bytes(&LEN));
-///
-/// assert_eq!((POINTER.check(), REGION.check()), (Check::Eager, Check::Lazy));
-/// ```
+/// A value at a place of the checked bytes, which a struct points at.
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub struct Aim {
   /// Where the pointee is.
   pub(crate) start: Start,
@@ -6298,120 +4694,47 @@ pub struct Aim {
   pub(crate) align: usize,
   /// The identity of the type of the pointee.
   pub(crate) id: Id,
-  /// Whether the pointee may be shared ([`Aim::shared`]): reached by other aims, and written by
-  /// none.
+  /// Whether the pointee may be shared (`Aim::shared`).
   pub(crate) shared: bool,
 }
 
 /// Where the pointee of an [`Aim`] is.
-///
-/// # Examples
-///
-/// ```
-/// use puns::layout::{Check, Op, Start};
-///
-/// // At the address of the struct plus the `u32` at its offset 0.
-/// const AT: [Op; 1] = [Op::load::<u32>(0)];
-/// let pointer = Start::Stored(&AT);
-/// // Where the pointee before it ends, checked when it is read: a region.
-/// let region = Start::Next(Check::Lazy);
-/// assert!(matches!((pointer, region), (Start::Stored(_), Start::Next(Check::Lazy))));
-/// ```
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub enum Start {
-  /// At the address of the struct that holds the aim, plus the value of the expression, read as
-  /// an `i128` in two's complement, so that a pointee may be before the struct. A
-  /// [`Thin`](crate::Thin) is there where its length is, and its value right after it.
-  ///
-  /// The pointee is checked with the struct ([`Check::Eager`]): it may be anywhere in the bytes
-  /// that hold the struct, which a reference to the struct does not bound, so a read from the
-  /// struct alone could not check it.
+  /// At the address of the struct that holds the aim, plus the value of the expression, read as an
+  /// `i128` in two's complement, so that a pointee may be before the struct.
   Stored(&'static [Op]),
-  /// At the cursor of the struct: where the pointee of the aim at the cursor before it ends, or the
-  /// start of the tail of the struct for the first one. The value is aligned for the pointee by its
-  /// offset from the start of the struct, so that where it is depends on the bytes, not on their
-  /// address, with what the pointee stores before it right before it.
-  /// The pointee is checked as the [`Check`] says.
+  /// At the cursor of the struct.
   Next(Check),
 }
 
-/// How large the pointee of an [`Aim`] is: how its metadata, the length of its tail if it is
-/// unsized, is found. Its size is the size of its value with that length, as `size_of_val` gives.
-///
-/// The metadata is at the pointee (`Pointee`), or the aim gives it, as a length (`Length`), or as
-/// the size in bytes that the length makes (`Bytes`, and `Rest` for what remains of the tail).
-/// Regions give their sizes in bytes, which cut the tail. A pointer gives what a Rust pointer
-/// gives, the metadata of its pointee, so a pointee at a stored place has no size in bytes
-/// ([`Aim::new`]).
-///
-/// # Examples
-///
-/// ```
-/// use puns::layout::{Extent, Op};
-///
-/// // A pointee that is sized, or that stores its length.
-/// let stored = Extent::Pointee;
-/// // A pointee of as many elements as the `u16` at offset 4 of the struct says.
-/// const LEN: [Op; 1] = [Op::load::<u16>(4)];
-/// let length = Extent::Length(&LEN);
-/// // A pointee of as many bytes.
-/// let bytes = Extent::Bytes(&LEN);
-/// // A pointee that ends where the tail of the struct ends.
-/// let rest = Extent::Rest;
-/// assert!(matches!(
-///   (stored, length, bytes, rest),
-///   (Extent::Pointee, Extent::Length(_), Extent::Bytes(_), Extent::Rest)
-/// ));
-/// ```
+/// How large the pointee of an `Aim` is.
 #[derive(Copy, Clone, Debug)]
+#[doc(hidden)]
 pub enum Extent {
-  /// What the pointee stores: nothing if it is sized, the length that a [`Thin`](crate::Thin)
-  /// stores before its value, or the length that its `size` or `len` rule gives from its sized
-  /// fields (a rule that reads no byte by offset).
+  /// What the pointee stores.
   Pointee,
-  /// The value of the expression: the length of the tail of the pointee, which is unsized.
+  /// The value of the expression.
   Length(&'static [Op]),
-  /// The value of the expression, in bytes: the size of the pointee, whose length is the one of
-  /// that size, trailing padding included, as [`from_bytes`](crate::from_bytes) finds it.
+  /// The value of the expression, in bytes.
   Bytes(&'static [Op]),
-  /// To the end of the tail of the struct that holds the aim: the size of the pointee is what
-  /// remains from where its value is, and its length the one of that size, as for
-  /// [`Extent::Bytes`].
+  /// To the end of the tail of the struct that holds the aim.
   Rest,
 }
 
-/// When the pointee of an [`Aim`] at the cursor ([`Start::Next`]) is checked. One at a stored place
-/// ([`Start::Stored`]) is checked with the struct.
-///
-/// # Examples
-///
-/// ```
-/// use puns::layout::{Aim, Check, Extent, Start};
-///
-/// // A region checked when it is read.
-/// let region = Aim::new::<[u8]>(Start::Next(Check::Lazy), Extent::Rest);
-/// assert_eq!(region.check(), Check::Lazy);
-/// ```
+/// When the pointee of an `Aim` at the cursor (`Start::Next`) is checked.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum Check {
-  /// With the struct that holds it: a check of the struct finds the pointee, and checks it in the
-  /// bytes that the check reads, recursively. A pointee whose place or size does not fit in them,
-  /// or that is not valid, makes the struct invalid. A reference to the struct is then a reference
-  /// to a valid pointee, which code may read without a check ([Eager
-  /// aims](crate::reference::soundness#eager-aims)).
+  /// With the struct that holds it.
   Eager,
-  /// When it is read: what reads the pointee checks it then. The pointee must fit in the tail of
-  /// the struct, since the next one starts where it ends. Where the struct does not keep to this,
-  /// since safe code may write its fields, the reader of the region truncates it to the tail, and a
-  /// size whose expression fails takes what remains.
+  /// When it is read.
   Lazy,
 }
 
 impl Aim {
   /// Returns an aim at a `T`, the `Pointee` of the item of its rule in the list `Pun::Rules`.
-  ///
-  /// The size, alignment and identity of `T` are read from its probe and its identity, not from
-  /// its layout, which may hold this aim.
   ///
   /// # Panics
   ///
@@ -6421,20 +4744,6 @@ impl Aim {
   /// a constant does not compile then. That an unsized `T` whose extent is what it stores stores
   /// its length is asserted where the aim is checked or read, since the layout of `T` may hold this
   /// aim.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Aim, Check, Extent, Op, Start};
-  ///
-  /// // The pointee of a self-relative pointer, a `u64` at the address of the struct plus the
-  /// // `u32` at its offset 0.
-  /// const AT: [Op; 1] = [Op::load::<u32>(0)];
-  /// let _ = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee);
-  /// // A list of 4 bytes at the same place.
-  /// const FOUR: [Op; 1] = [Op::Lit(4)];
-  /// let _ = Aim::new::<[u8]>(Start::Stored(&AT), Extent::Length(&FOUR));
-  /// ```
   #[must_use]
   pub const fn new<T: ?Sized + crate::Pointee>(start: Start, extent: Extent) -> Self {
     // The type of the pointee, not its layout, which may hold this aim.
@@ -6459,44 +4768,19 @@ impl Aim {
     }
   }
 
-  /// Returns the aim, whose pointee may be shared: other aims may reach it, or bytes within it,
-  /// and the check claims nothing for it, nor for what it reaches. [`aim_mut`](crate::aim_mut)
-  /// does not write it, and a read of it is the read of any pointee. The pointee of an aim that is
-  /// not shared is claimed in the order of a copy, so that no other aim that is not shared
-  /// reaches it. The pointee is checked once for each path to it, at any depth, and a cycle through
-  /// shared aims ends with [`Error::Limit`](crate::Error::Limit).
+  /// Returns the aim, whose pointee may be shared.
   ///
   /// # Panics
   ///
   /// Panics if the aim is not at a stored place: the pointee of an aim at the cursor is within the
   /// struct that holds it, and claims nothing. A call in a constant does not compile then.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Aim, Extent, Op, Start};
-  ///
-  /// const AT: [Op; 1] = [Op::load::<u32>(0)];
-  /// const SHARED: Aim = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee).shared();
-  /// ```
   #[must_use]
   pub const fn shared(self) -> Self {
     assert!(matches!(self.start, Start::Stored(_)), "only a pointer may be shared");
     Self { shared: true, ..self }
   }
 
-  /// Returns when the pointee is checked: with the struct at a stored place, as its start says at
-  /// the cursor.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use puns::layout::{Aim, Check, Extent, Op, Start};
-  ///
-  /// const AT: [Op; 1] = [Op::load::<u32>(0)];
-  /// let pointer = Aim::new::<u64>(Start::Stored(&AT), Extent::Pointee);
-  /// assert_eq!(pointer.check(), Check::Eager);
-  /// ```
+  /// Returns when the pointee is checked.
   #[must_use]
   pub const fn check(&self) -> Check {
     match self.start {
@@ -6505,12 +4789,6 @@ impl Aim {
     }
   }
 
-  /// Returns whether two aims are the same function of the same bytes, and require the same of
-  /// the struct that holds them: pointees of the same alignment, which places the next one at the
-  /// cursor, and, where the type of the pointee counts, of the same size and identity, which must
-  /// be known. It counts for an eager aim, whose pointee is checked with the struct, and for an aim
-  /// whose pointee stores its length, which the type tells where to find. The pointee of another
-  /// aim, lazy at the cursor, is checked when it is read, so its type does not count.
   pub(crate) const fn equals(&self, other: &Aim) -> bool {
     let same_start = match (self.start, other.start) {
       (Start::Stored(a), Start::Stored(b)) => same_ops(a, b),
@@ -6531,9 +4809,6 @@ impl Aim {
   }
 }
 
-/// Returns whether an expression reads the bytes of the value by offset, rather than its fields:
-/// [`Op::At`], [`Op::Varint`], a checksum, a CRC, [`Op::Matches`], or a walk that does one of
-/// these.
 const fn ops_read_bytes(ops: &[Op]) -> bool {
   let mut i = 0;
   while i < ops.len() {
@@ -6555,8 +4830,6 @@ const fn ops_read_bytes(ops: &[Op]) -> bool {
 }
 
 impl Rule {
-  /// Returns the first expression of the rule: the expression of a `size`, `len` or `assert`
-  /// rule, or where the pointee of an aim starts if it is stored. `None` for an aim at the cursor.
   pub(crate) const fn ops(&self) -> Option<&'static [Op]> {
     match *self {
       Rule::Size(ops)
@@ -6567,8 +4840,6 @@ impl Rule {
     }
   }
 
-  /// Returns the second expression of the rule: the length or the size of the pointee of an aim,
-  /// if it is given. `None` for any other rule.
   pub(crate) const fn extent_ops(&self) -> Option<&'static [Op]> {
     match *self {
       Rule::Aim(Aim { extent: Extent::Length(ops) | Extent::Bytes(ops), .. }) => Some(ops),
@@ -6576,13 +4847,10 @@ impl Rule {
     }
   }
 
-  /// Returns the `which`th expression of the rule, 0 or 1 ([`Rule::ops`], [`Rule::extent_ops`]),
-  /// for what reads every expression of a struct.
   pub(crate) const fn expression(&self, which: usize) -> Option<&'static [Op]> {
     if which == 0 { self.ops() } else { self.extent_ops() }
   }
 
-  /// Returns the aim of the rule, if it is one.
   pub(crate) const fn aim(&self) -> Option<Aim> {
     match *self {
       Rule::Aim(aim) => Some(aim),
@@ -6590,20 +4858,14 @@ impl Rule {
     }
   }
 
-  /// Returns whether the rule is listed in `Pun::Rules`: it has an expression, or it is an aim,
-  /// whose item names its pointee.
   pub(crate) const fn listed(&self) -> bool {
     matches!(self, Rule::Aim(_)) || self.ops().is_some()
   }
 
-  /// Returns whether the rule is an aim at the cursor, which the aims at the cursor before it
-  /// place.
   pub(crate) const fn at_cursor(&self) -> bool {
     matches!(self, Rule::Aim(Aim { start: Start::Next(_), .. }))
   }
 
-  /// Returns whether an expression of the rule reads the bytes of its struct by offset, rather than
-  /// its fields ([`Layout::rules_read_bytes`]).
   pub(crate) const fn reads_bytes(&self) -> bool {
     let mut i = 0;
     while i < 2 {
@@ -6617,8 +4879,6 @@ impl Rule {
     false
   }
 
-  /// Returns whether two rules are of the same kind, with the same expressions, and for aims the
-  /// same pointees ([`Aim::equals`]).
   pub(crate) const fn equals(&self, other: &Rule) -> bool {
     match (self, other) {
       (Rule::Size(a), Rule::Size(b))
@@ -6630,37 +4890,26 @@ impl Rule {
   }
 }
 
-/// The tail of a struct, as rules see it ([`Layout::tail_shape`]).
 #[derive(Copy, Clone)]
 pub(crate) struct TailShape {
-  /// The offset of the tail.
   pub(crate) start: usize,
-  /// The size of the tail if the struct is `Sized`, and 0 otherwise.
   pub(crate) bytes: usize,
-  /// The number of elements of the array that the tail ends with, if the struct is `Sized`, and 0
-  /// otherwise.
   pub(crate) len: usize,
-  /// Whether the tail of a `Sized` struct ends with an array.
   pub(crate) array: bool,
 }
 
-/// The rule that tells how long a value is from its first bytes ([`Layout::length_rule`]).
 #[derive(Copy, Clone)]
 pub(crate) struct LengthRule {
-  /// The offset of the struct that has the rule.
   pub(crate) base: usize,
-  /// Whether the expression is a number of elements of the tail (a `len` rule), rather than the
-  /// size in bytes of the struct (a `size` rule).
+  /// Whether the expression is a number of elements of the tail (`len`), not a size in bytes
+  /// (`size`).
   pub(crate) elements: bool,
-  /// The expression of the rule.
   pub(crate) ops: &'static [Op],
 }
 
 impl LengthRule {
-  /// Returns whether the rule reads the sized fields of the value only, so that its value is known
-  /// from them: it reads no byte by offset ([`ops_read_bytes`]), and a `size` or `len` rule never
-  /// reads the extent ([`check_ops`]). Its walks are evaluated over the sized fields too, wherever
-  /// it is evaluated, so that the number of their steps is bounded the same way.
+  /// Returns whether the rule reads only the sized fields, so that its value is known from them.
+  /// Its walks are bounded by the sized fields wherever it is evaluated.
   pub(crate) const fn in_head(&self) -> bool {
     !ops_read_bytes(self.ops)
   }
@@ -6670,14 +4919,11 @@ impl LengthRule {
 pub(crate) const STACK: usize = 16;
 /// The number of variables of an expression.
 pub(crate) const VARIABLES: usize = 8;
-/// The greatest number of operations of an expression.
-///
-/// The validation applies each operation in an instance of its own function, reached by recursion
-/// over a tree of the operations (`validate::steps`), which this limit and [`MAX_WALKS`] keep
-/// shallow. `#[derive(Pun)]` has the same limits, and says where an expression goes beyond them.
+/// The greatest number of operations of an expression. With [`MAX_WALKS`], it keeps shallow the
+/// recursion over the tree of operations that applies each one in a function of its own
+/// (`validate::steps`). `#[derive(Pun)]` reports an expression past these limits.
 pub(crate) const MAX_OPS: usize = 256;
-/// The greatest depth of walks in an expression, where a walk inside a walk is two deep. See
-/// [`MAX_OPS`].
+/// The greatest depth of walks in an expression ([`MAX_OPS`]).
 pub(crate) const MAX_WALKS: usize = 4;
 
 /// Asserts that the expressions of `rules` are well formed, and read the fields of the struct only
@@ -6697,7 +4943,6 @@ const fn check_rules(rules: &[Rule], head: usize) {
   }
 }
 
-/// Returns the `index`th operation of `ops`, if there is one.
 pub(crate) const fn op_at(ops: &[Op], index: usize) -> Option<Op> {
   if index < ops.len() { Some(ops[index]) } else { None }
 }
@@ -6705,18 +4950,14 @@ pub(crate) const fn op_at(ops: &[Op], index: usize) -> Option<Op> {
 /// Asserts that an expression is well formed.
 ///
 /// The variables of `defined`, one bit each, are defined before the expression, which is inside
-/// `walks` walks. With `sizes`, the expression is a size or a length, which cannot be computed from
-/// the size of the value. A field that the expression loads must be within the first `head` bytes
-/// of the struct.
+/// `walks` walks. With `sizes`, the expression is a size or a length, which cannot read the size of
+/// the value. A load must be within the first `head` bytes.
 ///
-/// What an [`Op::Shortcut`], an [`Op::Then`] or an [`Op::Else`] may leave out is a *branch*: the
-/// right side of a `&&` or a `||`, or a branch of an `if`. A branch must end with what it is a
-/// branch of (the `Both`, `Either`, `Else` or `Select`), lie within the branch that holds it, and
-/// push one value without taking any value from below it. The stack is then as deep after a branch
-/// whether or not the branch was computed, since the evaluator pushes a placeholder for a branch
-/// that is not computed. What a branch defines is not defined after it. Every `&&`, `||` and `if`
-/// has its branches, so what is computed is what Rust computes, and no failure is left out of the
-/// value of the expression.
+/// A *branch* is what an [`Op::Shortcut`], [`Op::Then`] or [`Op::Else`] may leave out. It ends with
+/// what it is a branch of, lies within the branch that holds it, and pushes one value without
+/// taking any from below. The stack is then as deep whether or not it was computed, since the
+/// evaluator pushes a placeholder for it, and what it defines is not defined after it. So what is
+/// computed is what Rust computes, and no failure is left out.
 ///
 /// # Panics
 ///
@@ -6808,8 +5049,7 @@ pub(crate) const fn check_ops(ops: &[Op], head: usize, sizes: bool, mut defined:
   assert!(depth == 1 && open == 0, "malformed expression");
 }
 
-/// Returns how many values an operation takes off the stack, and how many it puts on it, where it
-/// is computed ([`check_ops`] says what happens where it is not).
+/// Returns how many values a computed operation takes off the stack and puts on it.
 const fn effect(op: Op) -> (usize, usize) {
   match op {
     Op::Lit(_) | Op::Load { .. } | Op::Size | Op::Get(_) => (0, 1),
@@ -6852,45 +5092,34 @@ const fn effect(op: Op) -> (usize, usize) {
 
 /// The evaluator of the expressions of rules: a stack of values, and variables.
 ///
-/// The machine is given one operation at a time, each a constant of the instance of the function
-/// that applies it (`validate::steps`), so there is no interpreter. Once inlined there, what
-/// remains is the arithmetic of the expression, without relying much on the optimizer. The stack is
-/// not an array but one field per slot. What is not computed is marked by an index (`skip`), which
-/// is a constant on each path through the code. A failure is the failure of the expression, since
-/// everything that is computed counts toward its value, so it returns at once.
+/// Each operation is a constant of the instance of the function that applies it
+/// (`validate::steps`), so once inlined only the arithmetic of the expression remains. The stack is
+/// one field per slot, and what is not computed is marked by an index (`skip`), a constant on each
+/// path. A failure is the failure of the expression.
 ///
 /// The operations of an expression must be applied in order, each once, to a machine that starts as
 /// [`Machine::NEW`] or as [`Machine::enter`] makes it. [`check_ops`] ensures that the stack then
 /// never holds more than [`STACK`] values, nor fewer than an operation takes.
 #[derive(Copy, Clone)]
 pub(crate) struct Machine {
-  /// The values of the stack, the first at the bottom.
   stack: Stack,
-  /// The variables.
   variables: Variables,
-  /// The number of values on the stack.
   depth: usize,
   /// The operations before this index are not computed. They are the branch that an
   /// [`Op::Shortcut`], an [`Op::Then`] or an [`Op::Else`] leaves out.
   skip: usize,
 }
 
-/// Declares, for `slots!(Name: [0 1 2 ..] last)`, a type that holds `u128` values in fields, one
-/// per index, rather than in an array, so that the optimizer makes a variable of each.
-///
-/// The `get` and `set` of an index past `last` reach the field `last`, so that a `match` on the
-/// index has no case that the others do not cover ([`Machine`]).
+/// Declares a type that holds `u128`s in one field per index, which the optimizer makes variables
+/// of. An index past `last` reaches `last`, so that a `match` on it has no other case.
 macro_rules! slots {
   ($($name:ident: [$($index:tt)+] $last:tt)+) => {$(
-    /// Values in fields, one per index.
     #[derive(Copy, Clone)]
     struct $name($(slots!(@u128 $index),)+ u128);
 
     impl $name {
-      /// The values, all 0.
       const NEW: Self = Self($(slots!(@zero $index),)+ 0);
 
-      /// Returns the value at `index`, or at the last index if `index` is past it.
       // The last one is that of any other index, which is not asked for: no other case.
       #[inline(always)]
       const fn get(&self, index: usize) -> u128 {
@@ -6900,7 +5129,6 @@ macro_rules! slots {
         }
       }
 
-      /// Sets the value at `index`, or at the last index if `index` is past it.
       #[inline(always)]
       const fn set(&mut self, index: usize, value: u128) {
         match index {
@@ -6920,36 +5148,30 @@ slots! {
 }
 
 impl Machine {
-  /// A machine with an empty stack, whose variables are 0.
   pub(crate) const NEW: Self =
     Self { stack: Stack::NEW, variables: Variables::NEW, depth: 0, skip: 0 };
 
-  /// Returns the value of the stack at `slot`.
   #[inline(always)]
   const fn get(&self, slot: usize) -> u128 {
     self.stack.get(slot)
   }
 
-  /// Sets the value of the stack at `slot`.
   #[inline(always)]
   const fn set(&mut self, slot: usize, value: u128) {
     self.stack.set(slot, value);
   }
 
-  /// Pushes `value` on the stack.
   #[inline(always)]
   const fn push(&mut self, value: u128) {
     self.stack.set(self.depth, value);
     self.depth += 1;
   }
 
-  /// Returns whether the operation at the index `at` of the expression is computed.
   #[inline(always)]
   pub(crate) const fn computes(&self, at: usize) -> bool {
     at >= self.skip
   }
 
-  /// Returns the value of the expression, once all of its operations are applied without a failure.
   #[inline(always)]
   pub(crate) const fn result(&self) -> u128 {
     self.get(0)
@@ -6965,9 +5187,8 @@ impl Machine {
     self.get(self.depth - 1)
   }
 
-  /// Replaces the value at the top of the stack by `value`, if there is one.
-  ///
-  /// Returns `false` if `value` is `None`, which is then the failure of the expression.
+  /// Replaces the top of the stack by `value`, and returns `false`, the failure of the expression,
+  /// if it is `None`.
   #[must_use]
   #[inline(always)]
   pub(crate) const fn replace(&mut self, value: Option<u128>) -> bool {
@@ -6980,9 +5201,8 @@ impl Machine {
     }
   }
 
-  /// Returns a machine to evaluate another expression, an expression of a walk, with an empty
-  /// stack, in which the variable `index` is `value` and the other variables are what they are
-  /// here.
+  /// Returns a machine with an empty stack, for an expression of a walk, whose variable `index` is
+  /// `value` and whose other variables are those of `self`.
   #[inline(always)]
   pub(crate) const fn enter(&self, index: u8, value: u128) -> Self {
     let mut inner = Self { depth: 0, skip: 0, ..*self };
@@ -6993,10 +5213,9 @@ impl Machine {
   /// Applies the operation `op`, at the index `at` of an expression, computed as `how` says
   /// (`narrow.rs`), over the value at `base`.
   ///
-  /// `size` is the size of the value or, for a `size` or a `len` rule, which tells it, the number
-  /// of bytes that can be read. Returns `false` if the operation fails, which is then the failure
-  /// of the expression. Does nothing, and returns `true`, if the operation is not computed. It
-  /// never applies an [`Op::Walk`], which `validate::walk` applies, and returns `false` for one.
+  /// `size` is the size of the value or, for a `size` or `len` rule, the number of bytes that can
+  /// be read. Returns `false` if the operation fails, and `true` without doing anything if it is
+  /// not computed. An [`Op::Walk`] is applied by `validate::walk`, and returns `false` here.
   ///
   /// # Safety
   ///
@@ -7007,8 +5226,8 @@ impl Machine {
   ///   of the struct.
   /// - `base` is valid for reads of the bytes of the sized fields of the struct, and of `size`
   ///   bytes.
-  /// - The bytes that `op` reads are initialized: those of the field of an [`Op::Load`] and, for
-  ///   an operation that reads bytes by offset ([`Layout::rules_read_bytes`]), all `size` bytes.
+  /// - The bytes that `op` reads are initialized: those of the field of an [`Op::Load`] and, for an
+  ///   operation that reads bytes by offset ([`Layout::rules_read_bytes`]), all `size` bytes.
   // Not in debug builds, where this would only make every struct that has rules slow to build.
   #[must_use]
   #[cfg_attr(not(debug_assertions), inline(always))]
@@ -7240,7 +5459,6 @@ pub const fn crc32(bytes: &[u8]) -> u32 {
   crc32_inline(bytes)
 }
 
-/// Returns [`crc32`] of `bytes`, inlined where a rule computes it.
 #[inline(always)]
 const fn crc32_inline(bytes: &[u8]) -> u32 {
   // Slicing by 16, as `Crc`, with tables of `u32`s (16 KiB, built at compile time). Without
@@ -7302,11 +5520,9 @@ const fn crc32_inline(bytes: &[u8]) -> u32 {
 
 /// Returns the ones' complement sum of the big-endian 16-bit words of `bytes`.
 ///
-/// A last byte alone is the high byte of a word. The sum is 0 for no bytes or only zero bytes, and
-/// otherwise the value of `1..=0xffff` that is congruent to the sum of the words modulo `0xffff`.
-/// The checksums of IP, UDP and TCP are the complement of this sum, so over data that holds its own
-/// checksum, the sum is `0xffff`. In a rule, `sum16(start, end)` is this sum of the bytes from
-/// `start` to `end`.
+/// A last byte alone is a high byte. The sum is 0 only if every byte is 0, and is otherwise the
+/// value of `1..=0xffff` congruent to the sum of the words modulo `0xffff`. It is `0xffff` over
+/// data that holds its own IP, UDP or TCP checksum. A rule computes it with `sum16(start, end)`.
 ///
 /// # Examples
 ///
@@ -7318,16 +5534,13 @@ pub const fn sum16(bytes: &[u8]) -> u16 {
   sum16_inline(bytes)
 }
 
-/// The number of blocks of 8 bytes that [`sum16`] adds before it folds the sum, 2^20, or all of
-/// them where a `usize` does not count that far.
-///
-/// On a 16-bit target, a value has at most 2^12 blocks, far from a lost carry.
+/// The number of blocks of 8 bytes that [`sum16`] adds before it folds the sum: 2^20, or
+/// `usize::MAX` where that does not fit. On a 16-bit target, a value has at most 2^12 blocks.
 const SUM16_FOLD: usize = if usize::BITS > 20 { 1 << (20 % usize::BITS) } else { usize::MAX };
 
 // A block adds less than 2^33 to the sum: `SUM16_FOLD` of them never carry out of a `u64`.
 const _: () = assert!((SUM16_FOLD as u128) << 33 < 1 << 64);
 
-/// Returns [`sum16`] of `bytes`, inlined where a rule computes it.
 #[inline(always)]
 const fn sum16_inline(bytes: &[u8]) -> u16 {
   // Eight bytes at a time, in the byte order of the target, as two halves of 32 bits added into a
@@ -7362,7 +5575,6 @@ const fn sum16_inline(bytes: &[u8]) -> u16 {
   fold(sum)
 }
 
-/// Returns `sum`, a sum of 16-bit words, folded into 16 bits with end-around carries.
 #[inline(always)]
 const fn fold(mut sum: u64) -> u16 {
   while sum > 0xffff {
@@ -7372,9 +5584,6 @@ const fn fold(mut sum: u64) -> u16 {
 }
 
 /// Returns the inclusive bounds of a range of `#[pun(valid(..))]`, of a field of type `T`.
-///
-/// `start` is the start of the range, 0 if it has none. `end` is its end, inclusive if `inclusive`,
-/// and the greatest value of an unsigned integer of the size of `T` if it has none.
 ///
 /// # Panics
 ///
@@ -7400,9 +5609,6 @@ pub const fn range<T>(start: Option<u128>, end: Option<u128>, inclusive: bool) -
 
 /// Returns inclusive `ranges` sorted, with the ranges that overlap or are adjacent merged, and
 /// their count.
-///
-/// The first `count` elements of the array are the ranges, and the others `(0, 0)`. Every range
-/// must have its low bound at most its high bound.
 #[doc(hidden)]
 #[must_use]
 pub const fn merge_ranges<const N: usize>(
@@ -7435,17 +5641,15 @@ pub const fn merge_ranges<const N: usize>(
 /// Returns the bytes of `value`, of at most 16 bytes, as an unsigned integer in the target's byte
 /// order.
 ///
-/// This is how `#[derive(Pun)]` reads the discriminant of each variant of an enum without fields.
-///
-/// # Panics
-///
-/// Panics if `T` is larger than 16 bytes.
-///
 /// # Safety
 ///
 /// The caller must ensure that:
 ///
 /// - Every byte of `value` is initialized.
+///
+/// # Panics
+///
+/// Panics if `T` is larger than 16 bytes.
 #[doc(hidden)]
 pub const unsafe fn bits_of<T>(value: T) -> u128 {
   assert!(size_of::<T>() <= 16, "an enum without fields cannot be larger than 16 bytes");
@@ -7463,8 +5667,7 @@ pub const unsafe fn bits_of<T>(value: T) -> u128 {
   unsafe { load((&raw const value).cast(), size_of::<T>(), Endian::NATIVE) }
 }
 
-/// A value of each of the `N` variants of an enum `E` whose fields have samples, for
-/// `#[derive(Pun)]`, which reads tags and offsets on them ([`Variant::declared_tags`],
-/// [`Layout::sample_of`]).
+/// A value of each of the `N` variants of an enum `E` whose fields have samples, on which the
+/// derive reads tags and offsets.
 #[doc(hidden)]
 pub type Samples<E, const N: usize> = [Option<mem::MaybeUninit<E>>; N];

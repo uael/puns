@@ -1,66 +1,29 @@
 //! [Views](macro@crate::Pun#views), for the `from_bytes` and `from_head` that `#[derive(Pun)]`
 //! writes for them.
 //!
-//! Both functions return the first variant, in order, that the bytes are (or start with, for
-//! `from_head`): the order of the variants is the order of preference. They answer what trying each
-//! variant in turn would answer, but decide each variant at most once, and only for what is not
-//! already known of it.
-//!
-//! - A variant is passed over on its first constrained scalar alone, such as an EtherType or a
-//!   version, before anything else of it is computed, if the bytes do not have a value that this
-//!   scalar accepts (`crate::rejects`). These comparisons of the same bytes, one for each variant,
-//!   become one decision of the optimizer: a VLAN frame meets the EtherTypes of IPv4 and of ARP as
-//!   in a `match`.
-//! - A variant has a *base*: the first later variant to which [`pun_ref`](crate::pun_ref) of the
-//!   variant is proven, and from which [`try_pun_ref`](crate::try_pun_ref) to the variant compiles,
-//!   over the same bytes for `from_head`. The analysis decides it at compile time, as it decides
-//!   that `pun_ref` is proven: `Frame<Ipv4>` accepts every `Frame<Ipv4<Udp>>`, and `Frame` accepts
-//!   both. The base is decided first, and bytes that are not a value of the base are not a value of
-//!   the variant either. For bytes that are, the variant is checked only for what its base does not
-//!   prove of it, the marks of `try_pun_ref` from the base: for a packet, its protocol, and not its
-//!   checksums again.
-//! - What is decided is recorded in [`Known`], a state for each variant, so a base that several
-//!   variants share is decided once, as `Frame<Ipv4>` is for UDP, TCP and ICMP, and so is a base
-//!   tried in its own turn after it was a base. Each variant is a function that the derive writes,
-//!   which decides the base of the variant first, by calling the function of the base, chosen by a
-//!   `match` on a constant. Once inlined, the states are constants on each path, and no state
-//!   remains at run time.
-//! - For `from_head`, a base must also take the same bytes as the variant (`same_extent`). The
-//!   variant then takes the extent of its base, without trailing padding, which each adds on its
-//!   own.
-//!
-//! # Why the answer is that of trying each variant in turn
-//!
-//! This follows from what the analysis proves and checks. Bytes that are not a value of the base
-//! are not a value of the variant, since every value of the variant is one of the base. Bytes that
-//! are meet everything that the base requires, and from such a value `try_pun_ref` checks exactly
-//! what the variant requires beyond it: what it leaves unchecked is implied by the requirements of
-//! the source, which the model check checks of every pair. A base is a later variant, decided
-//! before its turn only as a step of an earlier variant, and returned only in its turn. The error
-//! is `Error::Validity` at 0: a view does not tell why no variant fits, nor where.
+//! Both return the first variant, in order, that the bytes are, or start with for `from_head`, as
+//! trying each in turn would, but decide each variant at most once. A variant is passed over on its
+//! first constrained scalar alone, such as an EtherType (`crate::rejects`). Otherwise its *base* is
+//! decided first: the first later variant to which [`pun_ref`](crate::pun_ref) of the variant is
+//! proven, and from which [`try_pun_ref`](crate::try_pun_ref) to it compiles. Bytes that are not a
+//! value of the base are not one of the variant, and bytes that are need only the marks of
+//! `try_pun_ref` from the base: for a packet, its protocol, not its checksums again. [`Known`]
+//! records what is decided, so a shared base is decided once.
 //!
 //! # Soundness
 //!
-//! Soundness does not rely on the code that the derive writes. The types of the variants form a
-//! balanced tree at the type level ([`List`]), so finding a type in it recurses as deep as the
-//! logarithm of the number of variants. A sealed type ([`First`]`<`[`Here`]`>`, an [`Index`]) names
-//! a place in the tree, and selects both the type and the layout at that place. Only [`decide`]
-//! writes the state of a place, for the type at that place. A variant is decided from its base only
-//! where the state of the base says that the bytes are a value of the base, of the extent recorded
-//! with it. The derive chooses the order in which variants are decided: a variant whose base was
-//! not decided first is not found, which is never unsound, and which the model check would detect.
+//! Soundness does not rely on the code that the derive writes. A sealed type ([`Index`]) names a
+//! place in the tree of the types of the variants ([`List`]), and selects both the type and the
+//! layout there. Only [`decide`] writes the state of a place, and decides a variant from its base
+//! only where the state of the base says that the bytes are a value of it, of the recorded extent.
+//! A variant whose base was not decided first is not found, which is never unsound.
 //!
 //! # Cost
 //!
-//! The bases are found by the analysis of pairs of variants, at compile time. For each variant, the
-//! analysis tries the later variants until one takes it, skipping those that a scalar at the same
-//! place tells apart, such as another EtherType or another protocol (`apart`), and then analyzes
-//! what is left of the variant from the base found. The base of `from_head` is that of `from_bytes`
-//! if it takes the same bytes, which it does where both tell their extent. One instance of the
-//! validation serves a variant for both functions (`Choice`). The function of each variant names
-//! the functions of all the variants after it, so what the derive writes grows as the square of the
-//! number of variants, and the `match` on a constant keeps one of them. `benches/checks.rs`
-//! measures the checks of a view.
+//! The bases are found at compile time, skipping the variants that a scalar at the same place tells
+//! apart (`apart`), and one instance of the validation serves a variant for both functions
+//! (`Choice`). What the derive writes grows as the square of the number of variants.
+//! `benches/checks.rs` measures the checks of a view.
 
 use core::marker::PhantomData;
 
@@ -76,20 +39,14 @@ mod sealed {
   pub trait Sealed {}
 }
 
-/// The type of one variant of a view: a leaf of a [`List`].
-///
-/// The types of the variants of a view, in order, form a balanced tree: `Leaf<A>`,
-/// `Pair<Leaf<A>, Pair<Leaf<B>, Leaf<C>>>`, and so on. A tree, rather than a list, keeps the depth
-/// of the trait solving that finds a type in it to the logarithm of the number of variants, where
-/// the trait solver stops at a depth of 128 by default.
+/// The type of one variant of a view: a leaf of a [`List`], a balanced tree, so that the trait
+/// solving that finds a type in it stays within its depth of 128.
 pub struct Leaf<T: ?Sized>(PhantomData<T>);
 
 /// The types of the variants of `A`, followed by those of `B`.
 pub struct Pair<A, B>(PhantomData<A>, PhantomData<B>);
 
-/// The types of the variants of a view: their number and their layouts.
-///
-/// This trait is sealed: only [`Leaf`] and [`Pair`] implement it.
+/// The types of the variants of a view, a trait sealed to [`Leaf`] and [`Pair`].
 pub trait List: sealed::Sealed {
   /// The number of types.
   const LEN: usize;
@@ -121,10 +78,7 @@ impl<A: List, B: List> List for Pair<A, B> {
   const TREE: Tree = Tree { len: A::LEN + B::LEN, leaf: None, pair: Some((&A::TREE, &B::TREE)) };
 }
 
-/// The place of a variant in a [`List`], as a type.
-///
-/// A place is [`Here`], the type of a [`Leaf`], or [`First`] or [`Second`] of a place in that side
-/// of a [`Pair`]. This trait is sealed: only these types implement it.
+/// The place of a variant in a [`List`], as a type: [`Here`], [`First`] or [`Second`].
 pub trait Index: sealed::Sealed {}
 
 /// The place of the type of a [`Leaf`].
@@ -168,8 +122,6 @@ impl<A: List, B: Get<I>, I: Index> Get<Second<I>> for Pair<A, B> {
 
 /// A view: an enum whose variants each hold a reference to one of the types of
 /// [`List`](Views::List), in order.
-///
-/// `#[derive(Pun)]` implements this trait for such an enum.
 pub trait Views {
   /// The types of the variants, in order.
   type List: List;
@@ -201,16 +153,14 @@ impl<V: ?Sized + Views, I: Index> Choice<V, I>
 where
   V::List: Get<I>,
 {
-  /// The index of the base for `from_bytes` (the module documentation), or `NONE`, and what is
-  /// left to check of `I` from it.
+  /// The index of the base for `from_bytes`, or `NONE`, and what is left to check of `I` from it.
   const WHOLE: (usize, Marks) = {
     let index = <V::List as Get<I>>::INDEX;
     base(&V::List::TREE, index, index + 1, false)
   };
 
-  /// The index of the base for `from_head`, or `NONE`, and what is left to check of `I` from it:
-  /// the base for `from_bytes` if it takes the same bytes as `I` (`same_extent`), since no variant
-  /// before it is a base of `I` for `from_bytes`, or else a later one.
+  /// The base for `from_head`, or `NONE`, and the marks of `I` from it: that of `from_bytes` if it
+  /// takes the same bytes as `I` (`same_extent`), or else a later one.
   const HEAD: (usize, Marks) = {
     let (tree, index, whole) = (&V::List::TREE, <V::List as Get<I>>::INDEX, Self::WHOLE);
     match whole.0 {
@@ -220,17 +170,14 @@ where
     }
   };
 
-  /// Returns the index of the base of `I`, or `NONE`, for `from_head` if `head`, else for
-  /// `from_bytes`.
+  /// Returns the base of `I` for `from_head` if `head`, else for `from_bytes`.
   const fn base(head: bool) -> usize {
     if head { Self::HEAD.0 } else { Self::WHOLE.0 }
   }
 }
 
-/// What is checked of a variant: what its base does not prove of it, or, where it has no base,
-/// what bytes do not prove of it. One set serves both functions, so that the variant has one
-/// instance of its validation: the same marks where both functions have the same base, and
-/// otherwise what either needs.
+/// What is checked of a variant: what its base, or bytes, do not prove of it, for either function,
+/// in one instance.
 impl<V: ?Sized + Views, I: Index> Checks for Choice<V, I>
 where
   V::List: Get<I>,
@@ -246,9 +193,8 @@ where
   type Loop<Q: ?Sized + crate::Pointee> = Looped<Q>;
 }
 
-/// Returns the index of the first base of the variant at `index` of a list, among the variants
-/// from `from` on, or `NONE`, and the marks of the variant from it. With `head`, the base is for
-/// `from_head`, and must take the same bytes as the variant ([`Choice::WHOLE`]).
+/// Returns the first base of the variant at `index` from `from` on, or `NONE`, and the marks of the
+/// variant from it, for `from_head` if `head`.
 const fn base(tree: &'static Tree, index: usize, from: usize, head: bool) -> (usize, Marks) {
   let layout = layout_at(tree, index);
   let mut j = from;
@@ -275,10 +221,9 @@ const fn base(tree: &'static Tree, index: usize, from: usize, head: bool) -> (us
   (NONE, Marks::NONE)
 }
 
-/// Returns whether no value of `a`, at `at` in a value of `b`, is a value of `b`, by a scalar: in
-/// the sized part of `a`, valid for only some values, none of which is valid for a scalar of the
-/// same size and byte order of `b` at the same place, such as another EtherType or another
-/// protocol. This walk of `a` rules out most pairs of variants before their analysis.
+/// Returns whether no value of `a`, at `at` in a value of `b`, is a value of `b`, since a scalar of
+/// `a` and the one of `b` at the same place have no value in common. This rules out most pairs of
+/// variants before their analysis.
 const fn apart(a: &Layout, at: usize, b: &Layout) -> bool {
   match a.kind {
     Kind::Scalar(spec) => match scalar_at(b, at, spec.size) {
@@ -322,8 +267,8 @@ const fn scalar_at(layout: &Layout, at: usize, size: usize) -> Option<Spec> {
   }
 }
 
-/// Returns whether no value is valid for both scalars, of the same size: they have the same byte
-/// order, and are each restricted to ranges that do not meet.
+/// Returns whether the scalars `a` and `b`, of one size, have the same byte order and ranges of
+/// values that do not meet.
 const fn disjoint(a: &Spec, b: &Spec) -> bool {
   let (Valid::In(a_ranges), Valid::In(b_ranges)) = (a.valid, b.valid) else { return false };
   if !a.endian.equals(b.endian) {
@@ -343,13 +288,9 @@ const fn disjoint(a: &Spec, b: &Spec) -> bool {
   true
 }
 
-/// Returns whether `from_head` takes the same bytes as `a` and as `b`, given that every `a` is a
-/// `b` of the same extent, which the caller proves.
-///
-/// It does if both say how long they are, by a size, a `size` rule or a `len` rule, since a valid
-/// value meets its rule, so the extent that `a` gives is the one that `b` gives. It does too if
-/// neither says, and both take as many elements as fit, of the same size, with the same alignment,
-/// from a head of the same remainder.
+/// Returns whether `from_head` takes the same bytes as `a` and `b`, given that every `a` is a `b`
+/// of the same extent: both tell their length, or neither does, and both take as many elements of
+/// the same size and alignment from a head of the same remainder.
 const fn same_extent(a: &Layout, b: &Layout) -> bool {
   const fn told(layout: &Layout) -> bool {
     layout.stride() == 0 || layout.length_rule().is_some()
@@ -369,20 +310,17 @@ const fn same_extent(a: &Layout, b: &Layout) -> bool {
 const OPEN: u8 = 0;
 /// The bytes are not a value of the variant.
 const NOT: u8 = 1;
-/// The bytes are a value of the variant, or start with one for `from_head`.
+/// The bytes are, or start with, a value of the variant.
 const IS: u8 = 2;
 
-/// What the bytes are known to be, for each of the `N` variants of the view `V`.
-///
-/// With `HEAD`, it is what `from_head` decides, a value at the start of the bytes, and otherwise
-/// what `from_bytes` decides, a value of all the bytes.
+/// What the bytes are known to be, for each of the `N` variants of the view `V`: for `from_head`
+/// with `HEAD`, else for `from_bytes`.
 pub struct Known<'a, V: ?Sized, const N: usize, const HEAD: bool> {
   /// The bytes that are decided.
   bytes: &'a [u8],
   /// For each variant: `OPEN`, `NOT` or `IS`.
   state: [u8; N],
-  /// For a variant that the bytes are, the length of its slice and its size, with the trailing
-  /// padding of its slice, if any.
+  /// For a variant that the bytes are, its tail length and its size, with trailing padding.
   taken: [(usize, usize); N],
   /// The view whose variants these are.
   view: PhantomData<fn() -> V>,
@@ -393,8 +331,7 @@ impl<'a, V: ?Sized + Views, const N: usize, const HEAD: bool> Known<'a, V, N, HE
   ///
   /// # Compile-time errors
   ///
-  /// A call compiles only if `N` is the number of variants of `V` (`V::List::LEN`), which is
-  /// checked after monomorphization.
+  /// A call compiles only if `N` is the number of variants of `V`.
   #[doc(hidden)]
   #[inline(always)]
   #[must_use]
@@ -417,10 +354,8 @@ impl<'a, V: ?Sized + Views, const N: usize, const HEAD: bool> Known<'a, V, N, HE
   }
 }
 
-/// Returns whether the variant `I` is still to be decided and the bytes have a value that its
-/// first constrained scalar accepts.
-///
-/// If so, the derive decides the base of `I`, if it has one, before `I`.
+/// Returns whether the variant `I` is still to decide, and its first constrained scalar accepts the
+/// bytes.
 #[inline(always)]
 #[must_use]
 pub const fn open<V: ?Sized + Views, I: Index, const N: usize, const HEAD: bool>(
@@ -433,10 +368,8 @@ where
     && !rejects::<<V::List as Get<I>>::Type>(known.bytes)
 }
 
-/// Returns the index of the base of the variant `I`, or `usize::MAX` if it has none.
-///
-/// With `HEAD`, it is the base for `from_head`, which must also take the same bytes as `I`, and
-/// otherwise the base for `from_bytes` (`Choice`).
+/// Returns the index of the base of `I`, or `usize::MAX`: for `from_head` with `HEAD`, else for
+/// `from_bytes`.
 #[must_use]
 pub const fn base_of<V: ?Sized + Views, I: Index, const HEAD: bool>() -> usize
 where
@@ -445,19 +378,15 @@ where
   Choice::<V, I>::base(HEAD)
 }
 
-/// Returns the variant `I` if the bytes are a value of its type, or start with one for
-/// `from_head`.
-///
-/// The variant is decided once, and the answer is recorded in `known`. A variant that has a base is
-/// decided from it, and is not found if its base was not decided before it, or if the bytes are
-/// not a value of the base. A variant without a base is checked for everything that bytes do not
-/// prove, as `from_bytes` and `from_head` check it.
+/// Returns the variant `I` if the bytes are a value of its type, or start with one for `from_head`,
+/// and records the answer in `known`. A variant with a base is not found if its base was not
+/// decided before it.
 ///
 /// # Compile-time errors
 ///
-/// A call compiles only under the compile-time conditions of [`from_bytes`](crate::from_bytes) for
-/// the type of `I`, which are checked after monomorphization, as [the
-/// reference](crate::reference::api#compile-time-errors) explains.
+/// A call compiles only under the [compile-time
+/// conditions](crate::reference::api#compile-time-errors) of [`from_bytes`](crate::from_bytes) for
+/// the type of `I`.
 #[inline(always)]
 pub const fn decide<'a, V: ?Sized + Views, I: Index, const N: usize, const HEAD: bool>(
   known: &mut Known<'a, V, N, HEAD>,
@@ -498,10 +427,8 @@ where
   Some(unsafe { &*target })
 }
 
-/// Returns the variant `I` at the start of the bytes, and its size, if the bytes are one, or start
-/// with one for `from_head`, as [`decide`] says: a pointer at the address of the bytes, to a valid
-/// value of the type at `I`, of the size returned, which is at most the length of the bytes. The
-/// derive decides the base before the variant, with [`open`] and then the function of the base.
+/// Returns the variant `I` at the start of the bytes and its size, if the bytes are one
+/// ([`decide`]).
 ///
 /// # Compile-time errors
 ///
@@ -546,13 +473,9 @@ where
   take::<<V::List as Get<I>>::Type, Choice<V, I>, HEAD>(bytes, extent)
 }
 
-/// Returns the `D` that `bytes` are, or start with for `from_head`, and its size, after checking
-/// what `C` marks, or `None` if the bytes are not such a `D`. For `from_head`, the value has the
-/// extent `extent`, or any extent if `extent` is `usize::MAX`.
-///
-/// The returned pointer is a valid `D` only if `C` marks everything that the bytes do not prove of
-/// `D`: the marks of [`Plan`] from bytes, or the marks from a source of which the first `extent`
-/// bytes, or all of them but for `from_head`, are a valid value.
+/// Returns the `D` that `bytes` are, or start with for `from_head`, of the extent `extent` unless
+/// it is `usize::MAX`, and its size, after checking what `C` marks. The pointer is a valid `D` only
+/// if `C` marks what the bytes, or a valid source in them, do not prove of `D`.
 #[inline(always)]
 const fn take<D: ?Sized + Pun, C: Checks, const HEAD: bool>(
   bytes: &[u8],

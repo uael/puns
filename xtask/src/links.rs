@@ -33,7 +33,7 @@
 //! rustdoc reports an intra-doc link to an item that is not there, but not one to a section that
 //! is not there. So the check also reads the doc comments of `puns/src`, and requires the section
 //! of each intra-doc link to a page of `puns` to be an `id` of that page. And the table of contents
-//! of the README links every chapter and each of its headings of levels 2 and 3, in their order.
+//! of the README links every chapter and each of its headings of level 2, in their order.
 //!
 //! `cargo xtask links` writes the version into the links. A release PR changes the version, and
 //! the workflow `release-plz.yml` runs it on the branch of the PR. With `--check`, it fails if a
@@ -108,6 +108,7 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
       }
       targets(root, file, &text, &version, &mut faults)?;
       labels(file, &text, &version, includer(root, file).as_ref(), &mut faults);
+      undefined(file, &text, &mut faults);
       rendered(root, file, &text, &mut faults)?;
       for line in unnamed_blocks(&text) {
         faults.push(format!(
@@ -273,9 +274,9 @@ fn page_of(root: &Path, item: &str, module: &[String]) -> Option<PathBuf> {
   None
 }
 
-/// Records in `faults` each chapter of `docs/`, and each heading of levels 2 and 3 of a chapter,
-/// that the table of contents of the README does not link, or links out of order. The table is what
-/// the README holds before its first heading of level 2.
+/// Records in `faults` each chapter of `docs/`, and each heading of level 2 of a chapter, that the
+/// table of contents of the README does not link, or links out of order. The table is what the
+/// README holds before its first heading of level 2.
 fn contents(root: &Path, version: &str, faults: &mut Vec<String>) -> Result<()> {
   let readme = fs::read_to_string(root.join(README))?;
   let defined: Vec<(String, String)> = readme
@@ -313,7 +314,7 @@ fn contents(root: &Path, version: &str, faults: &mut Vec<String>) -> Result<()> 
     if have != want {
       faults.push(format!(
         "{README}: the table of contents lists {have:?} for {DOCS}/{name}, whose headings of \
-         levels 2 and 3 are {want:?}"
+         level 2 are {want:?}"
       ));
     }
   }
@@ -341,7 +342,7 @@ fn toc_target(line: &str, defined: &[(String, String)]) -> Option<String> {
   defined.iter().find(|(l, _)| *l == key(label)).map(|(_, target)| target.clone())
 }
 
-/// Returns the anchors of the headings of levels 2 and 3 of a Markdown text, in order.
+/// Returns the anchors of the headings of level 2 of a Markdown text, in order.
 fn sections(text: &str) -> Vec<String> {
   let mut out = vec![];
   let mut code = false;
@@ -350,7 +351,7 @@ fn sections(text: &str) -> Vec<String> {
       code = !code;
       continue;
     }
-    if !code && let Some(title) = line.strip_prefix("## ").or_else(|| line.strip_prefix("### ")) {
+    if !code && let Some(title) = line.strip_prefix("## ") {
       out.extend(headings(&format!("# {title}")));
     }
   }
@@ -638,6 +639,48 @@ fn labels(
   }
 }
 
+/// Records in `faults` each link of a Markdown text written as `[label]` or `[label][]` whose label
+/// the text does not define. GitHub and rustdoc show such a link as its brackets, and rustdoc does
+/// not report it when the label holds a space. Brackets in code, and those around no letter or
+/// digit, such as `[...]` in a quotation, are not links.
+fn undefined(file: &Path, text: &str, faults: &mut Vec<String>) {
+  let defined: Vec<String> =
+    links(text).into_iter().filter_map(|(label, _)| label).map(|l| key(&l)).collect();
+  let mut paragraphs = vec![String::new()];
+  let mut code = false;
+  for line in text.lines() {
+    if line.trim_start().starts_with("```") {
+      code = !code;
+      paragraphs.push(String::new());
+    } else if line.trim().is_empty() {
+      paragraphs.push(String::new());
+    } else if !code && definition(line).is_none() {
+      let last = paragraphs.last_mut().expect("one paragraph at least");
+      last.push_str(line);
+      last.push('\n');
+    }
+  }
+  for paragraph in &paragraphs {
+    let mut from = 0;
+    while let Some(open) = paragraph[from..].find('[').map(|at| from + at) {
+      from = open + 1;
+      let Some(close) = paragraph[open + 1..].find(']').map(|at| open + 1 + at) else { break };
+      let label = &paragraph[open + 1..close];
+      let after = &paragraph[close + 1..];
+      let linked = label.contains('[')
+        || paragraph[..open].matches('`').count() % 2 == 1
+        || paragraph[..open].ends_with([']', '!', '\\'])
+        || after.starts_with(['(', ':'])
+        || (after.starts_with('[') && !after.starts_with("[]"))
+        || !label.chars().any(char::is_alphanumeric);
+      if !linked && !defined.contains(&key(label)) {
+        faults
+          .push(format!("{}: `[{label}]` is a link whose label is not defined", file.display()));
+      }
+    }
+  }
+}
+
 /// Records in `faults` each two definitions of `place` whose labels match without case.
 fn twice(place: &str, definitions: &[(String, String)], faults: &mut Vec<String>) {
   for (at, (label, _)) in definitions.iter().enumerate() {
@@ -860,7 +903,7 @@ fn headings(text: &str) -> BTreeSet<String> {
 mod tests {
   use std::path::{Path, PathBuf};
 
-  use super::{absolute, labels, pin, unnamed_blocks};
+  use super::{absolute, labels, pin, undefined, unnamed_blocks};
 
   /// The faults that [`labels`] records for the chapter `docs/x.md` (or the README) and the
   /// definitions of the `.rs` file that includes it.
@@ -958,6 +1001,15 @@ mod tests {
                 [b]: https://github.com/uael/puns/tree/v1.0.0/docs\n[c]: #license\n\
                 [d]: https://crates.io/crates/puns\n```text\n[e]: docs/aims.md\n```\n";
     assert_eq!(absolute(root, text, "1.0.0"), want);
+  }
+
+  #[test]
+  fn finds_links_whose_label_is_not_defined() {
+    let text = "[a] and [b c][] and [Some\nwords] and [d][a] and [e](x)\n\n\
+                `[u8]` and [...] and ![f](g)\n\n```text\n[h]\n```\n\n[a]: x\n[b c]: y\n";
+    let mut faults = vec![];
+    undefined(Path::new("x.md"), text, &mut faults);
+    assert_eq!(faults, ["x.md: `[Some\nwords]` is a link whose label is not defined"]);
   }
 
   #[test]

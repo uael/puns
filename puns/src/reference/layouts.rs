@@ -4,7 +4,6 @@
 //! [`mem::discriminant`]: core::mem::discriminant
 //! [`transmute`]: core::mem::transmute
 //! [offset_of layout]: macro@core::mem::offset_of#layout-is-subject-to-change
-//! [`as_bytes`]: as_bytes
 //! [`Dfa`]: layout::Dfa
 //! [`from_head`]: from_head
 //! [`layout::UNSTABLE`]: layout::UNSTABLE
@@ -15,6 +14,7 @@
 //! [`Spec::maybe_uninit`]: layout::Spec::maybe_uninit
 //! [`Spec::stored_as`]: layout::Spec::stored_as
 //! [aims#checking-an-aim]: super::aims#checking-an-aim
+//! [api#initialized-bytes]: super::api#initialized-bytes
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
 //! [how_puns_decides#the-analysis]: super::how_puns_decides#the-analysis
 //! [rules]: super::rules

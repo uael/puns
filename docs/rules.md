@@ -1,46 +1,34 @@
 # The language of rules
 
 Binary formats store relations in their headers: the length of what follows, the kind of a message,
-a checksum of the data. The *rules* of a struct state these relations. They are the expressions of
-its [`size`][macro@Pun#size] and [`assert`][macro@Pun#assert] attributes, of [`len`][macro@Pun#len]
-and [`regions`][macro@Pun#regions] on its last field, and of [`pointer`][macro@Pun#pointer] on a
-field, and give the [extent][layouts#padding-and-extent] of a value, the length of its trailing
-slice, the size of a [region][aims#regions], the place of a pointee, or a condition such as a
-checksum. The attributes' pages show them on formats, and [Aims][aims] says how the pointees of
-`regions` and `pointer` are checked.
+a checksum of the data. The *rules* of a struct state them, in its [`size`][macro@Pun#size] and
+[`assert`][macro@Pun#assert] attributes, in [`len`][macro@Pun#len] and
+[`regions`][macro@Pun#regions] on its last field, and in [`pointer`][macro@Pun#pointer] on a field:
+the [extent][layouts#padding-and-extent] of a value, the length of its trailing slice, the size of a
+[region][aims#regions], the place of a [pointee][aims], or a condition such as a checksum. A rule is
+a [requirement][how_puns_decides#requirements], checked when a value is made from another type, as
+by [`try_pun`] or [`from_head`], unless the source proves it.
 
-A rule is a [requirement][how_puns_decides#requirements], checked when a value of the struct is made
-from another type, as by [`try_pun`] or [`from_head`], unless the source proves it ([Why the pair
-decides][how_puns_decides#why-the-pair-decides]). A `size` or `len` rule also tells `from_head` how
-long a value is.
-
-A rule is a Rust expression over the fields of its struct, constants, and the bytes of the value. It
-computes with operators, `if`, blocks of `let`s and the [functions](#functions) below, and calls no
-other function and no method on what it reads, since its check is generic `const fn` code, which
-cannot call a function that the type chooses ([Limits of
-Rust][rust_version_and_targets#limits-of-rust]). A part that reads nothing is a
-[constant](#literals-constants-and-operators), which Rust computes, so it may call any `const fn`.
+A rule is a Rust expression over the fields of its struct, constants, and the bytes of the value,
+with operators, `if`, blocks of `let`s and the [functions](#functions) below. It calls no other
+function, since its check is generic `const fn` code ([Limits of
+Rust][rust_version_and_targets#limits-of-rust]), except in a
+[constant](#literals-constants-and-operators).
 
 ## Values and types
 
 A rule means what the same Rust expression would mean if every integer were a `u128` and overflow
-checks were on, whatever the build profile ([How a rule fails](#how-a-rule-fails)), or it is
-refused, except `size_of_val(self)`, which is the extent ([Fields in a rule](#fields-in-a-rule)). It
-is typed as Rust types it: arithmetic is on integers, the operands of `&&` and `||` and the
-condition of an `if` are `bool`s, an `assert` is a `bool`, and a `size`, a `len`, a region or an aim
-is an integer. So `flags & 1` is not an assertion, but `flags & 1 != 0` is.
+checks were on ([How a rule fails](#how-a-rule-fails)), or it is refused. It is typed as in Rust: an
+`assert` is a `bool`, and a `size`, a `len`, a region or an aim an integer, so `flags & 1` is not an
+assertion, but `flags & 1 != 0` is.
 
 ## Fields in a rule
 
-A rule reads the fields of its struct that are integers (`u8`, `u16be`, `NonZero<u32>`, `i32`...),
-or sized structs whose only field with a size is one of these and is as large as the struct. A field
-is named by its name, or as `self.name` (`self.0` in a tuple struct). A rule does not name the
-fields of a field or the elements of an array, but reads them with `le` and `be`.
-
-A signed integer is named only under a cast, as in `off as u128` or `delta as u16`, which means what
-it means in Rust: the value sign-extended to 128 bits, then truncated to the type of the cast, so
-that `-1 as u128` is `u128::MAX`. Alone, it is refused, since a negative value is not a `u128`. A
-floating-point number, a `bool`, a `char` or an enum is refused, since its bits are not its value:
+A rule reads the integer fields of its struct (`u8`, `u16be`, `NonZero<u32>`, `i32`...), and sized
+structs whose one sized field is such an integer as large as the struct, by name or as `self.name`
+(`self.0`). It reads the fields of a field, or the elements of an array, with `le` and `be`. A
+signed integer is named only under a cast, as `off as u128`, which sign-extends it. A floating-point
+number, a `bool`, a `char` or an enum is refused, since its bits are not its value:
 
 ```rust,compile_fail,E0080
 use puns::Pun;
@@ -74,63 +62,32 @@ assert!(puns::from_bytes::<Level>(&[7]).is_ok());
 assert!(puns::from_bytes::<Level>(&[(-1i8).cast_unsigned()]).is_err());
 ```
 
-A read of bytes at an offset reads those of any field. To keep the negative levels, which are 128 to
-255 as a byte, read the bits of `level` as a byte:
-
-```rust
-use puns::Pun;
-
-#[derive(Pun)]
-#[repr(C)]
-#[pun(assert(be(0, 1) < 8))]
-struct Level {
-  level: i8,
-}
-
-assert!(puns::from_bytes::<Level>(&[7]).is_ok());
-assert!(puns::from_bytes::<Level>(&(-1i8).to_ne_bytes()).is_err());
-```
-
-`size_of_val(self)` is the [extent][layouts#padding-and-extent] of the value in bytes, which leaves
-out the padding after the trailing slice that Rust's `size_of_val` counts. A `size` or `len` rule,
-which defines the extent, does not read it, and the derive reports one that does.
+`size_of_val(self)` is the [extent][layouts#padding-and-extent] of the value, which a `size` or
+`len` rule cannot read, since it defines it.
 
 ## Literals, constants and operators
 
 Besides its fields, a rule is made of:
 
-- integer literals, with no suffix or an unsigned one (`1u8`), byte literals (`b'a'`), `true` and
-  `false`. A floating-point, negative, signed or `char` literal is refused, since it would mean
-  something else as a `u128`.
-- constants of an unsigned integer type: any expression that names no field and no name of a `let`
-  or a walk, which Rust computes as it is written. `MAX_LEN`, `u16::MAX`, a const parameter `N`,
-  `size_of::<Header>()`, `offset_of!(Self, field)`, `u8::MAX.count_ones()`, `self::f(3)` for a
-  `const fn f`, and a cast of a constant, such as `'a' as u32` or `-1i8 as u8`, are constants. A
-  function called by its name alone, as `f(3)`, is taken for a [function of rules](#functions), and
-  refused if it is not one, so name it by its path.
+- unsigned integer literals (`1`, `1u8`), byte literals (`b'a'`), `true` and `false`.
+- constants of an unsigned integer type: any expression that names no field, `let` or walk, which
+  Rust computes as written, such as `MAX_LEN`, `size_of::<Header>()`, `offset_of!(Self, field)`, a
+  const parameter `N` or `self::f(3)` for a `const fn f`. Name such a function by its path, since
+  `f(3)` is taken for a [function of rules](#functions).
 - the operators `+ - * / % & | ^ << >> == != < <= > >= && || !`. On an integer, `!` is a bitwise not
-  (`!3` is `0xffff..fffc`). On a `bool`, it is a logical not.
-- casts: `as u8`, `as u16`, `as u32`, `as u64` and `as usize` keep the low bits, with the width of
-  `usize` on the target, `as u128` keeps them all, and `true as u8` is `1`. A signed field is
-  sign-extended first. A cast to another type is refused.
-- blocks that name values, `{ let a = EXPR; let b = EXPR; EXPR }`. `let name: u128` and `let name:
-  bool` state the type.
+  (`!3` is `0xffff..fffc`).
+- casts: `as u8`, `as u16`, `as u32`, `as u64` and `as usize` keep the low bits, `as u128` keeps
+  them all, and `true as u8` is `1`. A cast to another type is refused.
+- blocks, `{ let a = EXPR; EXPR }`, where `let name: u128` and `let name: bool` state the type.
 - choices, `if EXPR { EXPR } else { EXPR }`.
-- the [functions](#functions).
 
 ## How a rule fails
 
 Where Rust would panic with overflow checks, the rule fails, in every build profile: on an overflow
-of `+`, `-` or `*`, a difference below zero included, a division or remainder by zero, a shift by
-128 or more, and a read or a range outside the value. `<<` drops the bits it shifts out, as in Rust,
-so `(1 << 127) << 1` is `0`.
-
-As in Rust, the right side of `&&` and `||` is computed only if the left side does not decide, and
-the branch of an `if` that is not taken is not computed. What is not computed cannot fail, and costs
-nothing, so `kind != 7 || be(40, 2) == 0` holds for a value that is not of kind 7, however short,
-while `be(40, 2) == 0 || kind != 7` fails for one that is too short. Also as in Rust, a `let` is
-computed whether its name is used or not, and a block fails if one of its `let`s fails. The first
-failure of what is computed is the failure of the expression, and the evaluation stops there:
+of `+`, `-` or `*`, a division by zero, a shift by 128 or more, and a read or a range outside the
+value. `<<` drops the bits it shifts out. As in Rust, the right side of `&&` and `||`, and the
+branch of an `if` that is not taken, are not computed, so `kind != 7 || be(40, 2) == 0` holds for a
+short value of another kind. A `let` is always computed. The first failure stops the evaluation:
 
 ```rust
 use puns::Pun;
@@ -152,10 +109,9 @@ assert!(puns::try_pun::<_, Span>([3u8, 1]).is_err());
 
 ## Reading the bytes of the value
 
-A rule, `size` and `len` included, can read the bytes of the value beyond its fields with the
-[functions](#functions), whose `start`, `end` and `offset` count bytes from the start of the value.
-[`from_head`] evaluates a `size` or `len` rule over the bytes that are there. An MQTT packet is
-`size = 1 + leb128_len(1) + leb128(1)`, and a WebSocket frame from a server, which is not masked,
+A rule can read the bytes of the value with the [functions](#functions), whose offsets count from
+the start of the value. [`from_head`] evaluates a `size` or `len` rule over the bytes that are
+there. An MQTT packet is `size = 1 + leb128_len(1) + leb128(1)`, and a WebSocket frame from a server
 gives its length in 7, 16 or 64 bits ([`transport.rs`] adds the key of a masked frame):
 
 ```rust
@@ -185,18 +141,11 @@ long[..4].copy_from_slice(&[0x82, 126, 1, 44]);
 assert_eq!(puns::from_head::<Frame>(&long).unwrap().0.rest.len(), 2 + 300);
 ```
 
-`from_head` then validates the value that it takes as a whole, rule included, over the bytes of that
-value only, so a rule that reads beyond what it sizes fails.
-
-A trailer is therefore a region, and "the last 4 bytes are the CRC of what comes before" is an
-assertion. A checksum that covers several layers is an assertion of the struct that holds them all:
-that of UDP and TCP covers the addresses of the IP header, so it is one of the IPv4 packet.
-
-A rule that reads bytes by offset (`le`, `be`, a variable-length integer, a checksum, a CRC,
-`matches`, or a `walk` whose expressions do) may read the padding of its struct too. Such a rule is
-checked when the source does not prove it, or where its struct [shares a
-check][how_puns_decides#proven-checked-and-refused] with a part that is not proven, and the pun is
-then refused if its struct has a byte that may be padding in the source.
+`from_head` then checks the value over its own bytes only, so a rule that reads beyond what it sizes
+fails: a trailer is a region, and a checksum that covers several layers, as that of UDP covers the
+IP addresses, is an assertion of the struct that holds them all. A rule that reads bytes by offset
+may read the padding of its struct, and where it is checked, the pun is refused if that struct may
+have padding in the source.
 
 ## Functions
 
@@ -207,16 +156,13 @@ then refused if its struct has a byte that may be padding in the source.
   (RFC 9000) has 1, 2, 4 or 8 bytes, as its two high bits say. VLQ is big-endian base 128 (ASN.1 tag
   numbers and object identifiers). `leb128_len(offset)`, `quic_len(offset)` and `vlq_len(offset)`
   give its length in bytes. They fail if the integer does not end within the value, or does not fit
-  in a `u128`. A longer encoding than needed is read as it is, which a rule such as `leb128_len(1)
-  <= 4` can refuse. LEB128 is read up to 19 bytes, the most that a `u128` needs, and a longer one
-  fails even if its value fits.
+  in a `u128`, and read a longer encoding than needed as it is. LEB128 is read up to 19 bytes.
 - `crc32(start, end)`: the Ethernet CRC-32 of the bytes from `start` to `end`, as
   [`crc32`][fn@crc32] computes it.
 - `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`: a CRC of 1 to 64 bits whose input and
-  output are reflected alike, given by its parameters in the catalogue of parametrised CRC
-  algorithms (see [`layout::Crc`]). A CRC that reflects only one of them, such as CRC-12/UMTS, has
-  no such parameters. The other parameters fit in `WIDTH` bits. `crc::<16, 0x8005, 0xffff, true, 0>`
-  is the Modbus CRC, and `crc::<32, 0x1edc6f41, 0xffffffff, true, 0xffffffff>` is CRC-32C.
+  output are reflected alike, by its parameters in the catalogue of parametrised CRC algorithms
+  ([`layout::Crc`]). `crc::<16, 0x8005, 0xffff, true, 0>` is the Modbus CRC, and
+  `crc::<32, 0x1edc6f41, 0xffffffff, true, 0xffffffff>` is CRC-32C.
 - `crc32(start, end, from, to)` and `crc::<..>(start, end, from, to)`: the same, with the bytes from
   `from` to `to` read as zeros, for a CRC over the header that holds it (GPT).
 - `sum16(start, end)`: the ones' complement sum of the 16-bit words from `start` to `end`, as
@@ -226,11 +172,8 @@ then refused if its struct has a byte that may be padding in the source.
 - `adler32(start, end)`: Adler-32.
 - `sum(start, end)`: the sum of the bytes (tar).
 - `matches(DFA, start, end)`: whether an automaton accepts the bytes from `start` to `end`. `DFA` is
-  a `&'static` [`layout::Dfa`]: `Dfa::ASCII`, `Dfa::DIGITS`, `Dfa::OCTAL`, `Dfa::HEX`, `Dfa::UTF8`,
-  `Dfa::UTF8_NO_NUL`, or one of your own, which [`layout::Dfa`] says how to write. `matches` states
-  a pattern that the struct requires of its bytes, and like any rule, proves nothing about them: a
-  derived type cannot guarantee a pattern, as `str` does ([What deriving `Pun`
-  means][soundness#what-deriving-pun-means]).
+  a `&'static` [`layout::Dfa`], such as `Dfa::ASCII` or `Dfa::UTF8`. Like any rule, it is a
+  requirement ([What deriving `Pun` means][soundness#what-deriving-pun-means]).
 - `walk(START, |at| COND, |at| NEXT)`: see [Walks](#walks).
 
 A record that gives the length of its data as a VLQ, and ends with the Modbus CRC of what comes
@@ -276,18 +219,12 @@ assert!(puns::from_bytes::<Header>(&wrong).is_err());
 ## Walks
 
 `walk(START, |at| COND, |at| NEXT)` is what `START` becomes when it is replaced by `NEXT` for as
-long as `COND` holds. A walk reaches an offset that depends on what comes before it: after options,
-at the end of a chain of headers, or at the end of a string. The offset of the first "type, length,
-value" whose type is 0 is `walk(0, |at| be(at, 1) != 0, |at| at + 2 + be(at + 1, 1))`. A walk may be
-in any rule or in another walk, and one expression may hold several. It fails if `COND` still holds
-after its last step, or if `COND` or `NEXT` fails.
-
-A walk takes at most `8 * size + 128` steps, one for each bit of the `size` bytes that it may read
-and of a `u128`, and fails beyond that. Where that number does not fit in a `usize`, the limit is
-`usize::MAX` steps. `size` is `size_of_val(self)`, or, for a `size` or `len` rule, the number of
-bytes from the start of the value to the end of the input, which are then the bytes it reads. So a
-walk always ends, and a walk over the bits of a field fits any value. The size of a zero-terminated
-string is a walk:
+long as `COND` holds: an offset after options, at the end of a chain of headers or of a string. The
+offset of the first "type, length, value" whose type is 0 is
+`walk(0, |at| be(at, 1) != 0, |at| at + 2 + be(at + 1, 1))`. Walks may nest. A walk fails if `COND`
+or `NEXT` fails, or if `COND` still holds after `8 * size + 128` steps, where `size` is
+`size_of_val(self)`, or the bytes left in the input for a `size` or `len` rule. The size of a
+zero-terminated string is a walk:
 
 ```rust
 use puns::Pun;
@@ -305,11 +242,12 @@ assert_eq!((&name.text, rest), (&b"abc\0"[..], &b"def"[..]));
 assert!(puns::from_head::<Name>(b"abc").is_err());
 ```
 
-The state of a walk is one `u128`, so a walk that carries two numbers, such as the kind of a header
-and where it starts, packs them into it. Pack them at bit 64, as `(kind << 64) + start`: on a 64-bit
-target each half is then one register, and a step that adds to the low half needs no carry.
-[`ethernet.rs`] checks the IPv6 checksum behind any chain of extension headers this way, and
-[`codegen.rs`] shows its machine code.
+The state of a walk is one `u128`, so pack two numbers at bit 64, as `(kind << 64) + start`: on a
+64-bit target each half is then one register, and an addition to the low half that cannot carry
+stays in it. [`ethernet.rs`] checks the IPv6 checksum behind any chain of extension headers this
+way, and [`codegen.rs`] shows its machine code. Each operation runs in the narrowest register that
+its range allows, but a comparison that held does not narrow a range, so a counter that only a
+condition bounds is computed on 128 bits.
 
 ## Limits of the evaluator
 
@@ -317,14 +255,13 @@ An expression has:
 
 - at most 256 operations;
 - at most 4 walks nested in each other;
-- a stack of at most 16 values. `a + (b + (c + d))` needs one more for each level, 4 in all, which a
-  `let` or another order saves: `a + b + c + d` needs 2. An `if` keeps its condition and the value
-  of its first branch while it computes the other, so each `else if` of a chain needs 2 more: a
-  chain of 7 conditions needs 15, and one of 8 needs 17;
+- a stack of at most 16 values: `a + (b + (c + d))` needs 4, `a + b + c + d` 2, and each `else if`
+  of a chain 2 more, so a chain of 8 conditions needs 17;
+
 - at most 8 names at once, its `let`s and the parameters of its walks.
 
-The derive reports an expression past one of these limits at the place of the fault, with the
-numbers. The steps of a walk are bounded too ([Walks](#walks)).
+The derive reports an expression past a limit where it is.
+
 
 [`codegen.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/codegen.rs
 [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/ethernet.rs
@@ -338,7 +275,6 @@ numbers. The steps of a walk are bounded too ([Walks](#walks)).
 [layouts#padding-and-extent]: layouts.md#padding-and-extent
 [aims#regions]: aims.md#regions
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
-[how_puns_decides#why-the-pair-decides]: how_puns_decides.md#why-the-pair-decides
 [fn@crc32]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/fn.crc32.html
 [fn@sum16]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/fn.sum16.html
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
@@ -348,5 +284,3 @@ numbers. The steps of a walk are bounded too ([Walks](#walks)).
 [macro@Pun#pointer]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#pointer
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#regions
 [macro@Pun#size]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#size
-[how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
-

@@ -9,9 +9,6 @@
 //! [`from_head`]: from_head
 //! [`from_tail`]: from_tail
 //! [`InPlace`]: InPlace
-//! [`layout::Check`]: layout::Check
-//! [`layout::Extent`]: layout::Extent
-//! [`layout::Start`]: layout::Start
 //! [`Pointee`]: trait@Pointee
 //! [trait-pun]: trait@Pun
 //! [`Thin`]: Thin

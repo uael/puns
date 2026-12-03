@@ -121,8 +121,9 @@
 //!
 //! So two types that derive `Pun` have two identities, unless two copies of the derive in one
 //! compilation have hashes of 64 bits that collide. The module `args` says on which systems the
-//! derive reads the arguments of `rustc`. Where it cannot read them as `rustc` does, a type that
-//! derives `Pun` has no identity, which only refuses:
+//! derive reads the arguments of `rustc`; CI runs it on Linux with glibc and with musl, and under
+//! Miri, and the other systems are not tested. Where it cannot read them as `rustc` does, a type
+//! that derives `Pun` has no identity, which only refuses:
 //!
 //! - It cannot read them: where rust-analyzer expands the derive, on a system that `args` does not
 //!   know, or where `/proc/self/cmdline` may be cut (a length that is a multiple of 4096 bytes, as
@@ -166,6 +167,9 @@
 //! from the tag alone, must stay the same. So a wider tag fails the build. A narrower one leaves a
 //! byte of padding or of a field where the derive reads its tag, so the comparison with the samples
 //! or the size of the enum fails the build.
+//!
+//! A field that such a macro adds to a union is not refused, and is sound: the layout does not
+//! accept the field's values in a target union, and guarantees nothing of a source union.
 
 use std::{
   any::TypeId,

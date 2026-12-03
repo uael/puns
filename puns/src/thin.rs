@@ -1,8 +1,4 @@
-//! What an aim points at, its pointee ([`Pointee`]): a value of a [`Pun`] type, or a
-//! [`Thin<T, M>`], a `T` after the metadata that a pointer to it stores there, as an `M`.
-//!
-//! [`Pun::Metadata`], sealed by [`Metadata`], decides what a `Thin<T, M>` stores before its value:
-//! nothing for a sized `T`.
+//! Pointees of aims ([`Pointee`], [`Thin`]).
 
 use core::marker::PhantomData;
 
@@ -14,24 +10,19 @@ use crate::{
 
 /// The seals of [`Metadata`] and [`Pointee`].
 mod seal {
-  /// Implemented for `()` and `usize` only.
   pub trait Metadata {}
 
   impl Metadata for () {}
   impl Metadata for usize {}
 
-  /// Implemented for the `Pun` types and for `Thin` only.
   pub trait Pointee {}
 
   impl<T: ?Sized + crate::Pun> Pointee for T {}
   impl<T: ?Sized, M> Pointee for super::Thin<T, M> {}
 }
 
-/// The metadata of a pointer to a [`Pun`] type (`Pun::Metadata`), as in Rust.
-///
-/// It is `()` for a sized type, and `usize`, the tail length, for a slice, a `str` or a struct that
-/// ends with one. The trait is sealed to these two, so a type is sized exactly when its metadata is
-/// `()`, which the derive asserts of every struct.
+/// The metadata of a pointer to a [`Pun`] type: `()` exactly when it is sized, else `usize`, the
+/// tail length.
 ///
 /// # Examples
 ///
@@ -43,8 +34,7 @@ mod seal {
 /// assert_eq!((metadata::<u32>(), metadata::<[u32]>()), (0, size_of::<usize>()));
 /// ```
 pub trait Metadata: Copy + seal::Metadata {
-  /// What a [`Thin<T, M>`] whose `T` has this metadata stores before its value: nothing for `()`,
-  /// and the `M` for a length.
+  /// What a [`Thin<T, M>`] stores before a `T` of this metadata.
   #[doc(hidden)]
   type Stored<M: Pun>: Pun;
 }
@@ -57,11 +47,7 @@ impl Metadata for usize {
   type Stored<M: Pun> = M;
 }
 
-/// The pointee of an aim: a value of a [`Pun`] type, or a [`Thin<T, M>`], a `T` after the length
-/// that the aim points at.
-///
-/// The trait is sealed to these, and `Thin` is not a `Pun` type. An aim names its pointee by this
-/// type, in the item of its rule in `Pun::Rules`, and a read of the aim returns a `&Self::Value`.
+/// The pointee of an aim: a [`Pun`] type, or a [`Thin<T, M>`], whose read returns a `&Self::Value`.
 ///
 /// # Examples
 ///
@@ -77,25 +63,23 @@ impl Metadata for usize {
 /// assert_eq!(sizes, (2, 0, 0));
 /// ```
 pub trait Pointee: seal::Pointee {
-  /// The value: what a check checks and a read returns.
+  /// What a check checks and a read returns.
   type Value: ?Sized + Pun;
-  /// What is stored right before the value, and checked with it: `()` for a `Pun` type and for a
-  /// `Thin` of a sized type, and the `M` of a `Thin<T, M>` of an unsized `T`.
+  /// What is stored before the value and checked with it.
   type Prefix: Pun;
-  /// The identity of the pointee, which proofs compare. A `Thin` of a sized `T` is a `T`.
+  /// The identity that proofs compare.
   #[doc(hidden)]
   const POINTEE_ID: Id;
-  /// The size of the value, without the elements of its tail if it is unsized.
+  /// The size of the value, without its tail.
   #[doc(hidden)]
   const POINTEE_SIZE: usize;
-  /// The alignment of the pointee: of the value, and of what is stored before it.
+  /// The alignment of the value and of its prefix.
   #[doc(hidden)]
   const POINTEE_ALIGN: usize;
-  /// The offset of the value from where a pointer to it points: the size of the length for a
-  /// `Thin` of an unsized `T`, whose pointer points at its length, and 0 otherwise.
+  /// The offset of the value from where a pointer to it points.
   #[doc(hidden)]
   const VALUE_AT: usize;
-  /// The integer that is the length of the value, at the end of the prefix, if there is one.
+  /// The length of the value, at the end of the prefix, if any.
   #[doc(hidden)]
   const LENGTH: Option<Spec>;
 }
@@ -115,20 +99,12 @@ impl<T: ?Sized + Pun> Pointee for T {
 
 /// The pointee of a thin pointer to a `T`: the metadata of the pointer, stored before the `T`.
 ///
-/// For an unsized `T`, the metadata is its tail length, stored as the integer that ends an `M`, and
-/// a pointer to the `Thin` points at the length. For a sized `T`, nothing is stored, and the
-/// pointee is the `T`.
+/// For an unsized `T`, it is the tail length, the integer that ends an `M`, at which the pointer
+/// points, and the value follows it with no padding, aligned for `T`, `M` and the length's size
+/// rounded up to a power of two. `M` is checked with the value, and may be a struct that ends with
+/// the length, such as a capacity then a length. For a sized `T`, nothing is stored.
 ///
-/// `M` is the length alone, an integer of the sign and byte order of its type, or a struct that
-/// ends with it, such as a list's capacity then length. `M` is checked with the value, its rules
-/// and the valid values of its fields included, before the length is read. No padding separates the
-/// length from the value, unlike a `repr(C)` struct of the two where the value is more aligned: the
-/// value is aligned for `T`, for `M`, and to the length's size rounded up to a power of two, so
-/// that its place does not depend on the length's byte order (an `i32le` has an alignment of 1).
-/// Any padding is before `M`.
-///
-/// No value of type `Thin` is made: the type names the pointee of an aim ([`Pointee`]), whose read
-/// returns a `&T`, as [`Thin::get`] reads it.
+/// No value of type `Thin` is made: [`Thin::get`] reads its value.
 ///
 /// # Examples
 ///
@@ -156,15 +132,14 @@ impl<T: ?Sized + Pun> Pointee for T {
 pub struct Thin<T: ?Sized, M>(PhantomData<M>, PhantomData<T>);
 
 impl<T: ?Sized + Pun, M: Pun> Thin<T, M> {
-  /// Returns the value of the `Thin` at `at`: there for a sized `T`, and for an unsized one right
-  /// after the length at `at`, with that length.
+  /// Returns the value of the `Thin` at `at`.
   ///
   /// # Safety
   ///
-  /// The caller must ensure that a `Thin<T, M>` is at `at`, with the provenance of its bytes: its
-  /// value, aligned, is valid as Rust requires of the referent of a `&T`, and the length before it
-  /// is its tail length, and that these bytes are not written for `'a`, except inside an
-  /// `UnsafeCell`. A pointee of an eager aim that `puns` checked is one.
+  /// The caller must ensure that `at` points, with the provenance of its bytes, to a `Thin<T, M>`
+  /// whose value, aligned, is valid as the referent of a `&T` with the length stored before it, and
+  /// that these bytes are not written for `'a`, except inside an `UnsafeCell`. A pointee of an
+  /// eager aim that `puns` checked is one.
   ///
   /// # Examples
   ///
