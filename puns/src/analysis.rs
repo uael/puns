@@ -69,40 +69,22 @@
 //!
 //! # Enums and unions
 //!
-//! Enums are related variant by variant. Each variant of the source is related, as two structs, to
-//! the variants of the target whose tags it has, knowing the tag ([`Known`]). Knowing the tags of
-//! both proves a niche of the target that the source variant has as padding. A variant of the
-//! source is proven if all its tags are tags of one variant of the target, which it proves, and is
-//! not valid if it has no tag of the target.
-//!
-//! When the source is not an enum, or is an enum whose tag is elsewhere, the analysis finds what
-//! the source holds at the place of the tag ([`tag_values`]), either what a scalar of the same size
-//! and byte order there is known to be, or else any value. Each variant whose tags meet those
-//! values is related to the source over the bytes of the enum, knowing the tag, and a variant that
-//! the source can never be is not looked at. The enum is proven if every value that the source may
-//! hold there is the tag of a variant that has values, and if each such variant is proven
-//! ([`relate_enum_from`]). Otherwise it is checked as a whole at run time. A byte that a possible
-//! variant requires to be initialized must be initialized in the source, and a source that may be
-//! padding at the tag is an error.
+//! Enums are related variant by variant ([`relate_enums`]), knowing the tag ([`Known`]). Knowing
+//! the tags of both proves a niche of the target that the source variant has as padding, and a
+//! variant of the source that has no tag of the target is not valid. When the source is not an
+//! enum, or is an enum whose tag is elsewhere, [`relate_enum_from`] relates the variants whose tags
+//! the source may hold at the place of the tag ([`tag_values`]), and a variant that the source can
+//! never be is not looked at.
 //!
 //! An enum as a source is known by its tag, and by the bytes that every variant with values
 //! initializes.
 //!
-//! A union as a target is proven by one of its fields that the source proves. Otherwise it is
-//! checked field by field at run time if no field requires a byte to be initialized that may be
-//! padding in the source, and refused if one does ([`relate_union_from`]). The marks of the
-//! analysis cannot tell the validation which fields to skip, so a union is not checked by some of
-//! its fields only.
-//!
-//! A union that is proven may still be checked, with a part that holds it. That check stops at the
-//! first field that the source proves whatever safe code writes, one that holds no requirement
-//! ([`Layout::holds_requirement`]). A field proven through a requirement, a `valid(..)` or a rule,
-//! fails its check where a value breaks the requirement, and the next field is tried.
-//!
-//! As a source, a union is padding, and from a union only the same union proves a union
-//! ([`Layout::equals`]). It may hold a value even if none of its fields has one, so a part of the
-//! source, a variant included, is taken to have no value only if none may exist
-//! ([`Layout::may_exist`]).
+//! Unions are related as [Unions](crate::reference::soundness#unions) states: a target union by
+//! [`relate_union_from`], whose check stops at the first field that holds no requirement
+//! ([`Layout::holds_requirement`]), and a source union as padding, which only the same union proves
+//! ([`Layout::equals`]), and which may exist even if none of its fields has a value
+//! ([`Layout::may_exist`]). The marks of the analysis cannot tell the validation which fields to
+//! skip, so a union is not checked by some of its fields only.
 //!
 //! A pun from a type that has values to a type without values is never valid, and [`relate_at`]
 //! reports it so. A variant or a struct that holds a type without values has no value either.
@@ -232,30 +214,17 @@
 //! - **As a source**, an opaque node is what every layout of it is (all initialized bytes if it is
 //!   `init`, and otherwise all bytes that may be padding). That the first byte of a `(u8, u16)` is
 //!   never padding is not used.
-//! - **As a target**, an opaque node is proven by the same type at the same place ([`equal`]). A
-//!   struct or a tuple whose size is the same in every layout may also be proven field by field
-//!   ([`relate_fields`]). A field may be anywhere, so it must be proven everywhere that it may be,
-//!   and since a struct is valid if each of its fields is valid at its place ([A value whose fields
-//!   are valid](crate::reference::what_puns_relies_on#a-value-whose-fields-are-valid)), the source
-//!   proves the struct in every order of its fields if, and only if, it proves each field at each
-//!   offset that the field has in some order. This is exact, and tries no order. The offsets taken
-//!   are the multiples of the alignment of the field where the field fits or, where no order needs
-//!   padding, the multiples of the greatest common divisor of the sizes, of which every sum of
-//!   sizes is one. A few of these offsets are in no order, such as the second byte of a `(bool,
-//!   [u8; 3])`, so more is then required, never less. A struct that has a rule, which names fields,
-//!   proves only itself, as an enum does.
-//! - **A check does not replace a proof in an opaque node,** since a check would read where the
-//!   compiler may not have put the field. What is not proven does not compile
+//! - **As a target**, an opaque node is proven by the same type at the same place ([`equal`]), or,
+//!   for a struct or a tuple whose size is the same in every layout and that has no rule, field by
+//!   field, each field everywhere that it may be ([`relate_fields`] says why this is exact).
+//! - **A check does not replace a proof in an opaque node,** and reads one only in the case of a
+//!   union that [How a part with an unspecified layout is
+//!   proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven) states,
+//!   which [`Relation::unreadable`] records. What is not proven does not compile
 //!   ([`Relation::unspecified`]), and whatever reads a relation reads this, including what a
 //!   variant of a view takes from another (`base` in `view.rs`), and an enum or a union that would
-//!   be checked as a whole, fields included, which the relations of its variants report. So the
-//!   marks of the analysis, which tell validation what to check, are at places that every layout
-//!   shares. Such a node is still read by a check in one case, whose answer is the same in every
-//!   layout. A union that a later field proves is not refused for an earlier field that is not
-//!   proven, and where its leaf is marked for another reason, its check tries that field first,
-//!   where `rustc` put its fields: the later field accepts whatever that field does not. Since a
-//!   field may be anywhere in the node, such a node is refused there if any byte under it may be
-//!   uninitialized in the source ([`Relation::unreadable`]).
+//!   be checked as a whole, which the relations of its variants report. So the marks of the
+//!   analysis are at places that every layout shares.
 //!
 //! A check must not read a byte of the source that, in another layout that Rust allows, holds
 //! another field ([`reads_moved`]). The analysis counts the bytes that a check reads as "What a
@@ -913,12 +882,8 @@ pub const fn relate(
 /// `end` may be `usize::MAX`. Offsets count from the start of the outermost of the two layouts,
 /// the offsets of the returned [`Relation`] included. This relates a target to the end of a
 /// source (`b` at `size(a) - size(b)`), and the part of a source that a `&mut` covers to that
-/// target (`a` there).
-///
-/// Nothing else changes with where the layouts are. The analysis is made of what each run of
-/// `b` has under it. Periods are found from the strides of both, because what lies under a run of
-/// `b` a period later is the same, whatever the phase of the repetitions of `a` and `b`. An enum is
-/// proven only by an enum at the same offset.
+/// target (`a` there). Nothing else changes with where the layouts are ("Shifted relations" in the
+/// module documentation).
 ///
 /// # Panics
 ///
@@ -1496,10 +1461,11 @@ const fn relate_fields(
 
 /// Relates the enum `a` with the enum `b`, both at `pos`, variant by variant.
 ///
-/// Each variant of `a` is related with the variants of `b` that its tags are tags of, knowing
-/// that the tag is one of both. A variant of `a` is proven if all its tags are of one variant of
-/// `b`, which it proves. If a variant of `a` is not proven, the enum is marked, and checked as a
-/// whole at run time. Returns `true` at once if `a` and `b` are the same layout ([`equal`]).
+/// Each variant of `a` is related, as two structs, with the variants of `b` that its tags are tags
+/// of, knowing that the tag is one of both. A variant of `a` is proven if all its tags are of one
+/// variant of `b`, which it proves. If a variant of `a` is not proven, the enum is marked, and
+/// checked as a whole at run time. Returns `true` at once if `a` and `b` are the same layout
+/// ([`equal`]).
 ///
 /// Returns `false`, having done nothing, if either is a union, if `a` is smaller than `b`, or if
 /// their tags differ in place, size or byte order.
@@ -2467,12 +2433,10 @@ const fn pattern_product(a: &Dfa, from_a: u64, b: &Dfa, from_b: u64) -> bool {
 
 /// Marks the rules of the structs of `target` that `source` does not prove.
 ///
-/// `target` is at `base` from the start of `source`, and its first leaf is `leaf`. A rule is not
-/// a property of bytes. It is proven only by the same rule, at the same place of the source, in
-/// a struct of the same extent ([`proves_rule`]), and each rule of a struct is proven or marked on
-/// its own, at its leaf. The elements of an array share their leaves, so their rules are proven
-/// all at once or not at all. They are proven where the source has as many elements of the same
-/// size at the same place ([`same_elements`]).
+/// `target` is at `base` from the start of `source`, and its first leaf is `leaf`. Each rule of a
+/// struct is proven ([`proves_rule`]) or marked on its own, at its leaf, and the rules of the
+/// elements of an array all at once ([`same_elements`]), as "Rules" in the module documentation
+/// says.
 const fn mark_rules(
   source: &'static Layout,
   target: &'static Layout,
@@ -3219,13 +3183,10 @@ pub const PART_PATTERN: &str = "a string of the source is only partly covered by
 /// Returns why a value written through a `&mut` to the target `b` may leave an invalid source
 /// `a`, or `None` if no value does.
 ///
-/// The `&mut` covers the bytes of `a` from `shift`, as many as `fit` says. Any value of `b` may be
-/// written, so every value of `b` must be valid for what `a` has over those bytes. This is the
-/// reverse relation, which [`mutable`] requires of the whole. And nothing of `a` outside those
-/// bytes may depend on them ([`cut`]): a rule of a struct that holds over them, an enum of which
-/// they are only a part (its tag on one side, fields on the other), or a string that goes on after
-/// them. This is conservative, since such a source is refused even if no value of `b` would break
-/// it.
+/// The `&mut` covers the bytes of `a` from `shift`, as many as `fit` says. "Mutable parts" in the
+/// module documentation states the two conditions: the reverse relation over those bytes, which
+/// [`mutable`] requires of the whole, and nothing of `a` outside them that depends on them
+/// ([`cut`]).
 ///
 /// # Errors
 ///
@@ -3269,15 +3230,10 @@ const CUT_ELEMENTS: usize = 64;
 /// Returns why something of `layout`, at `base`, depends on the bytes `lo..hi` without lying
 /// within them, or `None` if nothing does.
 ///
-/// `hi` may be `usize::MAX`. The target `b`, which is written over the bytes, starts at `lo`. See
-/// [`mutable_part`].
-///
-/// A struct with rules that lies within the bytes is not cut if the target has, at the same place,
-/// a struct with the same rules over the same extent ([`proves_rules`], the other way). What is
-/// written then meets the rules of the source if it meets those of the target. The same holds for
-/// elements with rules, if the target has elements of the same size at the same place. Without the
-/// `unstable` feature, a part whose layout Rust leaves to the compiler is cut unless the target has
-/// the same layout over the whole of it ([`covered`]).
+/// `hi` may be `usize::MAX`. The target `b`, which is written over the bytes, starts at `lo`.
+/// "Mutable parts" in the module documentation says what is cut ([`proves_rules`], the other way),
+/// and "Layouts that Rust leaves to the compiler" what is cut without the `unstable` feature
+/// ([`covered`]).
 const fn cut(
   layout: &'static Layout,
   base: usize,

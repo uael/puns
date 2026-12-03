@@ -42,31 +42,21 @@
 //! and stops at [`AIM_PARTS`]. A pointee that holds no eager aim, or an empty slice, takes no
 //! parts, since it nests no other pointee.
 //!
-//! The pointee of an aim at a stored place is claimed where it is found ([`Input::claim`]): it
-//! starts at or after the end of the claim before it, the cursor, so the pointees form a tree in
-//! the order of a copy. A pointee that is checked where it is found has its own pointees claimed
-//! right after it, as a copy writes them. One that waits for a loop has them claimed later, in a
-//! sequence of their own, which must lie in its window: from the end of its claim to the start of
-//! the next claim of the sequence that claimed it, which that claim writes where it waits, or else
-//! to the end of the window of that sequence ([`run`], which says when a sequence is over). The
-//! cursor at the end of a sequence is compared with the end of its window once, there, and not at
-//! each claim. A pointee at the cursor is within the struct and claims nothing, so it never waits,
-//! which would give it a window without a claim. The pointee of a shared aim is checked with
-//! [`Shared`], in a check of its own over the same bytes ([`check_shared`]), where nothing is
-//! claimed and every window is all the bytes, and where its pointees wait for loops as others do.
-//! What is claimed shares no byte, so the claims bound the time of a check; a pointee at the cursor
-//! is within its struct, which no other pointee at that cursor shares; what other aims may reach
-//! takes its size from a budget ([`Input`]).
+//! The pointee of an aim at a stored place is claimed where it is found ([`Input::claim`]), so the
+//! pointees form a tree in the order of a copy, in the sequences and windows that [`run`] states.
+//! A pointee at the cursor is within the struct and claims nothing, so it never waits, which would
+//! give it a window without a claim. The pointee of a shared aim is checked with [`Shared`], in a
+//! check of its own over the same bytes ([`check_shared`]). [`Input`] says how the claims and a
+//! budget bound the time of a check.
 //!
 //! # Where a check fails
 //!
 //! A check returns where it found a part that is not valid, as its address, or null if every part
-//! that it checks is valid ([`Fault`]): a scalar, a pattern, an enum whose tag is the tag of no
-//! variant, a union none of whose fields fits, a struct one of whose rules does not hold or one of
-//! whose aims leads to no pointee that fits (out of the bytes, not aligned, of no size of its type,
-//! or before the end of the claims), or a pointee whose own pointees end past its window. Where a
-//! variant, a field or a pointee is not valid, it is the part within it that is not. The functions
-//! that check bytes turn the address into the place of [`Error::Validity`]. It is returned, not
+//! that it checks is valid ([`Fault`]): one of the parts that [`Error::Validity`] lists, where an
+//! aim that leads to no pointee that fits is one whose pointee is out of the bytes, not aligned, of
+//! no size of its type, or before the end of the claims. Where a variant, a field or a pointee is
+//! not valid, it is the part within it that is not. The functions that check bytes turn the address
+//! into the place of [`Error::Validity`]. It is returned, not
 //! written into [`Input`]: a check of a type without eager aims then reads and writes nothing of
 //! `Input`, which the optimizer drops, where a write on each failure made the check of an IPv6
 //! packet build it, 19 instructions more. Elements checked in blocks keep no address, so that a
@@ -134,30 +124,18 @@
 //!
 //! # The machine
 //!
-//! The machine that applies the operations ([`Machine`]) has a stack of 16 values and 8 variables.
-//! Each is a variable of the machine, not an element of an array, reached by a `match` whose cases
-//! are all values. The last case is the default case, because a `match` with one more case costs
-//! instructions. Once inlined, each slot of the stack is a local variable. An expression has at
-//! most 256 operations, and nests at most 4 walks. The derive says where an expression goes beyond
-//! a limit, and by how much, and [`check_ops`](layout::check_ops) checks the limits again. In a
-//! debug build, where nothing is inlined, each operation is a call.
+//! The stack and the variables of the [`Machine`] are fields reached by a `match` whose last case
+//! is the default one, since a `match` with one more case costs instructions. Once inlined, each
+//! slot is a local variable. In a debug build, where nothing is inlined, each operation is a call.
+//! [`check_ops`](layout::check_ops) checks the [limits of the
+//! evaluator](crate::reference::rules#limits-of-the-evaluator) again.
 //!
-//! The derive puts an [`Op::Shortcut`] after the left side of a `&&` or a `||`, and an [`Op::Then`]
-//! and an [`Op::Else`] before the branches of an `if`. They skip what follows when Rust would not
-//! compute it. `check_ops` checks that what they skip is exactly a right side or a branch, so that
-//! the stack has the same depth after it either way. So `protocol != 17 || be(..) == 0` holds for a
-//! packet that is not UDP, however short, and costs nothing more for it.
-//!
-//! What is not computed is told by an index (the `skip` of [`Machine`]). The operations before it
-//! are not applied. A `Shortcut` that decides sets the index past the right side. Where the
-//! operations are constants, so is the index on each path through the code, and the optimizer makes
-//! jumps of it. No test is left where nothing is skipped. The alternative, a flag on each value of
-//! the stack that tells whether it failed, makes every operation carry failures along, and computes
-//! the side of a `||` that is not needed.
-//!
-//! Nothing that is computed can be left out of the value of an expression, so its first failure is
-//! its failure: the evaluator stops there, and what follows is compiled knowing that nothing
-//! failed.
+//! What an [`Op::Shortcut`], an [`Op::Then`] or an [`Op::Else`] leaves out is told by an index (the
+//! `skip` of [`Machine`]). Where the operations are constants, so is the index on each path through
+//! the code, and the optimizer makes jumps of it, with no test where nothing is skipped. A flag on
+//! each value of the stack that tells whether it failed would make every operation carry failures
+//! along, and compute the side of a `||` that is not needed. The first failure is the failure of
+//! the expression, so what follows it is compiled knowing that nothing failed.
 
 use core::{marker::PhantomData, mem::MaybeUninit};
 

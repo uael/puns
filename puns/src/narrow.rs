@@ -71,23 +71,12 @@
 //!
 //! # Tests
 //!
-//! `narrow_tests.rs` tests that the narrowed evaluation is the one on `u128`, apart from the rest
-//! of the analysis:
-//!
-//! - Every binary operation, for every pair of ranges at the limits of 32, 64 and 128 bits and of
-//!   the halves, over values at their bounds and others, as on a target of 64 bits and of 32 bits.
-//!   Each is compared with the operation on `u128`. The result must be in the range that the
-//!   analysis gives, and what the analysis says cannot fail must not fail.
-//! - Random expressions, with variables, parts, reads and walks, where a walk is random, moves an
-//!   offset by what it reads, or carries two numbers in the halves of the state. Each expression is
-//!   evaluated over random and boundary bytes, narrowed and not, and both must have the same value
-//!   or fail alike.
-//!
-//! `tests/rules_are_rust.rs` compares rules at the limits of the widths, and walks, with Rust. The
-//! tests catch an analysis that does not test a carry, that takes no fixed point, or that does not
-//! join what follows a part. They also catch an analysis that is wrong about the range of a
-//! product, a remainder or a shift. The tests cannot catch a bound of `isize::MAX` taken too small,
-//! because no value of the tests is large enough to tell.
+//! `narrow_tests.rs` compares the narrowed evaluation with the one on `u128`, apart from the rest
+//! of the analysis, as its tests say, and `tests/rules_are_rust.rs` compares rules at the limits of
+//! the widths, and walks, with Rust. The tests catch an analysis that does not test a carry, that
+//! takes no fixed point, or that does not join what follows a part, and one that is wrong about the
+//! range of a product, a remainder or a shift. They cannot catch a bound of `isize::MAX` taken too
+//! small, because no value of the tests is large enough to tell.
 
 use crate::{
   layout::{self, MAX_OPS, Op, STACK, VARIABLES, Varint},

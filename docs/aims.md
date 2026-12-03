@@ -3,31 +3,16 @@
 With [aims][how_puns_decides#aims], a struct describes a self-relative pointer, as [`nearest`]
 stores them, or a region of its tail. `puns` checks the pointee of an eager aim with the struct, so
 that a safe method reads it without a check, and that of a lazy one when it is read. An aim
-([`layout::Aim`]) says three things:
+([`layout::Aim`]) says where the pointee is ([`layout::Start`]): at a *stored place*, the address
+of the struct plus an offset that an expression over the struct gives, or at the *cursor* of the
+tail of the struct, which moves to the end of each pointee placed there. It says how large the
+pointee is ([`layout::Extent`]), its size with its *metadata*, the length of its tail if it is
+unsized, and when it is checked ([`layout::Check`]): with the struct (*eager*), as a pointee at a
+stored place always is, or when it is read (*lazy*). The pages of these types give the details.
 
-- Where the pointee is ([`layout::Start`]). It is at a *stored place*, the address of the struct
-  plus an offset, or at the *cursor* of the tail of the struct. The offset is an `i128` in two's
-  complement that an expression over the struct gives, as for the self-relative pointers of
-  [`nearest`]. The cursor starts at the start of the tail, and moves to the end of each pointee
-  placed there, as for regions. The value of a pointee at the cursor is aligned for it by its offset
-  from the start of the struct, so that where a pointee is depends on the bytes, not on their
-  address.
-- How large it is ([`layout::Extent`]). Its size is the size of its value with its *metadata*, the
-  length of its tail if it is unsized, as `size_of_val` gives. The pointee stores its metadata, as
-  a length before its value or in its sized fields, or as nothing if it is sized. Or an expression
-  over the struct gives the length, as a wide pointer holds it. A pointee at the cursor may instead
-  have the length of a size in bytes, which an expression gives, or of what remains of the tail of
-  the struct, which cut the tail into regions.
-- When it is checked ([`layout::Check`]): with the struct (*eager*), or when it is read (*lazy*).
-  A pointee at a stored place is eager, since nothing but the bytes that hold the struct bounds
-  where it is, and a reference to the struct does not give them.
-
-The pointee is a [`Pointee`]: the value of a [`Pun`][trait-pun] type, or a [`Thin<T, M>`][`Thin`]. A
-`Thin<T, M>` stores the metadata of a pointer to `T` before it, as an `M`: the length of a list or a
-text, or nothing for a sized `T`. So a pointer of one format points at any `T` as a `Thin<T, M>`.
-The type of the pointee is named in the struct's hidden list of rules. A check reaches the checks of
-the pointee through that list, so a type that points at itself is checked by a recursive call. A
-read names the type that it returns through the same list.
+The pointee is a [`Pointee`]: the value of a [`Pun`][trait-pun] type, or a [`Thin<T, M>`][`Thin`],
+which stores the metadata of a pointer to `T` before it, as an `M`, so that a pointer of one format
+points at any `T`.
 
 ## Checking an aim
 

@@ -484,15 +484,11 @@ impl Spec {
   ///
   /// This is what a scalar declared by hand says when it is a `repr(transparent)` struct around a
   /// type of `core` that `rustc` gives a niche, as a stored integer that is never zero is a
-  /// `NonZero`. A type has the niches that the language and the standard library give it, or those
-  /// of its fields ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)), so the
-  /// niche of the scalar is the niche of `T`, in the bytes and the byte order of `T`, whatever the
-  /// scalar accepts. Without the `unstable` feature, `puns` assumes the layout of an enum of the
-  /// `Rust` representation only where it knows its niche ([What `puns`
-  /// assumes](crate::reference::layouts#what-puns-assumes)), so an `Option` of a scalar declared by
-  /// hand is a layout that Rust leaves to the compiler unless its `Spec` says what its bytes are. A
-  /// struct around a `u8` whose constructor keeps it from 1 to 5 is a `u8`, which has no niche, and
-  /// its `Option` has a tag.
+  /// `NonZero`. The niche of the scalar is then the niche of `T`, in the bytes and the byte order
+  /// of `T`, whatever the scalar accepts. Without it, and without the `unstable` feature, an
+  /// `Option` of the scalar is a layout that Rust leaves to the compiler ([What `puns`
+  /// assumes](crate::reference::layouts#what-puns-assumes)). A struct around a `u8` whose
+  /// constructor keeps it from 1 to 5 is a `u8`, which has no niche, and its `Option` has a tag.
   ///
   /// The alignment of `T` does not matter: a niche is a set of values, which `rustc` keeps through
   /// `repr(packed)` and `repr(transparent)`, so a `repr(C, packed)` struct around a `NonZero<i32>`
@@ -956,35 +952,15 @@ impl Stable {
 
 /// The identity of a type, which tells two types apart where their layouts are the same.
 ///
-/// A type has one layout in a program, but two types, however similar, may be laid out differently
-/// where Rust leaves the layout to the compiler (see "Layout is subject to change" in the
-/// documentation of `core::mem::offset_of!`). `Wrapper<u8, u8>` and `Wrapper<u8, i8>`, two
-/// instances of a generic struct of the `Rust` representation, may have their fields in different
-/// orders, as `-Zrandomize-layout` shows. Without the `unstable` feature, a layout that Rust leaves
-/// to the compiler proves only the same type, at the same place, and [The same
-/// type](crate::reference::layouts#the-same-type) says why, and which types have an identity.
-///
-/// Stable Rust cannot compare types in `const`, so an identity is a name, together with the
-/// identities of the parameters that make up the type. The derive names a type by its crate, as
-/// `rustc` tells the crates of a program apart, its name, the number of its derive in that
-/// compilation and the copy of the derive, in a literal that no path changes, and this crate names
-/// the types of `core` that it supports. The identity of an instance of a generic type that derives
-/// `Pun` has the identity of each of its type parameters (their `Pun::ID`, which needs no layout),
-/// and the value of each of its const parameters ([`Id::value`]), in order. Two identities are
-/// equal only if both are known, with the same name, length and parameters, except that a layout
-/// of `ManuallyDrop<T>`, which is the layout of `T`, is of the same type as `T` (`Id::equals`). As
-/// a parameter, `ManuallyDrop<T>` is another type than `T`. No parameter but a lifetime is left
-/// out, so two types with the same identity are the same type, but in the cases that [What the
-/// derive trusts](crate::reference::trust#the-identity-of-a-type-and-the-compiler) lists.
-///
-/// [`Id::NONE`] is the identity of a type that has none: a generic type that derives `Pun` with a
-/// type parameter that is not bounded by `Pun` where the derive sees it, a type that derives `Pun`
-/// where the derive cannot name its crate, `PhantomData`, or a `Scalar` implemented by hand. It is
-/// equal to no identity, not even itself, and neither is an identity with a parameter that has
-/// none. Where two parts whose layouts Rust leaves to the compiler have the same identity, the
-/// analysis still requires their layouts to be the same. Two pointees of the same identity are of
-/// one type: the same eager aim of the source proves the one of the target (`Aim::equals`) without
-/// a layout of the pointee.
+/// [The same type](crate::reference::layouts#the-same-type) says why `puns` gives a type an
+/// identity, what it is used for, and which types have one, and [The identity of a type and the
+/// compiler](crate::reference::trust#the-identity-of-a-type-and-the-compiler) how the derive names
+/// a type, and when two types may share one. This crate names the types of `core` that it supports.
+/// The identity of a parameter is its `Pun::ID`, which needs no layout, and that of a const
+/// parameter is [`Id::value`]. Two identities are equal only if both are known, with the same name,
+/// length and parameters, except that a layout of `ManuallyDrop<T>` is of the same type as `T`
+/// (`Id::equals`). [`Id::NONE`], the identity of a type that has none, is equal to no identity, not
+/// even itself, and neither is an identity with a parameter that has none.
 #[doc(hidden)]
 #[derive(Copy, Clone, Debug)]
 pub struct Id {
@@ -1164,11 +1140,10 @@ pub(crate) enum Kind {
 /// whose value tells the variant, and each [`Variant`] has its tags and a struct of its fields.
 /// Where Rust specifies the representation of the enum, the tag is where the representation puts
 /// it. With the `Rust` representation, it is where `rustc` put it, as `#[derive(Pun)]` finds it by
-/// experiments in const evaluation. There it is either a direct tag or a *niche*: a scalar among
-/// the fields of one variant, whose valid values are the tags of that variant, and whose other
-/// values are the tags of the other variants. That variant has several tags, and holds the tag in
-/// its fields. With the `Rust` representation, a variant that holds an [uninhabited] type has no
-/// tag, since no value of it exists.
+/// experiments in const evaluation: a direct tag or a
+/// [niche](crate::reference::layouts#what-puns-assumes), and then the variant whose fields hold it
+/// has several tags, and a variant that holds an [uninhabited] type has none, since no value of it
+/// exists.
 ///
 /// A union of `repr(C)` is an enum without a tag whose variants are its fields, each at offset 0.
 /// A target union is one of its fields, while a source union may hold any bytes
@@ -2007,15 +1982,11 @@ impl Layout {
     (pin::<Aim>, pin::<Start>, pin::<Extent>, pin::<Check>);
 
   /// Ties the field of an eager aim to the [`InPlace<T>`] of this crate, where `T` is the type of
-  /// the field in the layout, for `#[derive(Pun)]`: the function that the derive never calls
-  /// (`item` of `homes`) gives it a `&mut` to a pointer to the field, which compiles only if the
-  /// field is an `InPlace<T>`, since a `&mut` to a raw pointer admits no coercion.
-  ///
-  /// The derive names this function through `Layout`, which the type of [`Pun::LAYOUT`] fixes in an
-  /// implementation of the `Pun` of this crate, and not through a path of the crate that
-  /// `#[pun(crate = ..)]` names, which could make `InPlace<T>` another type for some `T`. So the
-  /// field of an eager aim of a `Pun` type is the `InPlace` that no safe code makes, for the `T` of
-  /// each instance, as the `# Safety` of `Pun` requires of a type with an eager aim.
+  /// the field in the layout, for `#[derive(Pun)]`, as [The generated
+  /// code](crate::reference::trust#the-generated-code) says: the function that the derive never
+  /// calls (`item` of `homes`) gives it a `&mut` to a pointer to the field. The derive names it
+  /// through `Layout`, which the type of [`Pun::LAYOUT`] fixes, not through the path that
+  /// `#[pun(crate = ..)]` names.
   ///
   /// [`InPlace<T>`]: crate::InPlace
   /// [`Pun::LAYOUT`]: crate::Pun::LAYOUT
@@ -3257,11 +3228,8 @@ impl Layout {
   /// Returns the same layout, as that of a struct or tuple of the `Rust` representation packed to
   /// `pack`, or `usize::MAX` if it is not packed, for `#[derive(Pun)]`.
   ///
-  /// Rust says only that each field of such a struct is at a multiple of its alignment, and that
-  /// the fields do not overlap. `rustc` places the fields one after another, each at the first
-  /// offset its alignment allows, in an order of its choosing, and `-Zrandomize-layout` draws the
-  /// order of the fields of a struct at random, though not of a tuple. The layout records what is
-  /// the same in every order:
+  /// The layout records what is the same in every order of the fields ([How `rustc` places
+  /// fields](crate::reference::what_puns_relies_on#how-rustc-places-fields)):
   ///
   /// - The whole layout, if every order makes the same bytes and no rule reads the bytes by offset.
   ///   This is so if one field has a size, which is then at offset 0. It is also so if the struct
@@ -3272,10 +3240,8 @@ impl Layout {
   ///   rounded up to its alignment. A rule names fields, so `a < b` holds for different bytes in
   ///   another order.
   /// - Otherwise, the size, if every order gives the size that `rustc` chose, and whether every
-  ///   byte is initialized in every order. Orders are tried for up to 6 fields that have a size or
-  ///   an alignment greater than 1. With more, the size counts as the same only if the fields need
-  ///   no padding in any order. [Bounds of the
-  ///   analysis](crate::reference::limits#bounds-of-the-analysis) lists this bound.
+  ///   byte is initialized in every order, within the bound on orders of [Bounds of the
+  ///   analysis](crate::reference::limits#bounds-of-the-analysis).
   ///
   /// # Panics
   ///
@@ -6312,11 +6278,11 @@ pub enum Rule {
 ///
 /// The type of the pointee is a [`Pointee`](crate::Pointee): a [`Pun`](crate::Pun) type, or a
 /// [`Thin`](crate::Thin), which stores the length of its value before it. It is named by the item
-/// of the rule in the hidden list `Pun::Rules`, through which the validation reaches the checks of
-/// the pointee, so that a type that points at itself, as a list of pairs does, is checked by a
-/// recursive call of the same function. A layout cannot hold itself, so an aim records the size,
-/// the alignment and the identity of its pointee (`Pun::ID`, made without a layout) instead of its
-/// layout.
+/// of the rule in the hidden list `Pun::Rules`, through which a read names the type that it
+/// returns, and the validation reaches the checks of the pointee, so that a type that points at
+/// itself, as a list of pairs does, is checked by a recursive call of the same function. A layout
+/// cannot hold itself, so an aim records the size, the alignment and the identity of its pointee
+/// (`Pun::ID`, made without a layout) instead of its layout.
 ///
 /// A pointee must be of a type that its extent applies to, which [`Aim::new`] asserts: what a
 /// pointee stores is its length only if it is sized, a `Thin`, or a struct whose `size` or `len`
@@ -6389,7 +6355,8 @@ pub enum Start {
   Stored(&'static [Op]),
   /// At the cursor of the struct: where the pointee of the aim at the cursor before it ends, or the
   /// start of the tail of the struct for the first one. The value is aligned for the pointee by its
-  /// offset from the start of the struct, with what the pointee stores before it right before it.
+  /// offset from the start of the struct, so that where it is depends on the bytes, not on their
+  /// address, with what the pointee stores before it right before it.
   /// The pointee is checked as the [`Check`] says.
   Next(Check),
 }
@@ -6456,9 +6423,8 @@ pub enum Check {
   /// With the struct that holds it: a check of the struct finds the pointee, and checks it in the
   /// bytes that the check reads, recursively. A pointee whose place or size does not fit in them,
   /// or that is not valid, makes the struct invalid. A reference to the struct is then a reference
-  /// to a valid pointee, which code may read without a check. So no function of `puns` makes a
-  /// value that holds an eager aim, nor gives a `&mut` to one, and only the same aim at the same
-  /// place of a source, of a pointee of the same identity, proves one.
+  /// to a valid pointee, which code may read without a check ([Eager
+  /// aims](crate::reference::soundness#eager-aims)).
   Eager,
   /// When it is read: what reads the pointee checks it then. The pointee must fit in the tail of
   /// the struct, since the next one starts where it ends. Where the struct does not keep to this,

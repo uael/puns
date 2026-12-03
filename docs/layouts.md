@@ -38,9 +38,9 @@ compiling: a compiler that lays one out otherwise makes it fail to compile, rath
 a pun does.
 
 Layout independence assumes that the compiler places the fields of a struct as `rustc` does ([How
-`rustc` places fields][what_puns_relies_on#how-rustc-places-fields]). Under another placement, a pun
-could only fail to compile. It also assumes that two types that derive `Pun` have two identities
-([The identity of a type and the compiler][trust-identity]).
+`rustc` places fields][what_puns_relies_on#how-rustc-places-fields]). It also assumes that two
+types that derive `Pun` have two identities ([The identity of a type and the
+compiler][trust-identity]).
 
 Layout independence holds of a pun, which is a function and a pair, not of a type: of the rows of
 `(bool, u8)` below, some are proven and some refused. It does not cover the message of a refusal,

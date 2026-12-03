@@ -780,14 +780,10 @@ pub unsafe trait Pun {
   /// need its own layout to make the layout of that instance.
   #[doc(hidden)]
   const ID: layout::Id = Self::LAYOUT.id;
-  /// Whether `core` guarantees that `Option<Self>` is `Self`, with `None` as all-zero bytes. That
-  /// is so when `Self` is a `NonZero` integer, or a `repr(transparent)` struct around one
-  /// ("Representation" in the documentation of `core::option`). The layout of `Option<Self>` is
-  /// then the same from one compiler version to the next, and so is the layout of `Result<Self, E>`
-  /// and `Result<E, Self>` where `E` has size 0 and alignment 1 ("Representation" in
-  /// `core::result`). For any other `Self`, their layouts are those that `puns` assumes of an enum
-  /// of the `Rust` representation, where that assumption applies. Elsewhere, they need the
-  /// `unstable` feature (the module `std_enums`).
+  /// Whether `core` guarantees that `Option<Self>` is `Self`, with `None` as all-zero bytes, and so
+  /// the layouts of `Option` and `Result` that the rows of [What Rust
+  /// documents](crate::reference::what_puns_relies_on#what-rust-documents) list. For any other
+  /// `Self`, their layouts are as the module `std_enums` says.
   #[doc(hidden)]
   const NULL_OPTIMIZED: bool = false;
 }
