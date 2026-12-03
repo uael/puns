@@ -1,46 +1,39 @@
 //! Run-time checks of what the analysis could not prove.
 //!
-//! The `try_` and `from_` functions recurse over types, not over values, in `const fn`s, through
-//! associated types: the element of an array, the list of the fields of a struct. Each call is an
-//! instance of its own, in which the layout of the type and the marks of the analysis are
-//! constants. Each check sits behind an `if const { .. }` on the marks. A check that is not marked
-//! is not compiled, so a part that the analysis proved reaches code generation only where it
-//! shares a check with a part that it did not prove ([What a check
-//! reads](crate::analysis#what-a-check-reads)). A marked check of a scalar is a load and a
-//! comparison. A marked check of a pattern, an enum or a rule runs the automaton, reads the tag, or
-//! computes the rule, with its checksums and walks. `examples/codegen.rs` records the machine code
-//! that this gives.
+//! The `try_` and `from_` functions recurse over types, not values, in `const fn`s, through
+//! associated types (an array's element, a struct's list of fields). Each call is an instance of
+//! its own, in which the type's layout and the analysis's marks are constants, and each check sits
+//! behind an `if const { .. }` on the marks. An unmarked check is not compiled, so a proven part
+//! reaches code generation only where it shares a check with an unproven one ([What a check
+//! reads](crate::analysis#what-a-check-reads)). A marked scalar is a load and a comparison; a
+//! marked pattern, enum or rule runs the automaton, reads the tag, or computes the rule with its
+//! checksums and walks. `examples/codegen.rs` records the machine code.
 //!
-//! `from_head` turns the value of a `size` or `len` rule into a number of elements in a `usize`.
-//! There, the optimizer knows that the value of a field fits a `usize`.
+//! `from_head` turns the value of a `size` or `len` rule into a count of elements in a `usize`,
+//! where the optimizer knows that a field's value fits a `usize`.
 //!
 //! # Aims
 //!
-//! A rule of a struct may be an aim ([`layout::Aim`]), whose pointee type is the `Pointee` of its
-//! item in `Pun::Rules`. [`check_rules`] checks each aim in the order of the rules
-//! ([`check_listed`]): it places the pointee at the cursor of the tail ([`check_next`],
-//! [`cursor_step`]) or within the bytes that the check reads ([`Input`], [`find_stored`],
-//! [`stored_at`]), and, if the aim is eager, checks what the pointee stores before its value,
-//! measures the value with its length ([`measure`]), and checks it ([`check_value`]) with
-//! [`validate`], which checks the eager aims of the pointee in turn. An aim at a stored place is
-//! eager. A lazy aim, at the cursor, requires that its pointee fits in the tail.
+//! A struct's rule may be an aim ([`layout::Aim`]), whose pointee type is the `Pointee` of its item
+//! in `Pun::Rules`. [`check_rules`] checks the aims in the order of the rules ([`check_listed`]).
+//! It places a pointee at the tail's cursor ([`check_next`], [`cursor_step`]) or within the bytes
+//! that the check reads ([`Input`], [`find_stored`], [`stored_at`]). For an eager aim, it checks
+//! what the pointee stores before its value, measures the value by its length ([`measure`]), and
+//! checks it ([`check_value`]) with [`validate`], which checks the pointee's own eager aims. An aim
+//! at a stored place is eager; a lazy aim, at the cursor, requires its pointee to fit in the tail.
 //!
-//! The `try_` and `from_` functions check a pointee in place, nested in the check of the value that
-//! holds its aim, bounded by the bytes and by the parts of the layouts that [`Input`] counts
-//! ([`AIM_PARTS`]), which bound the stack. A pointee whose type holds an eager aim, and has an
-//! identity, is handed over to a loop of its type ([`run`]) where the check in place would stop for
-//! its parts, where it is a link of a chain nested past [`IN_PLACE`] parts, and where a check in a
-//! `const` would not leave room for that loop ([`in_place`], [`check_value`], [`waits`]): the check
-//! goes on in one pass over the bytes, from where it stands, with one frame for each type on the
-//! path, whatever the data. In the value of a loop, every such pointee waits for a loop: the first
-//! pointee of its type is the next one that the loop checks, and the others wait in entries, a list
-//! for each loop; a pointee whose type has a loop lower on the path waits for that loop
-//! ([`Loops::wait_below`]). So a chain takes no entry, a tree takes entries as it is deep, and data
-//! that alternates types takes the frames of their loops. The pointees that hold no eager aim,
-//! those of a type without an identity, and those that find no entry are checked in place: a type
-//! without an identity that points at itself is checked by a recursive call of the same instance,
-//! and stops at [`AIM_PARTS`]. A pointee that holds no eager aim, or an empty slice, takes no
-//! parts, since it nests no other pointee.
+//! A pointee is checked in place, nested in the check of the value that holds its aim, within the
+//! bytes and the layout parts that [`Input`] counts ([`AIM_PARTS`]), which bound the stack.
+//! [`check_value`] says where a pointee whose type holds an eager aim and has an identity goes to
+//! a loop of its type instead ([`run`]), which goes on in one pass over the bytes, from where it
+//! stands, with one frame per type on the path, whatever the data. In a loop's value, every such
+//! pointee waits: the first of its type is the loop's next value, the others wait in entries, one
+//! list per loop, and one whose type has a loop lower on the path waits for that loop
+//! ([`Loops::wait_below`]). So a chain takes no entry, a tree takes entries as deep as it is, and
+//! data that alternates types takes the frames of their loops. Pointees without an eager aim, of a
+//! type without an identity, or that find no entry are checked in place; a type without an
+//! identity that points at itself recurses in the same instance and stops at [`AIM_PARTS`]. A
+//! pointee without an eager aim, or an empty slice, nests no pointee, so it takes no parts.
 //!
 //! The pointee of an aim at a stored place is claimed where it is found ([`Input::claim`]), so the
 //! pointees form a tree in the order of a copy, in the sequences and windows that [`run`] states.
@@ -51,91 +44,78 @@
 //!
 //! # Where a check fails
 //!
-//! A check returns where it found a part that is not valid, as its address, or null if every part
-//! that it checks is valid ([`Fault`]): one of the parts that [`Error::Validity`] lists, where an
-//! aim that leads to no pointee that fits is one whose pointee is out of the bytes, not aligned, of
-//! no size of its type, or before the end of the claims. Where a variant, a field or a pointee is
-//! not valid, it is the part within it that is not. The functions that check bytes turn the address
-//! into the place of [`Error::Validity`]. It is returned, not
-//! written into [`Input`]: a check of a type without eager aims then reads and writes nothing of
-//! `Input`, which the optimizer drops, where a write on each failure made the check of an IPv6
-//! packet build it, 19 instructions more. Elements checked in blocks keep no address, so that a
-//! block has no branch, and a block that fails is checked again one element at a time.
+//! A check returns the address of the part that it found not valid, or null if every part that it
+//! checks is valid ([`Fault`]). That part is one that [`Error::Validity`] lists, the innermost one
+//! within a variant, a field or a pointee. An aim that leads to no pointee that fits is one whose
+//! pointee is out of the bytes, not aligned, of no size of its type, or before the end of the
+//! claims. The functions that check bytes turn the address into the place of [`Error::Validity`].
+//! The address is returned rather than written into [`Input`], so a check of a type without eager
+//! aims touches nothing of `Input`, which the optimizer drops: a write on each failure made the
+//! check of an IPv6 packet build it, 19 instructions more. Elements checked in blocks keep no
+//! address, so that a block has no branch ([`validate_elems`]).
 //!
 //! [`Error::Validity`]: crate::Error::Validity
 //!
 //! # The stack of a check
 //!
-//! A check nests the frames of the validation of each pointee that it checks in place in those of
-//! the value that points at it, and the frames of each loop in those of the value whose pointee
-//! started it, so its stack grows with the parts of the layouts that it nests, which [`AIM_PARTS`]
-//! bounds in place, and again in each loop, and with the size of those frames. In a build without
-//! optimizations, a frame holds every local of its function, and of each function inlined into it,
-//! while the functions that it calls run. So the functions on that path ([`validate`],
-//! [`validate_fields`], [`validate_variants`], [`check_listed`] and the check of an aim) hold no
-//! copy of a layout, a field or a rule: they take what they need from constants, and the checks
-//! that read a layout ([`validate_scalar`], [`validate_pattern`], [`tag_of`],
-//! [`validate_restricted`], [`has_tag`]) and every function that they inline are functions of their
-//! own without optimizations (`cfg_attr(not(debug_assertions), inline(always))`), whose frames are
-//! on the stack only while they run. With optimizations, they are all inlined, but the first loop
-//! of a check, which holds the entries of the loops ([`start`]), so that a check that takes no loop
-//! does not hold them. [`AIM_PARTS`] gives the figures.
+//! A check nests the frames of each pointee that it checks in place in those of the value that
+//! points at it, and the frames of each loop in those of the value whose pointee started it. So its
+//! stack grows with the layout parts that it nests and with the size of those frames. Without
+//! optimizations, a frame holds every local of its function, and of the functions inlined into it,
+//! while its callees run. So the functions on that path ([`validate`], [`validate_fields`],
+//! [`validate_variants`], [`check_listed`] and the check of an aim) hold no copy of a layout, a
+//! field or a rule, and take what they need from constants. The checks that read a layout
+//! ([`validate_scalar`], [`validate_pattern`], [`tag_of`], [`validate_restricted`], [`has_tag`]),
+//! with all that they inline, are functions of their own without optimizations
+//! (`cfg_attr(not(debug_assertions), inline(always))`), whose frames are on the stack only while
+//! they run. With optimizations, all are inlined but the first loop of a check ([`start`]).
+//! [`AIM_PARTS`] gives the figures.
 //!
-//! In a `const`, each call is a frame of evaluation, of which Rust allows 128 by default
-//! (`recursion_limit`), and a check takes only pointees of alignment 1, since it cannot read an
-//! address ([`aligned`]). The frames of the check of each value in place are a constant of its type
-//! ([`level`]), as are those of the loop that checks the next one ([`looped`]) and those of the
-//! deepest calls of the check of that one ([`frames`]): the validation counts them from the lists
-//! of its types, as it goes down them. A pointee of alignment 1 waits for the loop of its type
-//! where the next value in place would leave no room for these ([`in_place`]), so that a check of
-//! data whose pointees that hold eager aims are of one type stays within [`FRAMES`], less
-//! [`CALLER`], whatever its depth. So that a value in place takes few frames, [`check_value`] calls
-//! [`validate`] itself, and [`check_listed`] calls the check of an aim. `tests/frames.rs` of
-//! `puns-model` compares these counts with the frames that `rustc` counts.
+//! In a `const`, each call is a frame of evaluation, of which Rust allows [`FRAMES`]. The
+//! validation counts the frames of a check from the lists of its types ([`level`], [`looped`],
+//! [`frames`]), and a pointee waits for its type's loop before the next value in place would leave
+//! no room for it ([`in_place`]). So a check of data whose pointees with eager aims are of one type
+//! stays within [`FRAMES`], less [`CALLER`], at any depth. To keep a value in place to few frames,
+//! [`check_value`] calls [`validate`] itself, and [`check_listed`] calls the check of an aim.
+//! `tests/frames.rs` of `puns-model` compares these counts with those of `rustc`.
 //!
-//! What reads a pointee finds it as the check does: [`region_at`] takes the same steps of the
-//! cursor ([`cursor_step`]), which truncate rather than fail, [`pointer_at`] and [`value_of`]
-//! evaluate where a pointee at a stored place is, and [`own_length`] reads the length that a
-//! pointee stores: a `Thin` before its value, or a value in its sized fields, over which the check
-//! and the read evaluate it alike (`Layout::stores_length`).
+//! What reads a pointee finds it as the check does ([`region_at`], [`pointer_at`], [`value_of`],
+//! [`own_length`]).
 //!
 //! # No interpreter
 //!
-//! Every operation of every rule is applied by an instance of a function of its own ([`steps`]), in
-//! which the operation is a constant. What is compiled is the arithmetic of the expression and the
-//! loop of each walk, never a `match` on operations at run time.
+//! Each operation of each rule is applied by an instance of a function of its own ([`steps`],
+//! [`walk`]), in which the operation is a constant and the only one compiled. What is compiled is
+//! the arithmetic of the expression and the loop of each walk, never a `match` on operations at
+//! run time.
 //!
-//! The derive writes the rules of a struct that have an expression or are aims as a list at the
-//! type level (`Pun::Rules`, `RuleAt<RULE, EXPR, NEXT, POINTEE, EXTENT>`, where `POINTEE` is the
-//! type of the pointee of an aim, and `EXTENT` the length or the size of that pointee where the aim
-//! gives one). It writes the operations of each rule as a balanced tree (`steps::One<I>`,
-//! `steps::Two<A, B>`), and a walk as `steps::Walk<I, COND, NEXT>`, whose two expressions are trees
-//! of their own at any depth. The recursions down a tree are as deep as the logarithm of the number
-//! of operations. Because the list is a type, a struct without rules costs nothing more to compile.
+//! The derive writes the rules of a struct that have an expression or are aims as a list of types
+//! (`Pun::Rules`, `RuleAt<RULE, EXPR, NEXT, POINTEE, EXTENT>`, where `POINTEE` is an aim's pointee
+//! type and `EXTENT` the pointee's length or size where the aim gives one). The operations of a
+//! rule are a balanced tree (`steps::One<I>`, `steps::Two<A, B>`), so that a recursion down it is
+//! as deep as the logarithm of their number, and a walk is `steps::Walk<I, COND, NEXT>`, whose two
+//! expressions are trees of any depth. Since the list is a type, a struct without rules costs
+//! nothing more to compile.
 //!
-//! Nothing that a list says is trusted. Where a list is used, it is checked against the layout
-//! ([`listed`], [`covers`]). Every rule with an expression must be listed once and in order, with
-//! every operation of each, and with a walk exactly where the expression has one. The functions
-//! name every part of the tree whatever its kind. Where a part is not a walk, they name the
-//! expression that it is in again, which adds nothing new.
-//! [`Machine::apply`](layout::Machine::apply) never sees a walk. `from_head` also finds a `size` or
-//! `len` rule of the last field through the types (`Fields::Last`), and checks that it is the
-//! layout's.
+//! Nothing that a list says is trusted: where it is used, it is checked against the layout
+//! ([`listed`], [`steps`], [`walk`], [`length`]). The functions name every part of the tree; a
+//! part that is not a walk names again the expression that it is in, which adds nothing.
+//! [`Machine::apply`](layout::Machine::apply) never sees a walk.
 //!
 //! # The machine
 //!
 //! The stack and the variables of the [`Machine`] are fields reached by a `match` whose last case
-//! is the default one, since a `match` with one more case costs instructions. Once inlined, each
-//! slot is a local variable. In a debug build, where nothing is inlined, each operation is a call.
+//! is the default, since one more case costs instructions. Once inlined, each slot is a local
+//! variable; in a debug build, nothing is inlined, and each operation is a call.
 //! [`check_ops`](layout::check_ops) checks the [limits of the
 //! evaluator](crate::reference::rules#limits-of-the-evaluator) again.
 //!
-//! What an [`Op::Shortcut`], an [`Op::Then`] or an [`Op::Else`] leaves out is told by an index (the
-//! `skip` of [`Machine`]). Where the operations are constants, so is the index on each path through
-//! the code, and the optimizer makes jumps of it, with no test where nothing is skipped. A flag on
-//! each value of the stack that tells whether it failed would make every operation carry failures
-//! along, and compute the side of a `||` that is not needed. The first failure is the failure of
-//! the expression, so what follows it is compiled knowing that nothing failed.
+//! An index (the `skip` of [`Machine`]) tells what an [`Op::Shortcut`], an [`Op::Then`] or an
+//! [`Op::Else`] leaves out. With constant operations, the index is constant on each path through
+//! the code, so the optimizer makes jumps of it, with no test where nothing is skipped. A flag of
+//! failure on each value of the stack would carry failures through every operation, and compute
+//! the side of a `||` that is not needed. The first failure is the expression's, so what follows it
+//! is compiled knowing that nothing failed.
 
 use core::{marker::PhantomData, mem::MaybeUninit};
 
@@ -156,21 +136,20 @@ pub trait Checks {
   /// The leaves to check (scalars, patterns, enums, unions and rules), by index in the target.
   const MARKS: Marks;
   /// The type of the pointees of the loop ([`run`]) whose value this checks, or
-  /// [`PointeeType::NONE`], which is no type: a pointee of that type waits for the loop
-  /// ([`waits`]).
+  /// [`PointeeType::NONE`]: a pointee of that type waits for the loop ([`waits`]).
   const LOOP: PointeeType = PointeeType::NONE;
   /// The type of the pointee whose value this checks in place ([`InPlace`]), or
   /// [`PointeeType::NONE`]: a pointee of that type within it is nested in a value of its type.
   const MARK: PointeeType = PointeeType::NONE;
-  /// Whether this checks a value within the pointee of a shared aim ([`Shared`]), where nothing is
-  /// claimed, a constant so that no other check compiles the test.
+  /// Whether this checks a value within what a shared aim reaches ([`Shared`]), where nothing is
+  /// claimed: a constant, so that no other check compiles the test.
   const SHARED: bool = false;
   /// What checks every part, in the same loop: an enum, a union, a pointee that holds an eager
   /// aim, and what a pointee stores before its value. An associated type, so that only its
-  /// instances are compiled: a choice by a constant compiles both.
+  /// instances are compiled, where a choice by a constant compiles both.
   type Whole: Checks;
-  /// What checks the values of the loop of the type `Q` ([`run`]) that a pointee of that type,
-  /// found by this check, starts: [`Looped<Q>`], which claims, or, within what a shared aim
+  /// What checks the values of the loop of the type `Q` ([`run`]) that a pointee of that type
+  /// found by this check starts: [`Looped<Q>`], which claims, or, within what a shared aim
   /// reaches, [`Looped<Q, true>`], which claims nothing. An associated type, as `Whole` is.
   type Loop<Q: ?Sized + Pointee>: Checks;
 }
@@ -235,26 +214,25 @@ pub const VALID: Fault = core::ptr::null();
 
 /// Returns where a part of the `T` at `ptr` that `C` marks is not valid ([`Fault`]).
 ///
-/// `P` is where `T` is in the target, which tells the indexes of its leaves. Parts that `C` does
-/// not mark are not checked, and their checks are not compiled. An enum and a union are checked
-/// as a whole once one of their leaves is marked.
+/// `P` is the place of `T` in the target, which gives the indexes of its leaves. Unmarked parts
+/// are not checked, and their checks are not compiled. An enum or a union is checked whole once
+/// one of its leaves is marked.
 ///
 /// # Safety
 ///
 /// The caller must ensure that:
 ///
 /// - `ptr` is valid for reads of a `T`. It need not be aligned.
-/// - Every byte that a check marked by `C` reads is initialized. A marked scalar reads its own
-///   bytes. A marked pattern reads its tail. An enum with a marked leaf reads its tag and what the
-///   checks of the fields of the variant of that tag read, which check every part. A union with a
-///   marked leaf reads what the checks of its fields read, which check every part, for each field
-///   in order up to the first that accepts the value. Nothing is read of a variant, or of a field
-///   of a union, that has no value. A struct whose rules are
-///   marked reads the fields that its rules load and, if one of its rules reads bytes by offset
-///   ([`Layout::rules_read_bytes`]), all of its bytes, padding included.
+/// - Every byte that a check marked by `C` reads is initialized. A marked scalar reads its bytes,
+///   and a marked pattern its tail. An enum with a marked leaf reads its tag and what the checks
+///   of the fields of that tag's variant read, which check every part. A union with a marked leaf
+///   reads what the checks of its fields read, which check every part, field by field up to the
+///   first that accepts the value. Nothing is read of a variant, or a union field, that has no
+///   value. A struct whose rules are marked reads the fields that its rules load and, if a rule
+///   reads bytes by offset ([`Layout::rules_read_bytes`]), all its bytes, padding included.
 ///
-/// It is inlined where the compiler can: the check of eager aims calls it once for each pointee,
-/// and that call of its own made the check of a tree of pointers about 13% slower.
+/// It is inlined where the compiler can: the check of eager aims calls it once per pointee, and a
+/// call of its own made the check of a tree of pointers about 13% slower.
 ///
 /// [`Layout::rules_read_bytes`]: layout::Layout::rules_read_bytes
 #[cfg_attr(not(debug_assertions), inline)]
@@ -372,15 +350,13 @@ const unsafe fn validate_pattern<T: ?Sized + Pun>(ptr: *const T) -> bool {
   }
 }
 
-/// Returns where the enum at `ptr` is not valid ([`Fault`]): the enum, if it has the tag of none
-/// of its variants, or else where the fields of that variant are not.
-///
-/// Every part of the variant is checked, since nothing is known of what is in an enum.
+/// Returns where the enum at `ptr` is not valid ([`Fault`]): the enum, if its tag is that of no
+/// variant, or else where the fields of that variant are not. Every part of the variant is
+/// checked, since nothing is known of what is in an enum.
 ///
 /// # Panics
 ///
-/// Panics if the tag of the layout of `T` is not a scalar, as [`tag_of`] does. No layout made by
-/// this crate has such a tag.
+/// Panics as [`tag_of`] does.
 ///
 /// # Safety
 ///
@@ -388,8 +364,8 @@ const unsafe fn validate_pattern<T: ?Sized + Pun>(ptr: *const T) -> bool {
 ///
 /// - `ptr` is valid for reads of a `T`. It need not be aligned.
 /// - `T` is an enum.
-/// - The tag of the enum is initialized, and so is every byte that the checks of the fields of that
-///   tag's variant read, which check every part.
+/// - The tag of the enum is initialized, and so is every byte that the checks of the fields of
+///   that tag's variant read, which check every part.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn validate_enum<C: Checks, T: ?Sized + Pun>(
   ptr: *const T,
@@ -436,12 +412,12 @@ const unsafe fn tag_of<T: ?Sized + Pun>(ptr: *const T) -> u128 {
   unsafe { load(ptr.cast::<u8>().add(offset), size, endian) }
 }
 
-/// Returns where the fields of the variant of tag `tag`, among `V` and the ones after it, are not
+/// Returns where the fields of the variant of tag `tag`, among `V` and those after it, are not
 /// valid in the enum at `ptr` ([`Fault`]).
 ///
-/// Returns the enum if no such variant has the tag. A variant whose tag is a range of values (the
-/// variant of a niche) has the tag if `tag` is in that range. Returns the enum too, without reading
-/// anything, if the variant that has the tag has no value, because one of its fields has none.
+/// Returns the enum if no such variant has the tag, which a niche variant has if `tag` is in its
+/// range of values, or, without reading anything, if that variant has no value, since one of its
+/// fields has none.
 ///
 /// # Safety
 ///
@@ -449,8 +425,8 @@ const unsafe fn tag_of<T: ?Sized + Pun>(ptr: *const T) -> u128 {
 ///
 /// - `ptr` is valid for reads of a `T`.
 /// - `V` is `T::Variants`, or a list that `Variants::Next` reaches from it.
-/// - If a variant that has values has the tag `tag`, every byte that the checks of its fields read,
-///   which check every part, is initialized.
+/// - If a variant that has values has the tag `tag`, every byte that the checks of its fields
+///   read, which check every part, is initialized.
 const unsafe fn validate_variants<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   tag: u128,
@@ -480,10 +456,9 @@ const unsafe fn validate_variants<C: Checks, T: ?Sized + Pun, V: Variants>(
   }
 }
 
-/// Returns whether the variant `V` has the tag `tag`: its `TAG`, or, for the variant of a niche or
-/// one that no value is, one of its `RANGES`. In a function of its own, so that the ranges are no
-/// local of [`validate_variants`] while the fields of a variant are checked, in a build without
-/// optimizations.
+/// Returns whether the variant `V` has the tag `tag`: its `TAG`, or, for a niche variant or one
+/// that no value is, one of its `RANGES`. Out of line without optimizations, so that the ranges
+/// are no local of [`validate_variants`] while the fields of a variant are checked.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const fn has_tag<V: Variants>(tag: u128) -> bool {
   match (const { V::TAG }, const { V::RANGES }) {
@@ -518,9 +493,8 @@ const fn inhabited<F: Fields>() -> bool {
   }
 }
 
-/// Returns whether the union at `ptr` is a valid value of one of its fields, `V` or one after it.
-///
-/// Each field of a union is a variant of one field in its layout.
+/// Returns whether the union at `ptr` is a valid value of one of its fields, `V` or one after it,
+/// each a variant of one field in its layout.
 ///
 /// # Safety
 ///
@@ -528,11 +502,11 @@ const fn inhabited<F: Fields>() -> bool {
 ///
 /// - `ptr` is valid for reads of a `T`. It need not be aligned.
 /// - `V` is `T::Variants`, or a list that `Variants::Next` reaches from it.
-/// - Every byte that the checks of `V` and of the fields after it read, which check every part,
-///   is initialized, for the fields that have values, up to the first field that accepts the
-///   value at `ptr`. The analysis establishes it for the fields up to the first that the source
-///   proves whatever safe code writes, which accepts every value of the source, or for every field
-///   if none does ([Enums and unions](crate::analysis#enums-and-unions)).
+/// - Every byte that the checks of `V` and of the fields after it read, which check every part, is
+///   initialized, for the fields that have values, up to the first that accepts the value at
+///   `ptr`. The analysis establishes it for the fields up to the first that the source proves
+///   whatever safe code writes, which accepts every value of the source, or for every field if
+///   none does ([Enums and unions](crate::analysis#enums-and-unions)).
 const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   input: &mut Input,
@@ -556,10 +530,10 @@ const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
 
 /// Returns where a part that `C` marks of the `len` elements at `ptr` is not valid ([`Fault`]).
 ///
-/// Elements whose checks are a few comparisons are checked in blocks of as many elements as fit in
-/// 64 bytes ([`Layout::block`](layout::Layout::block)), without a branch within a block, and a
-/// block that fails is checked again one element at a time, to find where. The result is the same
-/// as one element at a time.
+/// Elements whose checks are a few comparisons are checked in blocks of as many as fit in 64 bytes
+/// ([`Layout::block`](layout::Layout::block)), without a branch within a block. A block that fails
+/// is checked again one element at a time, to find where, so the result is that of one element at
+/// a time.
 ///
 /// # Safety
 ///
@@ -610,10 +584,8 @@ const unsafe fn validate_elems<C: Checks, P: Path, T: Pun>(
 }
 
 /// Returns where a part that `C` marks of the field `F` of the `T` at `ptr`, or of the fields after
-/// it, is not valid ([`Fault`]).
-///
-/// A field restricted by `#[pun(valid(..))]` is checked against its restriction, not against its
-/// type.
+/// it, is not valid ([`Fault`]). A field restricted by `#[pun(valid(..))]` is checked against its
+/// restriction, not its type.
 ///
 /// # Safety
 ///
@@ -625,8 +597,8 @@ const unsafe fn validate_elems<C: Checks, P: Path, T: Pun>(
 ///
 /// # Compile-time errors
 ///
-/// An instance compiles only if `F::Path<P>` is the leaf of the field in the layout. The derive
-/// writes the list with paths that the user may redefine, so this is checked.
+/// An instance compiles only if `F::Path<P>` is the leaf of the field in the layout, which is
+/// checked since the derive writes the list with paths that the user may redefine.
 const unsafe fn validate_fields<C: Checks, P: Path, T: ?Sized + Pun, F: Fields>(
   ptr: *const T,
   input: &mut Input,
@@ -668,13 +640,13 @@ const unsafe fn validate_fields<C: Checks, P: Path, T: ?Sized + Pun, F: Fields>(
   }
 }
 
-/// The field `F` at the place `P`, whose place is asserted once, whatever checks check it, so that
-/// a refusal is reported once, not once for each instance of [`validate_fields`].
+/// The field `F` at the place `P`, whose place is asserted once, so that a refusal is reported
+/// once, not once for each instance of [`validate_fields`].
 struct FieldAt<P, F>(PhantomData<P>, PhantomData<F>);
 
 impl<P: Path, F: Fields> FieldAt<P, F> {
-  /// Where the list says that the field is must be where its layout says it is: the list is made
-  /// by the derive with paths it is told (`#[pun(crate = ..)]`), which could name another `At`.
+  /// Where the list says the field is must be where its layout says: the derive makes the list
+  /// with the paths it is told (`#[pun(crate = ..)]`), which could name another `At`.
   const PLACED: () = {
     let leaf = match F::FIELD {
       Some(field) => P::LEAF + field.leaf(),
@@ -684,8 +656,8 @@ impl<P: Path, F: Fields> FieldAt<P, F> {
   };
 }
 
-/// Returns whether the restricted field `F` of the struct at `ptr`, a scalar that accepts less
-/// than its type does, has one of its values, if `C` marks it.
+/// Returns whether the restricted field `F` of the struct at `ptr`, a scalar that accepts less than
+/// its type, has one of its values, if `C` marks it.
 ///
 /// # Safety
 ///
@@ -746,9 +718,9 @@ const fn step_needed<C: Checks, P: Path, T: ?Sized + Pun>(r: usize) -> bool {
   false
 }
 
-/// Returns where the struct at `ptr` does not meet the rules of the layout of `T` that `C` marks at
-/// the place `P`, or the pointees of those of its eager aims are not valid within the bytes of
-/// `input` ([`Fault`]): the struct, or where a pointee is not valid.
+/// Returns where the struct at `ptr` does not meet the rules of `T` that `C` marks at the place
+/// `P`, or the pointees of its eager aims among them are not valid within the bytes of `input`
+/// ([`Fault`]): the struct, or where a pointee is not valid.
 ///
 /// # Safety
 ///
@@ -763,8 +735,7 @@ const fn step_needed<C: Checks, P: Path, T: ?Sized + Pun>(r: usize) -> bool {
 ///
 /// # Compile-time errors
 ///
-/// An instance compiles only if `T::Rules` lists every rule of `T` that has an expression or is an
-/// aim, once, in order, with every operation of each, and the pointee of each aim ([`listed`]).
+/// An instance compiles only if `T::Rules` lists the rules of `T` ([`listed`]).
 ///
 /// [`Layout::rules_read_bytes`]: layout::Layout::rules_read_bytes
 #[cfg_attr(not(debug_assertions), inline(always))]
@@ -783,17 +754,15 @@ pub const unsafe fn check_rules<C: Checks, P: Path, T: ?Sized + Pun>(
   unsafe { check_listed::<C, P, T, T::Rules>(ptr.cast(), size, (head, tail), len, 0, input) }
 }
 
-/// Returns where the struct at `base` does not meet the rule `L` of `T` or one after it, of those
-/// that `C` marks at the place `P` ([`Fault`]): `base`, or where the pointee of an aim is not
-/// valid.
+/// Returns where the struct at `base` does not meet the rules from `L` on that `C` marks at the
+/// place `P` ([`Fault`]): `base`, or where the pointee of an aim is not valid.
 ///
-/// The struct is `size` bytes, and its tail is the `tail` bytes from `head`, of `len` elements.
-/// The aims before `L` at the cursor end at `cursor` in the tail. A `size` rule must be `size`, a
-/// `len` rule `len`, and an assertion not 0. An aim at the cursor requires that its pointee fits in
-/// the tail ([`check_next`]), and the pointee of an eager aim must be valid ([`check_stored`],
-/// [`check_placed`]). A rule that is not marked is proven, and not checked, but the step of an aim
-/// at the cursor is still taken where a marked aim at the cursor follows it, which starts where the
-/// step ends.
+/// The struct is `size` bytes, and its tail the `tail` bytes from `head`, of `len` elements. The
+/// aims at the cursor before `L` end at `cursor` in the tail. A `size` rule must be `size`, a `len`
+/// rule `len`, and an assertion not 0. An aim at the cursor requires its pointee to fit in the tail
+/// ([`check_next`]), and the pointee of an eager aim must be valid ([`check_stored`],
+/// [`check_placed`]). An unmarked rule is proven and not checked, but the step of an aim at the
+/// cursor is still taken where a marked aim at the cursor follows, which starts where it ends.
 ///
 /// # Safety
 ///
@@ -884,8 +853,8 @@ const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
   unsafe { check_listed::<C, P, T, L::Next>(base, size, (head, tail), len, cursor, input) }
 }
 
-/// The rules of the struct `T`, whose list is asserted once, whatever checks check them, so that a
-/// refusal is reported once, not once for each instance of [`check_rules`].
+/// The rules of the struct `T`, whose list is asserted once, so that a refusal is reported once,
+/// not once for each instance of [`check_rules`].
 struct RulesOf<T: ?Sized>(PhantomData<T>);
 
 impl<T: ?Sized + Pun> RulesOf<T> {
@@ -905,12 +874,12 @@ enum Wanted {
 }
 
 /// Returns where the cursor of the tail of the struct `T` at `base` is after the aim at the cursor
-/// `L`, if its pointee fits ([`cursor_step`]), and, if the aim is eager, its pointee is aligned for
-/// its type, has a size that its type has, and is valid ([`check_placed`]), or else where it is not
-/// ([`Fault`]): `base`, or where the pointee is not valid.
+/// `L`, if its pointee fits ([`cursor_step`]) and, for an eager aim, is aligned, has a size of its
+/// type, and is valid ([`check_placed`]), or else where it is not ([`Fault`]): `base`, or where
+/// the pointee is not valid.
 ///
-/// It is a function of its own in a build without optimizations, so that the frames of the
-/// recursion of eager aims do not hold what it computes.
+/// Out of line without optimizations, so that the frames of the recursion of eager aims do not
+/// hold what it computes.
 ///
 /// # Safety
 ///
@@ -955,9 +924,9 @@ const unsafe fn check_next<C: Checks, T: ?Sized + Pun, L: Rules>(
 }
 
 /// Returns where the pointee of the eager aim at a stored place `L` of the struct `T` at `base`, of
-/// `size` bytes, is not where it must be ([`find_stored`]), or not valid ([`Fault`]): `base` where
-/// the aim leads to no pointee that fits, or else what is stored before its value
-/// ([`Pointee::Prefix`]), then its length ([`measure`]), then its value ([`check_value`]).
+/// `size` bytes, is not valid ([`Fault`]): `base` where the aim leads to no pointee that fits
+/// ([`find_stored`]), or else what is stored before its value ([`Pointee::Prefix`]), then its
+/// length ([`measure`]), then its value ([`check_value`]).
 ///
 /// Within what a shared aim reaches (`C::SHARED`), nothing is claimed. A shared aim found anywhere
 /// else is checked in a check of its own ([`check_shared`]).
@@ -1020,20 +989,18 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
 }
 
 /// Returns where the pointee of the shared aim `L` of the struct `T` at `base`, of `size` bytes, or
-/// what it reaches, is not valid ([`Fault`]), checked by [`check_stored`] with [`Shared`], in an
-/// [`Input`] of its own over the same bytes.
+/// what it reaches, is not valid ([`Fault`]): [`check_stored`] with [`Shared`], in an [`Input`] of
+/// its own over the same bytes.
 ///
 /// Nothing is claimed there, so its loops ([`run`]) hold nothing of the claims, the windows and the
-/// loops of the check that found the aim, and the pointees that hold an eager aim wait for them as
-/// elsewhere, whatever their depth. Its window is all the bytes, so a sequence of its loops never
-/// ends past it. It takes from the budget of bytes and gives back what is left, so that a cycle
-/// through shared aims ends.
+/// loops of the check that found the aim, and the pointees that hold an eager aim wait for them at
+/// any depth. Its window is all the bytes, so no sequence of its loops ends past it. It takes from
+/// the budget of bytes and gives back what is left, so that a cycle through shared aims ends.
 ///
-/// It nests in place with the parts that the check that found the aim has left, then starts a first
-/// loop of its own, with its own entries and parts, whose types may be those of loops that run
-/// below it: a loop below that took a shared pointee would claim it. What it reaches stays in it,
-/// shared aims included, so it is nested once, and a check takes at most the stack of two
-/// ([`AIM_PARTS`]).
+/// It nests in place with the parts that the check that found the aim left, then starts a first
+/// loop with its own entries and parts, whose types may be those of loops below it: a loop below
+/// that took a shared pointee would claim it. What it reaches stays in it, shared aims included,
+/// so it is nested once, and a check takes at most the stack of two ([`AIM_PARTS`]).
 ///
 /// # Safety
 ///
@@ -1060,11 +1027,10 @@ const unsafe fn check_shared<T: ?Sized + Pun, L: Rules>(
 
 /// Returns where the value of the pointee of the eager aim at a stored place `L` of the struct `T`
 /// at `base`, of `size` bytes, is, in bytes from the start of `input`, and how large the aim says
-/// it is, if it is within the bytes of `input` ([`stored_at`]), aligned for its type, and the sized
-/// part of its value fits in them.
+/// it is, if it is within the bytes of `input` ([`stored_at`]) and aligned, and the sized part of
+/// its value fits in them.
 ///
-/// It is a function of its own in a build without optimizations, so that the frames of the
-/// recursion of eager aims do not hold what it computes.
+/// Out of line without optimizations, as [`check_next`] is.
 ///
 /// # Safety
 ///
@@ -1096,9 +1062,9 @@ const unsafe fn find_stored<T: ?Sized + Pun, L: Rules>(
   Some((to, wanted))
 }
 
-/// Returns where the pointee `P` whose value is at `addr`, the length of whose tail is `len`, is
-/// not valid ([`Fault`]): what is stored before its value, then its value ([`check_value`]). The
-/// pointee of an eager aim at the cursor is checked so.
+/// Returns where the pointee `P` whose value is at `addr`, of tail length `len`, is not valid
+/// ([`Fault`]): what is stored before its value, then its value ([`check_value`]). This checks the
+/// pointee of an eager aim at the cursor.
 ///
 /// # Safety
 ///
@@ -1129,29 +1095,29 @@ const unsafe fn check_placed<C: Checks, P: ?Sized + Pointee>(
   unsafe { check_value::<C, P, false, false>(addr, (len, size), input) }
 }
 
-/// Returns where the value of the pointee `P` at `addr`, the length of whose tail is `len` and
-/// whose size is `size`, is not valid ([`Fault`]), every part of it checked, its own eager aims
-/// included. The caller computes the size, which a claim needs first.
+/// Returns where the value of the pointee `P` at `addr`, of tail length `len` and size `size`, is
+/// not valid ([`Fault`]), every part of it checked, its own eager aims included. The caller
+/// computes the size, which a claim needs first.
 ///
-/// A pointee is checked in place, nested in the check of the value that holds its aim: it takes
+/// A pointee is checked in place, nested in the check of the value that holds its aim. It takes
 /// its parts from the budget of [`AIM_PARTS`] while it runs ([`Input::nest`]), and, if other aims
-/// may reach its bytes (`SPENDS`), its size from the budget of bytes ([`Input::spends`]): one of a
-/// shared aim. A pointee that is claimed, or at the cursor of its struct, takes 1 if it has no byte
-/// and holds an eager aim. A link of a chain ([`links`]) whose type has an identity is
+/// may reach its bytes (`SPENDS`, the pointee of a shared aim), its size from the budget of bytes
+/// ([`Input::spends`]). A claimed pointee, or one at the cursor of its struct, takes 1 if it has
+/// no byte and holds an eager aim. A link of a chain ([`links`]) whose type has an identity is
 /// checked with [`InPlace`], so that a link of its type within it is known to be nested in it. A
 /// pointee of a type that holds an eager aim and has an identity waits for a loop of its type
-/// instead ([`waits`]), so that the frames stop growing with the data, if it may wait (`WAITS`):
-/// claimed, or within what a shared aim reaches, where nothing is claimed:
+/// instead ([`waits`]), so that the frames stop growing with the data, if it may wait (`WAITS`:
+/// claimed, or within what a shared aim reaches, where nothing is claimed):
 ///
 /// - in a value of a loop ([`Looped`]), always;
 /// - where its parts are not left, where a check without loops stops ([`Error::Limit`]);
-/// - nested in a value of its type that leads to one pointee at most, a link of a chain, past
-///   [`IN_PLACE`] parts: a loop checks a chain with no entry;
-/// - where a check in a `const` would not leave room for the loop of its type within the frames
+/// - nested past [`IN_PLACE`] parts in a value of its type that leads to one pointee at most, a
+///   link of a chain, since a loop checks a chain with no entry;
+/// - where a check in a `const` would leave no room for the loop of its type within the frames
 ///   that Rust allows by default ([`in_place`]).
 ///
-/// So data that a check in place takes, and that a `const` can take, is checked as it is, and a
-/// check takes loops only past it, and for chains.
+/// So a check takes loops only past what a check in place, and a `const`, can take, and for
+/// chains.
 ///
 /// [`Error::Limit`]: crate::Error::Limit
 ///
@@ -1233,8 +1199,7 @@ const unsafe fn check_value<
 }
 
 /// Returns whether the pointees of `P` wait for a loop: those of a type that holds an eager aim, in
-/// its value or in what it stores before it, and that has an identity, by which a loop tells it
-/// ([`PointeeType`]).
+/// its value or its prefix, and that has an identity, by which a loop tells it ([`PointeeType`]).
 const fn loops<P: ?Sized + Pointee>() -> bool {
   holds_aims::<P>() && P::POINTEE_ID.known()
 }
@@ -1245,10 +1210,10 @@ const fn chained<C: Checks, P: ?Sized + Pointee>() -> bool {
   C::MARK.is(&Looped::<P>::LOOP) && links::<P>()
 }
 
-/// Returns whether a value of the pointee `P`, with what it stores before it, leads to one pointee
-/// at most: the pointees of its type are links of a chain. Only such a pointee is checked in place
-/// with [`InPlace`], which tells that a link is nested in another; any other is checked as in a
-/// check without loops, with one instance.
+/// Returns whether a value of the pointee `P`, with its prefix, leads to one pointee at most: the
+/// pointees of its type are links of a chain. Only such a pointee is checked in place with
+/// [`InPlace`], which tells that a link is nested in another; any other is checked as without
+/// loops, with one instance.
 const fn links<P: ?Sized + Pointee>() -> bool {
   <P::Value as Pun>::LAYOUT
     .most_eager_aims()
@@ -1256,13 +1221,12 @@ const fn links<P: ?Sized + Pointee>() -> bool {
     <= 1
 }
 
-/// Returns how many parts of the layouts the check with `C` nests in place before a pointee of the
-/// type `P`, which a loop can take, waits for the loop of its type ([`check_value`]): [`IN_PLACE`]
-/// for a link of a chain, and [`AIM_PARTS`] for any other, but no more than those of as many values
-/// of `P`, one within another, as a check in a `const` nests before the loop of their type within
-/// the frames of evaluation that Rust allows ([`FRAMES`]), less [`RESERVED`]: the frames of each
-/// value in place ([`level`]), those of the loop that checks the next one ([`looped`]), and those
-/// of the deepest calls of the check of that one ([`frames`]).
+/// Returns how many layout parts the check with `C` nests in place before a pointee of the type `P`
+/// that a loop can take waits for its type's loop ([`check_value`]): [`IN_PLACE`] for a link of a
+/// chain and [`AIM_PARTS`] for any other, but no more than those of as many values of `P`, one
+/// within another, as a check in a `const` nests before that loop within [`FRAMES`], less
+/// [`RESERVED`]: the frames of each value in place ([`level`]), of the loop that checks the next
+/// one ([`looped`]), and of the deepest calls of the check of that one ([`frames`]).
 ///
 /// A check in a `const` cannot read an address ([`aligned`]), so it never checks a pointee that
 /// must be aligned, whose frames take nothing from the parts in place.
@@ -1283,8 +1247,8 @@ const fn in_place<C: Checks, P: ?Sized + Pointee>() -> usize {
 
 /// Returns what the validation counts of the frames of a check in a `const` for the pointee `P`
 /// ([`crate::hook::frames`]): [`level`], [`looped`], the deepest calls of its value ([`frames`]),
-/// [`parts`], how many values of `P`, one within another, a check nests in place below a value at
-/// the top, as [`check_value`] compares the parts with [`in_place`], and [`RESERVED`] and
+/// [`parts`], how many values of `P`, one within another, a check nests in place below the value
+/// at the top, as [`check_value`] compares the parts with [`in_place`], [`RESERVED`] and
 /// [`CALLER`].
 #[cfg(feature = "verdict")]
 pub const fn model<P: ?Sized + Pointee>() -> crate::hook::Frames {
@@ -1311,42 +1275,41 @@ pub const fn model<P: ?Sized + Pointee>() -> crate::hook::Frames {
 }
 
 /// Returns the frames of evaluation from the check of the pointee `P` in place ([`check_value`]) to
-/// that of the deepest pointee within it that holds an eager aim: those of the check of its value
+/// that of its deepest pointee that holds an eager aim: those of the check of its value
 /// ([`frames`]), which [`check_value`] calls, or, of what the next pointee stores before its value,
 /// which [`check_stored`] and [`check_placed`] check next to it, all but one.
 const fn level<P: ?Sized + Pointee>() -> usize {
   frames::<P::Value>().0 + frames::<P::Prefix>().0.saturating_sub(1)
 }
 
-/// Returns the frames of evaluation from the check of the pointee `P` to that of the deepest
-/// pointee within it that holds an eager aim, where a loop of its type checks it: [`level`], and
-/// [`waits`], [`start`] and [`run`] between [`check_value`] and [`validate`].
+/// Returns the frames of [`level`] for the pointee `P` where a loop of its type checks it: 3 more,
+/// for [`waits`], [`start`] and [`run`] between [`check_value`] and [`validate`].
 const fn looped<P: ?Sized + Pointee>() -> usize {
   level::<P>() + 3
 }
 
-/// Returns the parts of the layouts of the value of the pointee `P` and of what it stores before it
+/// Returns the layout parts of the value of the pointee `P` and of its prefix
 /// ([`Layout::parts`](layout::Layout::parts)).
 const fn parts<P: ?Sized + Pointee>() -> usize {
   <P::Value as Pun>::LAYOUT.parts().saturating_add(<P::Prefix as Pun>::LAYOUT.parts())
 }
 
-/// Returns the frames of evaluation of the check of a value of `T`, from its [`validate`],
+/// Returns the frames of evaluation of the check of a value of `T`, from its [`validate`]
 /// included: to the [`check_value`] of its deepest pointee that holds an eager aim, included, or 0
-/// if it has none, and to the deepest call that this counts. In a `const`, each call is a frame.
-/// Each item of a list (a field of a struct or of a variant, a variant of an enum, a rule of a
-/// struct) is checked in a call nested in that of the item before it, and these functions go down
-/// the same lists as the validation.
+/// if none, and to the deepest call that this counts. In a `const`, each call is a frame. Each item
+/// of a list (a field of a struct or a variant, a variant of an enum, a rule of a struct) is
+/// checked in a call nested in that of the item before it, and these functions go down the same
+/// lists as the validation.
 ///
 /// The calls counted are [`validate`] of each part, [`validate_elems`], [`validate_fields`],
 /// [`validate_enum`], [`validate_variants`], [`validate_union`], [`validate_variant`],
 /// [`check_rules`] and [`check_listed`] for each item of their lists, the evaluation of each
 /// expression down to the call of [`steps`] that applies an operation ([`steps_frames`]), what
 /// places, measures and checks the pointee of each aim, the check of the value of a pointee that
-/// holds no eager aim, and, for one that holds an eager aim, [`waits`], where it waits for the loop
-/// of its type in the value of that loop. What these calls call takes no more than [`RESERVED`]
-/// counts. The pointee of an aim that holds an eager aim but has no identity is checked in place,
-/// as deep as the parts allow, and only its [`check_value`] is counted.
+/// holds no eager aim, and, for one that does, [`waits`], where it waits in the value of its
+/// type's loop. What these calls call takes no more than [`RESERVED`]. The pointee of an aim that
+/// holds an eager aim but has no identity is checked in place, as deep as the parts allow, and
+/// only its [`check_value`] is counted.
 const fn frames<T: ?Sized + Pun>() -> (usize, usize) {
   match T::LAYOUT.shape() {
     Shape::Scalar(_) | Shape::Pattern(_) => (0, 1),
@@ -1388,8 +1351,8 @@ const fn variants_frames<V: Variants>(at: usize) -> (usize, usize) {
 /// [`check_listed`] is `at` frames deep, the end of the list included. The pointee of an eager aim
 /// that holds an eager aim is checked ([`check_value`]) below [`check_stored`], or below
 /// [`check_next`] and [`check_placed`]. That of a shared aim is checked below [`check_shared`] and
-/// [`check_stored`] again, which a shared aim within what another reaches does not take: it is
-/// counted for every shared aim, which counts more frames there than it takes.
+/// [`check_stored`] again, counted for every shared aim, though one within what another reaches
+/// does not take them.
 const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
   if L::RULE == usize::MAX {
     return (0, at);
@@ -1411,13 +1374,12 @@ const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
 
 /// Returns the frames of [`frames`] below the [`check_listed`] of the aim `L` of `T`, `aim`.
 ///
-/// For an aim at a stored place, [`check_stored`], and, for a shared one, [`check_shared`] and
-/// [`check_stored`] again ([`rules_frames`]), then [`find_stored`], [`stored_at`],
-/// [`value_of`], [`pointer_at`] and the expression of the place, or [`stored_at`] and that of the
-/// extent; [`measure`]; the check of what the pointee stores before its value; [`check_value`].
-/// For an aim at the cursor, [`check_next`], then [`cursor_step`], the expression of the extent or
-/// [`measure`]; and, if the aim is eager, [`check_placed`], then what the pointee stores before
-/// its value or [`check_value`].
+/// At a stored place: [`check_stored`], and for a shared aim [`check_shared`] and [`check_stored`]
+/// again ([`rules_frames`]), then [`find_stored`], [`stored_at`], [`value_of`],
+/// [`pointer_at`] and the expression of the place, or [`stored_at`] and that of the extent;
+/// [`measure`]; the check of the prefix; [`check_value`]. At the cursor: [`check_next`], then
+/// [`cursor_step`], the expression of the extent or [`measure`]; and, for an eager aim,
+/// [`check_placed`], then the prefix or [`check_value`].
 const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   let extent = match aim.extent {
     Extent::Length(_) | Extent::Bytes(_) => evaluated::<L::Extent>(),
@@ -1437,9 +1399,9 @@ const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   }
 }
 
-/// Returns the frames below [`measure`] of the measure of the pointee `P` of `aim`: those of the
-/// length that its own rules give ([`length`]), if it stores it so. [`RESERVED`] counts the other
-/// calls of [`measure`].
+/// Returns the frames below [`measure`] of the pointee `P` of `aim`: those of the length that its
+/// own rules give ([`length`]), if it stores it so. [`RESERVED`] counts the other calls of
+/// [`measure`].
 const fn measuring<P: ?Sized + Pointee>(aim: &Aim) -> usize {
   let layout = <P::Value as Pun>::LAYOUT;
   if matches!(aim.extent, Extent::Pointee) && layout.is_unsized() && P::LENGTH.is_none() {
@@ -1474,9 +1436,9 @@ const fn length_listed_frames<T: ?Sized + Pun, L: Rules>() -> usize {
   }
 }
 
-/// Returns the frames of [`frames`] of the check of the pointee `P` of `aim`, from its
-/// [`check_value`], included, in the value of a loop: the check of its value if it holds no eager
-/// aim, or else [`waits`], where it waits for the loop of its type.
+/// Returns the frames of [`frames`] of the check of the pointee `P`, from its [`check_value`]
+/// included, in the value of a loop: the check of its value if it holds no eager aim, or else
+/// [`waits`], where it waits for its type's loop.
 const fn pointee_deepest<P: ?Sized + Pointee>() -> usize {
   if !holds_aims::<P>() {
     1 + frames::<P::Value>().1
@@ -1532,9 +1494,9 @@ const fn holds_aims<P: ?Sized + Pointee>() -> bool {
   <P::Value as Pun>::LAYOUT.holds_eager_aims() || <P::Prefix as Pun>::LAYOUT.holds_eager_aims()
 }
 
-/// Returns where the pointee of the type `P` whose value is at `value`, the length of whose tail
-/// is `len`, is not valid ([`Fault`]), found by the check of a value with `C`: it waits for the
-/// loop of its type, or starts one. A pointee that waits is valid here, and checked by its loop.
+/// Returns where the pointee of the type `P` at `value`, of tail length `len`, found by the check
+/// of a value with `C`, is not valid ([`Fault`]): it waits for its type's loop, or starts one. A
+/// pointee that waits is valid here, and checked by its loop.
 ///
 /// Where no loop runs, which `C` says, it starts the first loop ([`start`]), out of line. In a
 /// value of a loop, it waits for the innermost loop if that loop is of its type, which `C` says
@@ -1544,8 +1506,7 @@ const fn holds_aims<P: ?Sized + Pointee>() -> bool {
 ///
 /// A pointee that waits was claimed just before: it is the last claim of its sequence ([`run`])
 /// until the next one, which ends its window ([`Input::open`]). Within what a shared aim reaches,
-/// nothing is claimed, so no claim ends a window, and every window ends with the bytes
-/// ([`check_shared`]).
+/// nothing is claimed, so every window ends with the bytes ([`check_shared`]).
 ///
 /// What is out of line is called last, with the pointee in registers, so that the check of a value
 /// of a loop that puts its pointee in the loop, a link of a chain, has no frame.
@@ -1586,12 +1547,11 @@ const unsafe fn waits<C: Checks, P: ?Sized + Pointee>(
   }
 }
 
-/// Returns where the pointee of the type `P` whose value is at `value`, the length of whose tail
-/// is `len`, is not valid ([`Fault`]), found by the check of a value of a loop of another type,
-/// with `C` ([`waits`]): it waits for the innermost loop of its type lower on the path
-/// ([`Loops::wait_below`]), which checks it once the loops above it return. Where no loop of its
-/// type runs, a loop of its own checks it now ([`run`]). Where no entry is left, it is checked in
-/// place ([`full`]).
+/// Returns where the pointee of the type `P` at `value`, of tail length `len`, found by the check
+/// with `C` of a value of a loop of another type ([`waits`]), is not valid ([`Fault`]): it waits
+/// for the innermost loop of its type lower on the path ([`Loops::wait_below`]), which checks it
+/// once the loops above it return, or, where none runs, a loop of its own checks it now ([`run`]).
+/// Where no entry is left, it is checked in place ([`full`]).
 ///
 /// # Safety
 ///
@@ -1630,12 +1590,12 @@ const unsafe fn waits_below<C: Checks, P: ?Sized + Pointee>(
   }
 }
 
-/// Returns where the pointee of the type `P` whose value is at `value`, the length of whose tail
-/// is `len`, is not valid ([`Fault`]), checked in place with `C`, where no entry is left for it
-/// ([`waits`]): it is the last claim, so its pointees go on in the sequence.
+/// Returns where the pointee of the type `P` at `value`, of tail length `len`, is not valid
+/// ([`Fault`]), checked in place with `C` where no entry is left for it ([`waits`]): it is the last
+/// claim, so its pointees go on in the sequence.
 ///
-/// It is never inlined, and cold, so that the check of a value of a loop, which holds the call,
-/// keeps a small frame where it puts its pointees in entries, as it does but for very wide data.
+/// Never inlined, and cold, so that the check of a value of a loop, which holds the call, keeps a
+/// small frame where it puts its pointees in entries, as it does but for very wide data.
 ///
 /// # Safety
 ///
@@ -1683,9 +1643,9 @@ struct Waiting {
   len: usize,
   /// Where the claims of its pointees must end, in bytes from the start of the check: the start of
   /// the next claim of the sequence that claimed it ([`run`]), which that claim writes
-  /// ([`Input::open`]), or else the end of the window of that sequence, which it holds from the
-  /// start. It is [`Waiting::OPEN`] in the next pointee of a loop ([`Loops::next`]) until a claim
-  /// follows its own.
+  /// ([`Input::open`]), or else the end of that sequence's window, which it holds from the start.
+  /// It is [`Waiting::OPEN`] in the next pointee of a loop ([`Loops::next`]) until a claim follows
+  /// its own.
   hi: usize,
 }
 
@@ -1705,8 +1665,8 @@ const WAITING: usize = 64;
 /// The link of the last entry of a list ([`Loops::links`]): no entry.
 const NO_ENTRY: u8 = WAITING as u8;
 
-/// The loops of a check ([`run`]): the loops that run, the next pointee of the innermost one, and
-/// the entries of all of them, in the frame of the first loop, if one runs.
+/// The loops of a check ([`run`]): those that run, the next pointee of the innermost one, and the
+/// entries of all of them, in the frame of the first loop, if one runs.
 ///
 /// The entries of a loop are a list ([`Running::head`]), linked by index, so that an entry never
 /// moves: the window of a pointee that waits for a loop below the innermost one is written through
@@ -1728,9 +1688,8 @@ pub struct Loops {
   /// How many entries were ever used: those from this index on are free.
   used: u8,
   /// Which loop the pointee that waits since the last claim waits for, if it is in an entry
-  /// ([`Running::depth`]). A loop that ends a sequence on it tells from this whether it checks the
-  /// pointee itself, or whether a loop below does, after claims that still end its window
-  /// ([`run`]).
+  /// ([`Running::depth`]). A loop that ends a sequence on it tells from this whether it checks it
+  /// itself, or a loop below does, after claims that still end its window ([`run`]).
   waits_at: usize,
   /// The entry of that pointee: a loop that takes this entry goes on in the sequence.
   waits_in: u8,
@@ -1774,12 +1733,12 @@ impl Loops {
     }
   }
 
-  /// Puts `pointee` where the innermost loop takes it ([`run`]): as the next pointee that it
-  /// checks, if it has none, or else on top of its entries. Returns where the end of its window
-  /// is, or `None` if no entry is left.
+  /// Puts `pointee` where the innermost loop takes it ([`run`]): as its next pointee if it has
+  /// none, or else on top of its entries. Returns where the end of its window is, or `None` if no
+  /// entry is left.
   ///
-  /// It is called in the check of a value of that loop only (`Checks::LOOP`), of the type of
-  /// `pointee`, and inlined there with optimizations.
+  /// Called only in the check of a value of that loop (`Checks::LOOP`), of the type of `pointee`,
+  /// and inlined there with optimizations.
   ///
   /// # Safety
   ///
@@ -1796,9 +1755,9 @@ impl Loops {
     unsafe { self.put(self.running, pointee) }
   }
 
-  /// Puts `pointee`, of the type `P`, on top of the entries of the innermost loop of its type, if
-  /// one runs and there is room, so that the loop checks it once the loops above it return. A loop
-  /// is of the type of `P` as [`PointeeType::is`] tells.
+  /// Puts `pointee`, of the type `P`, on top of the entries of the innermost loop of its type, as
+  /// [`PointeeType::is`] tells, if one runs and there is room, so that the loop checks it once the
+  /// loops above it return.
   ///
   /// # Safety
   ///
@@ -1829,8 +1788,8 @@ impl Loops {
 }
 
 /// The type of a pointee, as a check of its pointees tells it apart: its identity (`layout::Id`),
-/// its size and its alignment, which a proof of an aim compares (`Aim::equals`). A loop takes two
-/// pointees for one type where that proof takes them for one.
+/// size and alignment, which a proof of an aim compares (`Aim::equals`), so a loop takes two
+/// pointees for one type where that proof does.
 pub struct PointeeType {
   /// A hash of the identity ([`Id::key`]), compared first.
   key: u64,
@@ -1873,15 +1832,14 @@ struct Running {
   outer: *mut Running,
 }
 
-/// Returns where the pointee of the type `P` whose value is at `value`, the length of whose tail
-/// is `len`, or a pointee of its type that waits for its loop, is not valid ([`run`]), with the
-/// loops of the check and their entries in this frame, which the loops that run within this one
-/// share: the first loop of a check.
+/// Returns where the pointee of the type `P` at `value`, of tail length `len`, or a pointee of its
+/// type that waits for its loop, is not valid ([`run`]): the first loop of a check, whose frame
+/// holds the loops of the check and their entries, which the loops within it share.
 ///
-/// It is never inlined, and cold, so that the entries are on the stack only while loops run, and
-/// that a check in place, which may start a loop, is laid out as one that may not: its frame is
-/// set up only where it nests a pointee. Each loop takes parts from a budget of [`AIM_PARTS`] of
-/// its own, since it starts where the check in place, or the loop of another type, took its parts.
+/// Never inlined, and cold, so that the entries are on the stack only while loops run, and that a
+/// check in place, which may start a loop, is laid out as one that may not: its frame is set up
+/// only where it nests a pointee. Each loop takes parts from a budget of [`AIM_PARTS`] of its own,
+/// since it starts where the check in place, or the loop of another type, took its parts.
 ///
 /// # Safety
 ///
@@ -1921,50 +1879,48 @@ const unsafe fn start<P: ?Sized + Pointee, L: Checks>(
 }
 
 /// Returns where `pointee`, of the type `P`, or a pointee of its type that waits for this loop, is
-/// not valid ([`Fault`]): the next one that the check of a value finds, first, then the entries of
-/// the loop, the last first. A pointee whose sequence ends past its window is not valid there.
+/// not valid ([`Fault`]): the next one that the check of a value finds, first, then the loop's
+/// entries, the last first. A pointee whose sequence ends past its window is not valid there.
 ///
 /// A value of `P` is checked with [`Looped<P>`], under which a pointee of its type waits for this
 /// loop ([`waits`]), so that a chain of values of `P` takes one frame, whatever its length. A
 /// pointee of another type that holds an eager aim waits for the innermost loop of its type, if one
 /// runs, or starts a loop of its own: the loops that run at once are of different types, so their
 /// frames do not grow with the data. The values of the loop are checked one after another, so they
-/// take their parts from the budget of [`AIM_PARTS`] of the loop once, for as long as the loop
-/// runs.
+/// take their parts from the loop's budget of [`AIM_PARTS`] once, for as long as it runs.
 ///
 /// # Sequences
 ///
 /// The claims of a check are made in sequences. In a sequence, each claim starts at or after the
-/// end of the one before it ([`Input::claim`]), and the last one ends at or before the end of the
-/// window of the sequence ([`Input::hi`]). The first sequence is that of the value that the check
-/// reads, whose window ends with the bytes. A pointee that is checked where it is found goes on in
-/// the sequence that claimed it: its pointees are claimed after it, as a copy writes them. So does
-/// the first pointee of a loop, and the pointee that a loop takes while nothing was claimed after
-/// it, its next pointee ([`Waiting::OPEN`]) or the entry that a loop above just put: a chain is one
+/// end of the one before it ([`Input::claim`]), and the last ends at or before the end of the
+/// sequence's window ([`Input::hi`]). The first sequence is that of the value that the check reads,
+/// whose window ends with the bytes. A pointee checked where it is found goes on in the sequence
+/// that claimed it, whose next claims are its pointees, as a copy writes them. So does the first
+/// pointee of a loop, and the pointee that a loop takes while nothing was claimed after it, its
+/// next pointee ([`Waiting::OPEN`]) or the entry that a loop above just put: a chain is one
 /// sequence.
 ///
-/// Any other pointee that waits has a sequence of its own, which starts where its loop takes it,
-/// at the end of its claim. Its window ends where the claim that followed it in the sequence that
-/// claimed it starts. So the windows of the pointees that wait in a sequence lie between its
-/// claims, and share no byte with them nor with each other.
+/// Any other pointee that waits has a sequence of its own, from the end of its claim, where its
+/// loop takes it. Its window ends where the claim that followed it in the sequence that claimed it
+/// starts. So the windows of the pointees that wait in a sequence lie between its claims, and
+/// share no byte with them nor with each other.
 ///
-/// A pointee that no claim followed is the last claim of its sequence. Once that sequence is over,
-/// the window of the pointee ends where the window of the sequence does, as its entry says from
-/// the start. But the sequence in which a loop starts is not over where the loop returns: the
-/// value that found the first pointee of the loop is still being checked, and its next claim is in
-/// that sequence. So is every claim of the loop up to the first entry that it takes. That sequence
-/// goes on in the entry of its last claim, the tail, which the loop marks ([`Waiting::OPEN`]), and
-/// in the tail of that one, and so on. Where a tail ends on a pointee that waits for a loop below
-/// this one, the loop keeps [`Input::open`] for where it returns, so that the next claim of the
-/// sequence ends the window of that pointee. It returns with the cursor of that sequence, the
-/// largest end of its claims: every other window ends at or before a claim of the sequence that
-/// its pointee waited in.
+/// A pointee that no claim followed is the last claim of its sequence, and, once that sequence is
+/// over, its window ends with the sequence's, as its entry says from the start. But the sequence in
+/// which a loop starts is not over where the loop returns: the value that found the loop's first
+/// pointee is still being checked, and its next claim is in that sequence, as is every claim of
+/// the loop up to its first entry. That sequence goes on in the entry of its last claim, the tail,
+/// which the loop marks ([`Waiting::OPEN`]), and in the tail of that one, and so on. Where a tail
+/// ends on a pointee that waits for a loop below this one, the loop keeps [`Input::open`] for where
+/// it returns, so that the next claim of the sequence ends that pointee's window. It returns with
+/// the cursor of that sequence, the largest end of its claims, since every other window ends at or
+/// before a claim of the sequence that its pointee waited in.
 ///
 /// A loop compares the cursor of a sequence with the end of its window where the sequence ends,
-/// and returns the pointee whose sequence it is if its claims end past it. So it does not compare
-/// the sequence in which it started, which is not over: the loop below does, where that sequence
-/// ends, and names the pointee whose own pointees end past its window, not the first pointee of
-/// this loop. The first sequence of a check has the bytes as its window, which no claim passes.
+/// and returns the pointee whose sequence it is if its claims end past it. So the sequence in which
+/// it started, not over, is compared by the loop below, where it ends, which names the pointee
+/// whose own pointees end past its window, not the first pointee of this loop. The first sequence
+/// of a check has the bytes as its window, which no claim passes.
 ///
 /// # Safety
 ///
@@ -2116,9 +2072,9 @@ const unsafe fn run<P: ?Sized + Pointee, L: Checks>(pointee: Waiting, input: &mu
 }
 
 /// What the pointee of the aim `L` of `T` must be, asserted where it is checked or read: one whose
-/// extent is what it stores stores its length (`Layout::stores_length`), as [`Aim::new`] cannot
-/// assert, since the layout of the pointee may hold the aim, and one that is checked with the
-/// struct has no layout that Rust leaves to the compiler, without the `unstable` feature.
+/// extent is what it stores stores its length (`Layout::stores_length`), which [`Aim::new`] cannot
+/// assert since the pointee's layout may hold the aim, and one checked with the struct has no
+/// layout that Rust leaves to the compiler, without the `unstable` feature.
 pub const fn pointee_checked<T: ?Sized + Pun, L: Rules>() {
   let Some(Rule::Aim(aim)) = T::LAYOUT.rule(L::RULE) else { return };
   assert!(
@@ -2138,9 +2094,8 @@ pub const fn pointee_checked<T: ?Sized + Pun, L: Rules>() {
   );
 }
 
-/// The aim `L` of `T`, whose pointee is asserted once ([`pointee_checked`]), whatever checks check
-/// it: an instance for each [`Checks`] would assert it again, and a refusal would be reported once
-/// for each.
+/// The aim `L` of `T`, whose pointee is asserted once ([`pointee_checked`]): an instance for each
+/// [`Checks`] would assert it again, and report a refusal once for each.
 struct AimOf<T: ?Sized, L>(PhantomData<L>, PhantomData<T>);
 
 impl<T: ?Sized + Pun, L: Rules> AimOf<T, L> {
@@ -2172,19 +2127,18 @@ pub struct Step {
 /// cursor, which the check of the struct ([`check_listed`]) and the reads of its pointees
 /// ([`region_at`]) take alike.
 ///
-/// The struct is `size` bytes, and its tail is the `tail` bytes from `head`. The value of the
-/// pointee starts at the cursor, after what the pointee stores before it, rounded up to the
-/// alignment of the pointee by its offset from the start of the struct, so that where it is depends
-/// on the bytes, not on their address. Its size is what it stores, the size of its length or the
-/// size that its expression gives, or the rest of the tail ([`Extent`]), measured against its type
-/// ([`measure`]).
+/// The struct is `size` bytes, and its tail the `tail` bytes from `head`. The value of the pointee
+/// starts at the cursor, after its prefix, rounded up to its alignment by its offset from the start
+/// of the struct, so that where it is depends on the bytes, not on their address. Its size is what
+/// it stores, the size of its length or that its expression gives, or the rest of the tail
+/// ([`Extent`]), measured against its type ([`measure`]).
 ///
 /// With `STRICT`, the step fails where the pointee does not fit in the tail, or its expression
 /// fails. Otherwise it never fails: a pointee that would start past the tail is empty at its end,
 /// and one whose expression fails, or that does not fit, takes the rest of the tail, since safe
 /// code may have written the fields that give it after the struct was checked. Either way, the
-/// length is `None` where the size is not one that the type of the pointee has, which the check of
-/// an eager aim refuses.
+/// length is `None` where the size is not one of the pointee's type, which the check of an eager
+/// aim refuses.
 ///
 /// # Safety
 ///
@@ -2285,13 +2239,12 @@ pub enum Size {
 }
 
 /// Returns the size of the value of the pointee `P` at `addr`, of which `room` bytes can be read,
-/// as large as `size` says, if it fits in them, and the length of its tail if the size is one that
-/// `P` has: the size of its type, with the length that it stores if it is unsized, or with the
-/// length that is given, or the bytes that are given, which are a size of `P` if they are the size
-/// of a sized `P`, or of an unsized one with as many elements as make it ([`sized_as`]). The check
-/// of a lazy aim at the cursor requires only that the pointee fits, so that its type plays no part
-/// in the value of the struct but for where it is and what it stores, and that of an eager one that
-/// its size is one of its type too.
+/// as `size` says, if it fits in them, and the length of its tail if the size is one that `P` has:
+/// that of its type, with the length that it stores if it is unsized, or with the given length, or
+/// the given bytes if they are the size of a sized `P`, or of an unsized one with as many elements
+/// as make it ([`sized_as`]). The check of a lazy aim at the cursor requires only that the pointee
+/// fits, so that its type plays no part in the value of the struct but for where it is and what
+/// it stores, and that of an eager one that its size is one of its type too.
 ///
 /// # Safety
 ///
@@ -2348,9 +2301,8 @@ pub const unsafe fn measure<P: ?Sized + Pointee>(
   }
 }
 
-/// Returns the length that the `Thin` pointee `P` whose value is at `addr` stores right before it,
-/// the integer at the end of its prefix, of the size, the byte order and the sign of its type, if
-/// it is not negative.
+/// Returns the length that the `Thin` pointee `P` at `addr` stores right before it, the integer at
+/// the end of its prefix, of the size, byte order and sign of its type, if it is not negative.
 ///
 /// # Safety
 ///
@@ -2368,9 +2320,9 @@ const unsafe fn stored_length<P: ?Sized + Pointee>(addr: *const u8) -> Option<u1
   Some(value)
 }
 
-/// Returns the length of the tail of the pointee `P` whose value is at `addr`, where `P` stores it:
-/// what [`measure`] finds, from the length that a `Thin` stores before it, or from the `size` or
-/// `len` rule of the value, evaluated over its sized fields, and 0 for a sized value.
+/// Returns the length of the tail of the pointee `P` at `addr`, where `P` stores it, as [`measure`]
+/// finds it: from the length that a `Thin` stores before it, or from the `size` or `len` rule of
+/// the value over its sized fields, and 0 for a sized value.
 ///
 /// # Safety
 ///
@@ -2412,9 +2364,9 @@ pub const unsafe fn own_length<P: ?Sized + Pointee>(addr: *const u8) -> usize {
   len
 }
 
-/// Returns the length of the tail of a `P` of `size` bytes, if `size` is the size of a `P`: the
-/// size of a sized one, or of an unsized one with as many elements as fit in `size`, trailing
-/// padding included, as `from_bytes` finds them.
+/// Returns the length of the tail of a `P` of `size` bytes, if `size` is the size of a `P`: of a
+/// sized one, or of an unsized one with as many elements as fit in `size`, trailing padding
+/// included, as `from_bytes` finds them.
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn sized_as<P: ?Sized + Pun>(size: usize) -> Option<usize> {
   let layout = const { P::LAYOUT };
@@ -2434,11 +2386,11 @@ pub const fn sized_as<P: ?Sized + Pun>(size: usize) -> Option<usize> {
 }
 
 /// Returns where the value of the pointee of the aim at a stored place `L` of the struct `T` at
-/// `base` is, in bytes from the start of `input`, and how large the aim says it is: at the address
-/// of the struct plus the value of the expression of the aim, an `i128` in two's complement, plus
-/// what is before the value where the aim points (`Pointee::VALUE_AT`). The value must be within
-/// the bytes of `input`, after what is stored before it (`Pointee::Prefix`). It is as large as
-/// what it stores or as the length that the aim gives says ([`Aim::new`]).
+/// `base` is, in bytes from the start of `input`, and how large the aim says it is: the struct's
+/// address, plus the value of the aim's expression, an `i128` in two's complement, plus what is
+/// before the value where the aim points (`Pointee::VALUE_AT`). The value must be within the bytes
+/// of `input`, after its prefix (`Pointee::Prefix`). Its size is what it stores, or the length
+/// that the aim gives ([`Aim::new`]).
 ///
 /// # Safety
 ///
@@ -2482,8 +2434,8 @@ const unsafe fn stored_at<T: ?Sized + Pun, L: Rules>(
 
 /// Returns where the value of the pointee of the aim at a stored place `L` of the struct `T` at
 /// `base` is, in bytes from where `from` counts, the struct being `from` bytes from there: the
-/// value of the expression of the aim, an `i128` in two's complement, plus `value_at`, if it is not
-/// negative and fits a `usize`, the arithmetic checked, so that no value of the expression
+/// value of the aim's expression, an `i128` in two's complement, plus `value_at`, if it is not
+/// negative and fits a `usize`, by checked arithmetic, so that no value of the expression
 /// overflows.
 ///
 /// # Safety
@@ -2509,14 +2461,13 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
   }
 }
 
-/// How many parts of the layouts of pointees the check of eager aims nests, one within another,
-/// at most: in place, and again in each of its loops.
+/// How many layout parts of pointees the check of eager aims nests, one within another, at most:
+/// in place, and again in each of its loops.
 ///
-/// It is the bound of the stack of [`from_head`](crate::from_head) and the other functions that
-/// check bytes in place. A pointee of a type that holds an eager aim and has an identity, where it
-/// would nest past this many parts, waits for a loop of its type instead, so the stack grows with
-/// the types on the path, not with the data ([Checking an
-/// aim](crate::reference::aims#checking-an-aim)).
+/// It bounds the stack of [`from_head`](crate::from_head) and the other functions that check bytes
+/// in place. A pointee of a type that holds an eager aim and has an identity, where it would nest
+/// past this many parts, waits for a loop of its type instead, so the stack grows with the types
+/// on the path, not with the data ([Checking an aim](crate::reference::aims#checking-an-aim)).
 ///
 /// The check returns [`Error::Limit`](crate::Error::Limit) where parts nest past this many,
 /// whatever the bytes:
@@ -2527,10 +2478,9 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 ///   wait at once, and the 64 entries of the loops are a fixed stack.
 ///
 /// A check that reaches no shared aim takes at most 36.7 KiB of stack on x86-64 and 38.1 KiB on
-/// aarch64 in a build without optimizations, and 2.9 KiB and 3.0 KiB with them, whatever the depth
-/// of the data. One that reaches a shared aim takes at most twice that, and, for each loop of
-/// another type that runs within a loop and for one pointee without eager aims, what its parts
-/// nest.
+/// aarch64 without optimizations, and 2.9 KiB and 3.0 KiB with them, whatever the depth of the
+/// data. One that reaches a shared aim takes at most twice that, plus, for each loop of another
+/// type that runs within a loop and for one pointee without eager aims, what its parts nest.
 ///
 /// These figures are the deepest byte that the check changed in the stack of a thread, filled with
 /// a pattern below the frame that calls the check, on data of the shapes of `tests/aims.rs`, 3 to
@@ -2547,16 +2497,16 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 /// checks data of each of its shapes, past this many parts, on a thread of 64 KiB.
 pub const AIM_PARTS: usize = 64;
 
-/// How many parts of the layouts of a chain the check nests in place before a link of the chain
-/// waits for a loop of its type ([`check_value`]). A loop checks a chain with no entry and as fast
-/// as in place, so a chain leaves most of the parts in place to the values between its links that
-/// no loop takes, such as those of a type without an identity.
+/// How many layout parts of a chain the check nests in place before a link waits for a loop of its
+/// type ([`check_value`]). A loop checks a chain with no entry and as fast as in place, so a chain
+/// leaves most of the parts in place to the values between its links that no loop takes, such as
+/// those of a type without an identity.
 const IN_PLACE: usize = 24;
 
 /// The frames of evaluation that Rust allows a `const` by default (`recursion_limit`), each call a
-/// frame. A check in a `const` takes, for each value that it nests in place, the frames of the
-/// check of the value ([`level`]), so it hands its pointees to the loops of their types before it
-/// passes them ([`in_place`]).
+/// frame. A check in a `const` takes the frames of the check of each value that it nests in place
+/// ([`level`]), so it hands its pointees to the loops of their types before it passes them
+/// ([`in_place`]).
 const FRAMES: usize = 128;
 
 /// The frames of evaluation that a check in a `const` leaves to its caller: the `const` itself, and
@@ -2567,27 +2517,26 @@ const CALLER: usize = 9;
 /// [`CALLER`], then those that [`frames`] does not count, which `tests/frames.rs` of `puns-model`
 /// measures: the function of the crate and the one that it calls before the check of the value at
 /// the top ([`Plan::front`](crate::Plan::front), [`Plan::try_cast`](crate::Plan::try_cast) or
-/// [`Plan::back`](crate::Plan::back)), and the calls below those that [`frames`] counts, which
-/// return before them.
+/// [`Plan::back`](crate::Plan::back)), and the calls below those that [`frames`] counts.
 const RESERVED: usize = CALLER + 8;
 
 /// The bytes that a check reads, and what the check of eager aims may still spend in them.
 ///
-/// The pointee of an aim at a stored place must lie within these bytes ([`stored_at`]). A pointee
-/// that is claimed ([`Input::claim`]) shares no byte with another, so the claims of a check add up
-/// to at most the bytes, and its time grows with them. A pointee at the cursor of its struct is
-/// within it and shares no byte with the other pointees at that cursor, so it is checked once for
-/// each check of its struct, as deep as the parts allow. The pointee of a shared aim may be reached
-/// again, so it takes its size from a budget of twice the length of the bytes, plus
-/// [`AIM_PARTS`] ([`Input::spends`]), so that a check of a cycle through shared aims ends. So does
-/// each pointee of no byte that holds an eager aim, wherever it is, whose claim moves nothing: it
-/// takes 1, so that pointees of no byte that each nest several others end, and a chain of them as
-/// deep as the parts allow fits.
+/// The pointee of an aim at a stored place must lie within these bytes ([`stored_at`]). A claimed
+/// pointee ([`Input::claim`]) shares no byte with another, so the claims of a check add up to at
+/// most the bytes, and its time grows with them. A pointee at the cursor of its struct is within it
+/// and shares no byte with the other pointees at that cursor, so it is checked once for each check
+/// of its struct, as deep as the parts allow. The pointee of a shared aim may be reached again, so
+/// it takes its size from a budget of twice the length of the bytes plus [`AIM_PARTS`]
+/// ([`Input::spends`]), so that a check of a cycle through shared aims ends. So does each pointee
+/// of no byte that holds an eager aim, wherever it is, whose claim moves nothing: it takes 1, so
+/// that pointees of no byte that each nest several others end, and a chain of them as deep as the
+/// parts allow fits.
 ///
 /// It is `repr(C)`, so that `budget` and `parts` are not next to each other: a check writes them
-/// apart, and a load of both at once, which the compiler makes of two fields next to each other,
-/// waits for both stores. That took 10% more cycles on a check that nests pointees in place, with
-/// fewer instructions.
+/// apart, and a load of both at once, which the compiler makes of two adjacent fields, waits for
+/// both stores. That took 10% more cycles, with fewer instructions, on a check that nests pointees
+/// in place.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Input {
@@ -2607,16 +2556,16 @@ pub struct Input {
   /// The end of the last claim of the sequence that the check is in ([`run`]), in bytes from
   /// `start`: where the next pointee may start ([`Input::claim`]).
   pub(crate) cursor: usize,
-  /// Where the claims of that sequence must end, in bytes from `start`: the end of the bytes, or of
-  /// the window of the pointee that waited whose sequence it is. The cursor is compared with it
-  /// where the sequence ends ([`run`]), and with the end of the claims of the bytes where the check
-  /// ends, by the reader whose claims end before that (`from_tail`).
+  /// Where the claims of that sequence must end, in bytes from `start`: the end of the bytes, or
+  /// of the window of the pointee that waited whose sequence it is. The cursor is compared with it
+  /// where the sequence ends ([`run`]), and, where the check ends, with the end of the claims of
+  /// the bytes, by the reader whose claims end before that (`from_tail`).
   hi: usize,
-  /// The end of the window of the pointee that waits since the last claim in the check of the
-  /// value of a loop, which the next claim sets to where it starts, or null. While it is not null,
-  /// it points to the `hi` of the next pointee of a loop or of an entry ([`Loops`]), in the frame
-  /// of the first loop, which is valid for writes and does not move: only [`waits`] and [`run`]
-  /// set it, and [`start`] sets it to null before that frame ends.
+  /// The end of the window of the pointee that waits since the last claim in the check of a loop's
+  /// value, which the next claim sets to where it starts, or null. While not null, it points to the
+  /// `hi` of the next pointee of a loop or of an entry ([`Loops`]), in the frame of the first loop,
+  /// which is valid for writes and does not move: only [`waits`] and [`run`] set it, and [`start`]
+  /// sets it to null before that frame ends.
   open: *mut usize,
 }
 
@@ -2656,18 +2605,18 @@ impl Input {
     crate::Error::Validity { at: unsafe { fault.offset_from_unsigned(self.start) } }
   }
 
-  /// Claims the bytes of a pointee, from `from` to `to` in bytes from `start`, with what it stores
-  /// before its value, in the order of a copy, if they start at or after the end of every claim
-  /// before them in the sequence ([`run`]), the value that holds the first included. Whether they
-  /// end within the window ([`Input::hi`]) is checked where the sequence ends. The pointee that
-  /// waits since the last claim ([`Input::open`]) has its window end where this one starts. Only
-  /// the check of a value of a loop finds one (`looped`), a constant where it is called, so that a
-  /// check in place compiles no test of it.
+  /// Claims the bytes of a pointee, from `from` to `to` in bytes from `start`, prefix included, in
+  /// the order of a copy, if they start at or after the end of every claim before them in the
+  /// sequence ([`run`]), the value that holds the first included. Whether they end within the
+  /// window ([`Input::hi`]) is checked where the sequence ends. The pointee that waits since the
+  /// last claim ([`Input::open`]) has its window end where this one starts; only the check of a
+  /// loop's value finds one (`looped`), a constant where it is called, so that a check in place
+  /// compiles no test of it.
   ///
   /// So each claim starts at or after the cursor, which never goes back: two claims share no byte,
-  /// a pointee reached through two aims, or that overlaps a value claimed before it, starts before
-  /// the cursor, and so does one that a cycle reaches again. A pointee of zero bytes holds no byte
-  /// that a write could change, and may be reached twice.
+  /// and a pointee reached through two aims, that overlaps a value claimed before it, or that a
+  /// cycle reaches again starts before the cursor. A pointee of zero bytes holds no byte that a
+  /// write could change, and may be reached twice.
   #[cfg_attr(not(debug_assertions), inline(always))]
   const fn claim(&mut self, from: usize, to: usize, looped: bool) -> bool {
     if from < self.cursor {
@@ -2720,8 +2669,8 @@ const fn aligned(addr: *const u8, align: usize) -> bool {
 
 /// Returns the number of elements of the tail of an unsized `D` whose `size` or `len` rule
 /// ([`length`]) gives `value`, which fits a `usize`: the value of a `len` rule, or the elements
-/// that make the size that a `size` rule gives, if they make exactly that size. A `D` without such
-/// a rule has no length to read, and this function is not called for one.
+/// that make exactly the size that a `size` rule gives. It is not called for a `D` without such a
+/// rule, which has no length to read.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const fn elements<D: ?Sized + Pun>(value: usize) -> Option<usize> {
   let (stride, before, count) = const {
@@ -2749,9 +2698,7 @@ const fn elements<D: ?Sized + Pun>(value: usize) -> Option<usize> {
 }
 
 /// Returns whether `L` lists the rules of `T` that have an expression or are aims, from the
-/// `from`th rule on.
-///
-/// Each must be listed once, in order, with every operation of each of its expressions
+/// `from`th rule on: each once, in order, with every operation of each of its expressions
 /// ([`covers`]), and an aim with a pointee of its size and alignment, and of its identity if it is
 /// known.
 const fn listed<T: ?Sized + Pun, L: Rules>(from: usize) -> bool {
@@ -2786,18 +2733,16 @@ const fn listed<T: ?Sized + Pun, L: Rules>(from: usize) -> bool {
 }
 
 /// Returns whether `S` spans every operation of the expression `X`, from the first to the last.
-///
-/// That `S` has a walk where `X` has one, and only there, and the same of the expressions of each
-/// walk, is asserted where each operation is applied ([`steps`], [`walk`]).
+/// That `S` has a walk exactly where `X` has one, and the same of each walk's expressions, is
+/// asserted where each operation is applied ([`steps`], [`walk`]).
 const fn covers<X: Ops, S: Steps>() -> bool {
   !X::OPS.is_empty() && S::FIRST == 0 && S::END == X::OPS.len()
 }
 
-/// Returns the value of the `size` or `len` rule that sets the length of the `T` at `base`.
-///
-/// The rule is that of `T`, or of its last field, and so on. [`layout::Layout::length_rule`]
-/// tells which rule it is and where, and this function finds the same rule through the types, so
-/// that `from_head` can find how long a value is.
+/// Returns the value of the `size` or `len` rule that sets the length of the `T` at `base`: that
+/// of `T`, or of its last field, and so on, as [`layout::Layout::length_rule`] tells. This
+/// function finds the same rule through the types (`Fields::Last`), so that `from_head` can find
+/// how long a value is.
 ///
 /// # Errors
 ///
@@ -2813,8 +2758,8 @@ const fn covers<X: Ops, S: Steps>() -> bool {
 ///
 /// # Compile-time errors
 ///
-/// An instance compiles only if, where the rule is not that of `T`, the last field of
-/// `T::Fields` is the last field of the layout, and has that rule.
+/// An instance compiles only if, where the rule is not that of `T`, the last field of `T::Fields`
+/// is the last field of the layout, and has that rule.
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const unsafe fn length<T: ?Sized + Pun>(base: *const u8, n: usize) -> Option<u128> {
   // The rule is the struct's own, or of its last field: the one that `length_rule` finds.
@@ -2899,15 +2844,14 @@ const unsafe fn length_listed<T: ?Sized + Pun, L: Rules>(
 }
 
 /// Returns the step of the cursor ([`cursor_step`]) to the pointee of the aim at the cursor that
-/// the rule `rule` of the struct `T` at `base` is: where its value starts, in bytes from `base`,
-/// how many bytes it has, and its length, as the check of the struct finds them, for what reads
-/// the pointee.
+/// is the rule `rule` of the struct `T` at `base`: where its value starts, in bytes from `base`,
+/// its size in bytes, and its length, as the check of the struct finds them, for what reads it.
 ///
-/// The struct is `size` bytes. Its tail starts at `head` and is `tail` bytes long. The search
-/// starts at the rule `L`, after the pointees of aims at the cursor that end at `cursor` in the
-/// tail. A step never fails here: a pointee that does not fit in the tail is truncated to it, and
-/// one whose size fails takes what is left, since safe code may have written the fields that give
-/// it. So the pointee ends within the tail, at most `size` bytes from `base`.
+/// The struct is `size` bytes, and its tail the `tail` bytes from `head`. The search starts at the
+/// rule `L`, after the pointees of aims at the cursor that end at `cursor` in the tail. A step
+/// never fails here: a pointee that does not fit in the tail is truncated to it, and one whose size
+/// fails takes what is left, since safe code may have written the fields that give it. So the
+/// pointee ends within the tail, at most `size` bytes from `base`.
 ///
 /// # Safety
 ///
@@ -3016,13 +2960,11 @@ pub const unsafe fn given<T: ?Sized + Pun, L: Rules>(base: *const u8, size: usiz
 // -------------------------------------------------------------------------------------------------
 // Expressions
 
-/// Returns the value of the expression `X`, whose operations are `S`, over the struct at `base`.
+/// Returns the value of the expression `X`, whose operations are `S`, over the struct at `base`,
+/// with no interpreter (the module's "No interpreter").
 ///
 /// The struct is `size` bytes. For a `size` or `len` rule, `size` is the number of bytes that can
-/// be read. Each operation is a constant of an instance of [`steps`] or [`walk`] of its own, in
-/// which it is the only operation compiled. So what is compiled is the arithmetic of the
-/// expression and the loops of its walks, never an interpreter. The recursions go down a
-/// balanced tree of the operations, so they are as deep as the logarithm of their number.
+/// be read.
 ///
 /// # Errors
 ///
@@ -3102,10 +3044,9 @@ const unsafe fn steps<X: Ops, S: Steps>(
   }
 }
 
-/// Applies the [`Op::Walk`] `W` of the expression `X` to `machine`.
-///
-/// The state starts as the top of the stack, and while the condition holds, the next expression
-/// replaces it. A walk in a part of the expression that is not computed does nothing.
+/// Applies the [`Op::Walk`] `W` of the expression `X` to `machine`: the state starts as the top of
+/// the stack, and the next expression replaces it while the condition holds. A walk in a part of
+/// the expression that is not computed does nothing.
 ///
 /// # Errors
 ///
@@ -3175,11 +3116,9 @@ const unsafe fn walk<X: Ops, W: Steps>(
 // -------------------------------------------------------------------------------------------------
 
 /// Returns the length of the tail of the struct at `ptr`, the size of that tail in bytes, and the
-/// extent of the struct.
-///
-/// The tail of a `Sized` struct is its last field, and its
-/// [extent](crate::reference::how_puns_decides#layouts-and-rules) is its size. The extent of an
-/// unsized struct is the offset of its slice plus the size of that slice.
+/// struct's extent: its size for a `Sized` struct, whose tail is its last field, and the offset of
+/// its slice plus the size of that slice for an unsized one
+/// ([extent](crate::reference::how_puns_decides#layouts-and-rules)).
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn tail_of<T: ?Sized + Pun>(ptr: *const T) -> (usize, usize, usize) {
   let (layout, shape) = const { (T::LAYOUT, T::LAYOUT.tail_shape()) };

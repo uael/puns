@@ -4,13 +4,12 @@
 //! Rust does not specify the layout of an enum of the `Rust` representation, but `rustc` lays it
 //! out by one algorithm, from the layouts of the fields of its variants. Without the `unstable`
 //! feature, `puns` assumes that layout where the algorithm gives the same bytes in every layout
-//! that Rust allows for the fields, and nothing depends on an order that `-Zrandomize-layout`
-//! draws. Where the assumption applies, the layout that it gives is computed here, from the layouts
-//! of the fields and the alignments of the integers of the target, and compared with the layout
-//! that [`discover`](crate::discover) finds by experiments. If they differ, the build fails: a
-//! compiler that lays the enum out otherwise does not change a verdict, it refuses to compile.
-//! Elsewhere the layout stays one that Rust leaves to the compiler ([`Layout::unspecified`]),
-//! proven only by the same type.
+//! that Rust allows for the fields, so that nothing depends on an order that `-Zrandomize-layout`
+//! draws. There, the layout is computed here, from the layouts of the fields and the alignments of
+//! the target's integers, and compared with the one that [`discover`](crate::discover) finds by
+//! experiments. If they differ, the build fails: a compiler that lays the enum out otherwise
+//! refuses to compile, and changes no verdict. Elsewhere, the layout stays one that Rust leaves to
+//! the compiler ([`Layout::unspecified`]), proven only by the same type.
 //!
 //! `Option<T>` and `Result<T, E>` are such enums, and go through the same code
 //! ([`std_enums`](crate::std_enums)). An enum without fields is a scalar, whose assumption is
@@ -57,10 +56,10 @@ enum Niche {
 /// `char`, a `NonZero` or an enum without fields that derives `Pun`. A scalar declared by hand that
 /// restricts its values and declares no type has no niche known. A false declaration fails the
 /// check of [`holds`], since the layout that it predicts is not the one that the experiments find.
-/// The tag of an enum is one, whose valid range is that of
-/// the tags of its variants, and for a niche, of the values of its scalar too. An array has the
-/// niche of its first element. A part that is not `fixed` has none known, unless it has no such
-/// scalar at all, which does not depend on where its fields are.
+/// The tag of an enum is such a scalar, whose valid range is that of the tags of its variants, and,
+/// for a niche, of the values of its scalar too. An array has the niche of its first element. A
+/// part that is not `fixed` has none known, unless it has no such scalar at all, which does not
+/// depend on where its fields are.
 const fn niche(layout: &Layout) -> Niche {
   let found = match layout.kind {
     // The bytes are a value of the declared type, whose niche is in its own bytes.
@@ -280,15 +279,14 @@ const fn run_end(set: Set<'_>, start: u128, size: usize) -> u128 {
 }
 
 /// Returns the valid range of `rustc` for the values of `set`, of a scalar of `size` bytes: the
-/// shortest range, wrapping past the greatest value to 0, that holds them all.
+/// shortest range, wrapping past the greatest value to 0, that holds them all, or `None` if the
+/// values are every value of the scalar, which leaves no value free, or if `set` is empty, which
+/// only an enum without values is, to which `rustc` gives no niche.
 ///
-/// It leaves out the largest gap between the values. The gap that wraps from the greatest value
-/// to the least is looked at first, then the others in order, and a later gap must be larger to be
+/// It leaves out the largest gap between the values. The gap that wraps from the greatest value to
+/// the least is looked at first, then the others in order, and a later gap must be larger to be
 /// taken. This is what `rustc` does where gaps are equal: the values 0 and 128 of a byte give the
 /// range 0 to 128, and the values 0, 100, 200 and 255 give the range 100 to 0.
-///
-/// Returns `None` if the values are every value of the scalar, which leaves no value free, or if
-/// `set` is empty, which only an enum without values has, and `rustc` gives such an enum no niche.
 const fn arc(set: Set<'_>, size: usize) -> Option<(u128, u128)> {
   let max = max_value(size);
   let Some(least) = least_from(set, 0, size) else { return None };
