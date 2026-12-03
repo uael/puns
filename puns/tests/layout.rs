@@ -1,9 +1,12 @@
 //! The examples of the items of `puns::layout` that only the code of `#[derive(Pun)]` calls,
 //! hidden from the documentation: each builds layouts by hand and checks what they say.
 
-#![cfg(not(miri))]
-#![expect(clippy::items_after_statements, reason = "each test is an example of the documentation, read from top to bottom")]
 // Not for Miri: the layouts are constants, which the compiler evaluates, not Miri.
+#![cfg(not(miri))]
+#![expect(
+  clippy::items_after_statements,
+  reason = "each test is an example of the documentation, read from top to bottom"
+)]
 
 #[test]
 fn sorted_ranges() {
@@ -35,8 +38,7 @@ fn enum_type() {
   const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
   const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
   // The fields of each variant, from the start of the enum.
-  const SQUARE_FIELDS: [Field; 1] =
-    Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
+  const SQUARE_FIELDS: [Field; 1] = Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
   const DOT: Layout = Layout::variant::<Shape>(&[]);
   const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
   const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
@@ -71,8 +73,7 @@ fn enum_new() {
   const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
   const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
   // The fields of each variant, from the start of the enum.
-  const SQUARE_FIELDS: [Field; 1] =
-    Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
+  const SQUARE_FIELDS: [Field; 1] = Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
   const DOT: Layout = Layout::variant::<Shape>(&[]);
   const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
   const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
@@ -119,8 +120,7 @@ fn variant() {
   const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
   const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
   // The fields of each variant, from the start of the enum.
-  const SQUARE_FIELDS: [Field; 1] =
-    Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
+  const SQUARE_FIELDS: [Field; 1] = Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
   const DOT: Layout = Layout::variant::<Shape>(&[]);
   const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
   const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
@@ -167,8 +167,7 @@ fn field_new() {
   const VALUE: Layout = Layout::scalar::<u32>(Spec::any::<u32>());
   const FIELDS: [Field; 1] = [Field::new(0, &VALUE)];
   // SAFETY: `Wrapper` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  const WRAPPER: Layout =
-    unsafe { Layout::structure::<Wrapper>(core::ptr::null(), &FIELDS, &[]) };
+  const WRAPPER: Layout = unsafe { Layout::structure::<Wrapper>(core::ptr::null(), &FIELDS, &[]) };
 
   // Every byte is the field's: plain data, with nothing to check.
   assert!(WRAPPER.is_plain() && WRAPPER.is_free());
@@ -185,8 +184,7 @@ fn field_restricted() {
   const DIGIT: Layout = BYTE.restricted(&[(0, 9)]);
   const FIELDS: [Field; 1] = [Field::restricted(0, &DIGIT)];
   // SAFETY: `Version` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  const VERSION: Layout =
-    unsafe { Layout::structure::<Version>(core::ptr::null(), &FIELDS, &[]) };
+  const VERSION: Layout = unsafe { Layout::structure::<Version>(core::ptr::null(), &FIELDS, &[]) };
 
   // Its byte is checked where a `Version` is made.
   assert!(!VERSION.is_free());
@@ -208,8 +206,7 @@ fn layout() {
 fn layout_scalar() {
   use puns::layout::{Endian, Layout, Spec};
 
-  const HALF: Layout =
-    Layout::scalar::<u16>(Spec::ranges::<u16>(Endian::NATIVE, &[(0, 0x7fff)]));
+  const HALF: Layout = Layout::scalar::<u16>(Spec::ranges::<u16>(Endian::NATIVE, &[(0, 0x7fff)]));
   assert_eq!((HALF.size(), HALF.align()), (size_of::<u16>(), align_of::<u16>()));
   // Some values of a `u16` are not values of `HALF`, so a check is needed.
   assert!(!HALF.is_free());
@@ -315,8 +312,7 @@ fn layout_is_plain() {
     Field::new(offset_of!(Padded, word), &WORD),
   ]);
   // SAFETY: `Padded` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  const PADDED: Layout =
-    unsafe { Layout::structure::<Padded>(core::ptr::null(), &FIELDS, &[]) };
+  const PADDED: Layout = unsafe { Layout::structure::<Padded>(core::ptr::null(), &FIELDS, &[]) };
 
   assert!(WORD.is_plain());
   // Its bytes between the fields are padding, where `u32` is aligned to more than 1.
@@ -366,15 +362,11 @@ fn layout_structure() {
     Field::new(offset_of!(Range, end), &BYTE),
   ]);
   // `start < end`.
-  const OPS: [Op; 3] = [
-    Op::load::<u8>(offset_of!(Range, start)),
-    Op::load::<u8>(offset_of!(Range, end)),
-    Op::Lt,
-  ];
+  const OPS: [Op; 3] =
+    [Op::load::<u8>(offset_of!(Range, start)), Op::load::<u8>(offset_of!(Range, end)), Op::Lt];
   const RULES: [Rule; 1] = [Rule::Assert(&OPS)];
   // SAFETY: `Range` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  const RANGE: Layout =
-    unsafe { Layout::structure::<Range>(core::ptr::null(), &FIELDS, &RULES) };
+  const RANGE: Layout = unsafe { Layout::structure::<Range>(core::ptr::null(), &FIELDS, &RULES) };
 
   assert_eq!(RANGE.size(), size_of::<Range>());
   // Any bytes are valid fields, but they may break the rule, so a check is needed.
@@ -404,8 +396,7 @@ fn layout_variant() {
   const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
   const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
   // The fields of each variant, from the start of the enum.
-  const SQUARE_FIELDS: [Field; 1] =
-    Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
+  const SQUARE_FIELDS: [Field; 1] = Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
   const DOT: Layout = Layout::variant::<Shape>(&[]);
   const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
   const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
@@ -438,8 +429,7 @@ fn layout_enumeration() {
   const TAG: Layout = Layout::scalar::<u8>(Spec::ranges::<u8>(Endian::NATIVE, &[(0, 1)]));
   const SIDE: Layout = Layout::scalar::<u16>(Spec::any::<u16>());
   // The fields of each variant, from the start of the enum.
-  const SQUARE_FIELDS: [Field; 1] =
-    Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
+  const SQUARE_FIELDS: [Field; 1] = Layout::sort_fields([Field::new(offset_of!(Square, 1), &SIDE)]);
   const DOT: Layout = Layout::variant::<Shape>(&[]);
   const SQUARE: Layout = Layout::variant::<Shape>(&SQUARE_FIELDS);
   const VARIANTS: [Variant; 2] = [Variant::new(0, &DOT), Variant::new(1, &SQUARE)];
@@ -531,8 +521,7 @@ fn layout_sort_fields() {
     Field::new(offset_of!(Mixed, wide), &WIDE),
   ]);
   // SAFETY: `Mixed` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  const MIXED: Layout =
-    unsafe { Layout::structure::<Mixed>(core::ptr::null(), &FIELDS, &[]) };
+  const MIXED: Layout = unsafe { Layout::structure::<Mixed>(core::ptr::null(), &FIELDS, &[]) };
 
   assert_eq!(MIXED.size(), size_of::<Mixed>());
 }
@@ -599,8 +588,7 @@ fn op() {
     Op::Both,
   ])];
   // SAFETY: `Count` is `Sized`, and `Layout::structure` requires nothing of a `Sized` type.
-  const COUNTED: Layout =
-    unsafe { Layout::structure::<Count>(core::ptr::null(), &FIELDS, &RULES) };
+  const COUNTED: Layout = unsafe { Layout::structure::<Count>(core::ptr::null(), &FIELDS, &RULES) };
 
   // Its byte is of any value, but its rule is checked.
   assert!(COUNTED.is_plain() && !COUNTED.is_free());

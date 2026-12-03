@@ -437,6 +437,7 @@ option.
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
 `puns` by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
 additional terms or conditions.
+
 [valid]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#what-is-a-valid-value
 [kinds]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#proven-checked-and-refused
 [pairs]: https://github.com/uael/puns/blob/v0.3.0-beta.2/docs/how_puns_decides.md#why-the-pair-decides
