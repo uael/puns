@@ -144,7 +144,9 @@ fn fragments(root: &Path, faults: &mut Vec<String>) -> Result<()> {
     let module = module_of(&file);
     for (line, target) in doc_links(&text) {
       let Some((item, section)) = target.split_once('#') else { continue };
-      if section.is_empty() || item.contains("://") {
+      // A section of the page itself (`#x`) is left out: which page a doc comment is on is not
+      // known here.
+      if section.is_empty() || item.is_empty() || item.contains("://") {
         continue;
       }
       let Some(page) = page_of(root, item, &module) else { continue };
