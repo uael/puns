@@ -457,7 +457,7 @@ where
 ///
 /// A call compiles only under the compile-time conditions of [`from_bytes`](crate::from_bytes) for
 /// the type of `I`, which are checked after monomorphization, as [the
-/// reference](crate::reference::errors) explains.
+/// reference](crate::reference::api#compile-time-errors) explains.
 #[inline(always)]
 pub const fn decide<'a, V: ?Sized + Views, I: Index, const N: usize, const HEAD: bool>(
   known: &mut Known<'a, V, N, HEAD>,

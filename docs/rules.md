@@ -1,13 +1,13 @@
 # The language of rules
 
-The [rules][how_puns_decides#layouts-and-rules] of a struct are the expressions of its
-[`size`][macro@Pun#size] and [`assert`][macro@Pun#assert] attributes, of [`len`][macro@Pun#len] and
-[`regions`][macro@Pun#regions] on its last field, and of [`pointer`][macro@Pun#pointer] on a field.
-They give the relations that binary formats store in their headers: the
-[extent][how_puns_decides#layouts-and-rules] of a value, the length of its trailing slice, the size
-of a [region][macro@Pun#regions], the place of a pointee, or a condition such as a checksum. [In
-practice][in_practice] shows them in use, and [Aims][aims] says how the pointees of `regions` and
-`pointer` are checked.
+Binary formats store relations in their headers: the length of what follows, the kind of a message,
+a checksum of the data. The *rules* of a struct state these relations. They are the expressions of
+its [`size`][macro@Pun#size] and [`assert`][macro@Pun#assert] attributes, of [`len`][macro@Pun#len]
+and [`regions`][macro@Pun#regions] on its last field, and of [`pointer`][macro@Pun#pointer] on a
+field, and give the [extent][layouts#padding-and-extent] of a value, the length of its trailing
+slice, the size of a [region][aims#regions], the place of a pointee, or a condition such as a
+checksum. The attributes' pages show them on formats, and [Aims][aims] says how the pointees of
+`regions` and `pointer` are checked.
 
 A rule is a [requirement][how_puns_decides#requirements], checked when a value of the struct is made
 from another type, as by [`try_pun`] or [`from_head`], unless the source proves it ([Why the pair
@@ -17,13 +17,9 @@ long a value is.
 A rule is a Rust expression over the fields of its struct, constants, and the bytes of the value. It
 computes with operators, `if`, blocks of `let`s and the [functions](#functions) below, and calls no
 other function and no method on what it reads, since its check is generic `const fn` code, which
-cannot call a function that the type chooses ([Limits of Rust][limits#limits-of-rust]). A part that
-reads nothing is a [constant](#literals-constants-and-operators), which Rust computes, so it may
-call any `const fn`.
-
-The derive compiles a rule to a constant program of [`layout::Op`]s, which a `const fn` evaluates at
-the cost of its arithmetic. What varies among the functions, such as the polynomial of a CRC or the
-steps of a walk, is data of the operations.
+cannot call a function that the type chooses ([Limits of
+Rust][rust_version_and_targets#limits-of-rust]). A part that reads nothing is a
+[constant](#literals-constants-and-operators), which Rust computes, so it may call any `const fn`.
 
 ## Values and types
 
@@ -95,9 +91,9 @@ assert!(puns::from_bytes::<Level>(&[7]).is_ok());
 assert!(puns::from_bytes::<Level>(&(-1i8).to_ne_bytes()).is_err());
 ```
 
-`size_of_val(self)` is the [extent][how_puns_decides#layouts-and-rules] of the value in bytes, which
-leaves out the padding after the trailing slice that Rust's `size_of_val` counts. A `size` or `len`
-rule, which defines the extent, does not read it, and the derive reports one that does.
+`size_of_val(self)` is the [extent][layouts#padding-and-extent] of the value in bytes, which leaves
+out the padding after the trailing slice that Rust's `size_of_val` counts. A `size` or `len` rule,
+which defines the extent, does not read it, and the derive reports one that does.
 
 ## Literals, constants and operators
 
@@ -117,8 +113,8 @@ Besides its fields, a rule is made of:
 - casts: `as u8`, `as u16`, `as u32`, `as u64` and `as usize` keep the low bits, with the width of
   `usize` on the target, `as u128` keeps them all, and `true as u8` is `1`. A signed field is
   sign-extended first. A cast to another type is refused.
-- blocks that name values, `{ let a = EXPR; let b = EXPR; EXPR }`. `let name: u128` and
-  `let name: bool` state the type.
+- blocks that name values, `{ let a = EXPR; let b = EXPR; EXPR }`. `let name: u128` and `let name:
+  bool` state the type.
 - choices, `if EXPR { EXPR } else { EXPR }`.
 - the [functions](#functions).
 
@@ -211,9 +207,9 @@ then refused if its struct has a byte that may be padding in the source.
   (RFC 9000) has 1, 2, 4 or 8 bytes, as its two high bits say. VLQ is big-endian base 128 (ASN.1 tag
   numbers and object identifiers). `leb128_len(offset)`, `quic_len(offset)` and `vlq_len(offset)`
   give its length in bytes. They fail if the integer does not end within the value, or does not fit
-  in a `u128`. A longer encoding than needed is read as it is, which a rule such as
-  `leb128_len(1) <= 4` can refuse. LEB128 is read up to 19 bytes, the most that a `u128` needs, and
-  a longer one fails even if its value fits.
+  in a `u128`. A longer encoding than needed is read as it is, which a rule such as `leb128_len(1)
+  <= 4` can refuse. LEB128 is read up to 19 bytes, the most that a `u128` needs, and a longer one
+  fails even if its value fits.
 - `crc32(start, end)`: the Ethernet CRC-32 of the bytes from `start` to `end`, as
   [`crc32`][fn@crc32] computes it.
 - `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`: a CRC of 1 to 64 bits whose input and
@@ -310,25 +306,14 @@ assert!(puns::from_head::<Name>(b"abc").is_err());
 ```
 
 The state of a walk is one `u128`, so a walk that carries two numbers, such as the kind of a header
-and where it starts, packs them into it. Pack them at bit 64, as `(kind << 64) + start`. On a 64-bit
-target, the halves are then two registers, and `at >> 64` and `at & 0xffff_ffff_ffff_ffff` one each.
-By contrast, `kind + (start << 8)` needs a shift across registers to read `start` and a merge to
-write it, at each step. [`ethernet.rs`] checks the IPv6 checksum behind any chain of extension
-headers this way, and [`codegen.rs`] shows its machine code.
-
-Each operation is computed in a register where the range of its values allows, with its result on a
-`u128`, and an addition to a low half that cannot carry is computed in that half. A range comes from
-how a value is computed and from the reads that succeeded, not from a comparison that held. So the
-condition of a walk does not narrow its step, nor that of an `if` its branches: the states of the
-walks of `Font` in [`images.rs`], a power of two and its exponent, are bounded only by their
-conditions, and computed on 128 bits.
+and where it starts, packs them into it. Pack them at bit 64, as `(kind << 64) + start`: on a 64-bit
+target each half is then one register, and a step that adds to the low half needs no carry.
+[`ethernet.rs`] checks the IPv6 checksum behind any chain of extension headers this way, and
+[`codegen.rs`] shows its machine code.
 
 ## Limits of the evaluator
 
-The validation applies each operation in a function of its own, reached by recursion over a tree of
-the operations, which the first two limits keep shallow. The evaluator holds each value of its stack
-and each name in a field of its own, so that the optimizer keeps them in registers, which the last
-two limits keep few. An expression has:
+An expression has:
 
 - at most 256 operations;
 - at most 4 walks nested in each other;
@@ -343,26 +328,25 @@ numbers. The steps of a walk are bounded too ([Walks](#walks)).
 
 [`codegen.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/codegen.rs
 [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/ethernet.rs
-[`images.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/images.rs
 [`transport.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/transport.rs
 
 [`from_head`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.from_head.html
 [`layout::Crc`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Crc.html
 [`layout::Dfa`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/struct.Dfa.html
-[`layout::Op`]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/enum.Op.html
 [`try_pun`]: https://docs.rs/puns/0.3.0-beta.2/puns/fn.try_pun.html
 [aims]: aims.md
-[how_puns_decides#layouts-and-rules]: how_puns_decides.md#layouts-and-rules
+[layouts#padding-and-extent]: layouts.md#padding-and-extent
+[aims#regions]: aims.md#regions
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [how_puns_decides#why-the-pair-decides]: how_puns_decides.md#why-the-pair-decides
 [fn@crc32]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/fn.crc32.html
 [fn@sum16]: https://docs.rs/puns/0.3.0-beta.2/puns/layout/fn.sum16.html
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
-[in_practice]: in_practice.md
-[limits#limits-of-rust]: limits.md#limits-of-rust
+[rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
 [macro@Pun#assert]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#assert
 [macro@Pun#len]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#len
 [macro@Pun#pointer]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#pointer
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#regions
 [macro@Pun#size]: https://docs.rs/puns/0.3.0-beta.2/puns/derive.Pun.html#size
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
+

@@ -5,27 +5,95 @@
 //! [kinds]: reference::how_puns_decides#proven-checked-and-refused
 //! [pairs]: reference::how_puns_decides#why-the-pair-decides
 //! [requirements]: reference::how_puns_decides#requirements
-//! [layouts]: reference::how_puns_decides#layouts-and-rules
 //! [msrv]: reference::rust_version_and_targets#minimum-rust-version
-//! [rules]: reference::rules
-//! [aims]: reference::aims
-//! [performance]: reference::performance
 //! [performance-time]: reference::performance#time
 //! [comparison]: reference::performance#compared-with-zerocopy-and-bytemuck
-//! [rust]: reference::what_puns_relies_on
 //! [reference]: mod@reference
-//! [concepts]: reference::how_puns_decides
-//! [functions]: reference::api
-//! [formats]: reference::in_practice
-//! [limits]: reference::limits
-//! [trust]: reference::trust
-//! [target]: reference::rust_version_and_targets
-//! [not-yet]: reference::limits#not-yet
-//! [Compile-time errors]: reference::errors
-//! [Soundness]: reference::soundness
-//! [testing]: reference::testing
 //! [deriving]: reference::soundness#what-deriving-pun-means
-//! [unstable]: reference::layouts
+//! [concepts]: reference::how_puns_decides
+//! [how_puns_decides#pun-source-and-target]: reference::how_puns_decides#pun-source-and-target
+//! [how_puns_decides#what-is-a-valid-value]: reference::how_puns_decides#what-is-a-valid-value
+//! [how_puns_decides#requirements]: reference::how_puns_decides#requirements
+//! [how_puns_decides#proven-checked-and-refused]: reference::how_puns_decides#proven-checked-and-refused
+//! [how_puns_decides#why-the-pair-decides]: reference::how_puns_decides#why-the-pair-decides
+//! [how_puns_decides#the-analysis]: reference::how_puns_decides#the-analysis
+//! [how_puns_decides#bounds-of-the-analysis]: reference::how_puns_decides#bounds-of-the-analysis
+//! [functions]: reference::api
+//! [api#reinterpreting-a-value]: reference::api#reinterpreting-a-value
+//! [api#reading-bytes]: reference::api#reading-bytes
+//! [api#taking-the-front-or-the-back]: reference::api#taking-the-front-or-the-back
+//! [api#writing-through-mut]: reference::api#writing-through-mut
+//! [api#in-a-constant]: reference::api#in-a-constant
+//! [api#compile-time-errors]: reference::api#compile-time-errors
+//! [api#the-conditions-of-the-functions]: reference::api#the-conditions-of-the-functions
+//! [api#sizes]: reference::api#sizes
+//! [api#alignment]: reference::api#alignment
+//! [api#initialized-bytes]: reference::api#initialized-bytes
+//! [api#proven-target]: reference::api#proven-target
+//! [api#accepted-by-a-check]: reference::api#accepted-by-a-check
+//! [api#inhabited-target]: reference::api#inhabited-target
+//! [api#writes-leave-a-valid-source]: reference::api#writes-leave-a-valid-source
+//! [api#no-eager-aim]: reference::api#no-eager-aim
+//! [api#bytes-for-a-pointee]: reference::api#bytes-for-a-pointee
+//! [layouts]: reference::layouts
+//! [layouts#padding-and-extent]: reference::layouts#padding-and-extent
+//! [layouts#scalars]: reference::layouts#scalars
+//! [layouts#patterns]: reference::layouts#patterns
+//! [layouts#enums-and-their-tags]: reference::layouts#enums-and-their-tags
+//! [layouts#niches]: reference::layouts#niches
+//! [layouts#unions]: reference::layouts#unions
+//! [layouts#maybeuninit-and-phantomdata]: reference::layouts#maybeuninit-and-phantomdata
+//! [layouts#uninhabited-types]: reference::layouts#uninhabited-types
+//! [layouts#unspecified-layouts]: reference::layouts#unspecified-layouts
+//! [layouts#layout-independence]: reference::layouts#layout-independence
+//! [layouts#the-unstable-feature]: reference::layouts#the-unstable-feature
+//! [layouts#what-a-check-may-read]: reference::layouts#what-a-check-may-read
+//! [layouts#proven]: reference::layouts#how-a-part-with-an-unspecified-layout-is-proven
+//! [layouts#what-puns-assumes]: reference::layouts#what-puns-assumes
+//! [layouts#the-same-type]: reference::layouts#the-same-type
+//! [rules]: reference::rules
+//! [rules#values-and-types]: reference::rules#values-and-types
+//! [rules#fields-in-a-rule]: reference::rules#fields-in-a-rule
+//! [rules#literals-constants-and-operators]: reference::rules#literals-constants-and-operators
+//! [rules#how-a-rule-fails]: reference::rules#how-a-rule-fails
+//! [rules#reading-the-bytes-of-the-value]: reference::rules#reading-the-bytes-of-the-value
+//! [rules#functions]: reference::rules#functions
+//! [rules#walks]: reference::rules#walks
+//! [rules#limits-of-the-evaluator]: reference::rules#limits-of-the-evaluator
+//! [aims]: reference::aims
+//! [aims#checking-an-aim]: reference::aims#checking-an-aim
+//! [aims#bounds-of-a-check]: reference::aims#bounds-of-a-check
+//! [aims#the-order-of-the-pointees]: reference::aims#the-order-of-the-pointees
+//! [aims#regions]: reference::aims#regions
+//! [aims#reading-a-pointee]: reference::aims#reading-a-pointee
+//! [soundness]: reference::soundness
+//! [soundness#guarantees-and-requirements]: reference::soundness#guarantees-and-requirements
+//! [soundness#eager-aims]: reference::soundness#eager-aims
+//! [soundness#what-deriving-pun-means]: reference::soundness#what-deriving-pun-means
+//! [soundness#what-the-derive-trusts]: reference::soundness#what-the-derive-trusts
+//! [soundness#what-puns-relies-on]: reference::soundness#what-puns-relies-on
+//! [soundness#what-rust-documents]: reference::soundness#what-rust-documents
+//! [soundness#what-no-documentation-states]: reference::soundness#what-no-documentation-states
+//! [testing]: reference::testing
+//! [testing#the-model-check]: reference::testing#the-model-check
+//! [testing#miri]: reference::testing#miri
+//! [testing#the-record-of-verdicts]: reference::testing#the-record-of-verdicts
+//! [testing#compile-fail-tests]: reference::testing#compile-fail-tests
+//! [testing#derive]: reference::testing#the-derive-against-other-paths-and-rewritten-items
+//! [testing#commands]: reference::testing#commands
+//! [performance]: reference::performance
+//! [performance#machine-code]: reference::performance#machine-code
+//! [performance#compared-with-zerocopy-and-bytemuck]: reference::performance#compared-with-zerocopy-and-bytemuck
+//! [performance#time]: reference::performance#time
+//! [performance#build-time]: reference::performance#build-time
+//! [performance#costs]: reference::performance#costs
+//! [target]: reference::rust_version_and_targets
+//! [rust_version_and_targets#minimum-rust-version]: reference::rust_version_and_targets#minimum-rust-version
+//! [rust_version_and_targets#limits-of-rust]: reference::rust_version_and_targets#limits-of-rust
+//! [rust_version_and_targets#targets]: reference::rust_version_and_targets#targets
+//! [not-yet]: reference::not_yet
+//! [rust]: reference::soundness#what-puns-relies-on
+//! [unstable]: reference::layouts#the-unstable-feature
 //! [assumed]: reference::layouts#what-puns-assumes
 #![doc = include_str!("../README.md")]
 #![cfg_attr(not(test), no_std)]
@@ -67,12 +135,12 @@ pub use layout::{crc32, sum16};
 ///
 /// The derive takes the size, the alignment, the field offsets and the discriminants from the
 /// compiler, and the [valid] values from the `Pun` implementations of the fields and from the
-/// attributes. [In practice](crate::reference::in_practice) teaches the attributes, [The language
-/// of rules](crate::reference::rules) specifies their expressions, [What the derive
-/// trusts](crate::reference::trust) says how the derive finds a layout without depending on a path
-/// that the deriving crate can redefine, and [How a part with an unspecified layout is
-/// proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven) what a pun
-/// of a type of the `Rust` representation relies on.
+/// attributes. Each attribute below shows a format that uses it, [The language of
+/// rules](crate::reference::rules) specifies their expressions, [What the derive
+/// trusts](crate::reference::soundness#what-the-derive-trusts) says why no path that the deriving
+/// crate can redefine changes a layout, and [How a part with an unspecified layout is
+/// proven](crate::reference::layouts#how-a-part-with-an-unspecified-layout-is-proven) what a pun of
+/// a type of the `Rust` representation relies on.
 ///
 /// The derive compiles, and its `Pun` evaluates, only under the conditions of the type's section
 /// below, of its attributes, and of [Compile-time errors](#compile-time-errors), which apply to
@@ -84,7 +152,7 @@ pub use layout::{crc32, sum16};
 ///
 /// A struct may have any representation, and [rules](crate::reference::rules) in its attributes.
 /// With the `Rust` representation, it has an [unspecified
-/// layout](crate::reference::how_puns_decides#unspecified-layouts): the compiler orders its fields.
+/// layout](crate::reference::layouts#unspecified-layouts): the compiler orders its fields.
 ///
 /// The derive compiles a struct only if:
 ///
@@ -100,7 +168,7 @@ pub use layout::{crc32, sum16};
 /// An enum without fields is a [`Scalar`] whose valid values are its discriminants as the compiler
 /// stores them, whatever its representation. With the `Rust` representation, the compiler chooses
 /// how, so the enum has an [unspecified
-/// layout](crate::reference::how_puns_decides#unspecified-layouts). Without the `unstable` feature,
+/// layout](crate::reference::layouts#unspecified-layouts). Without the `unstable` feature,
 /// `puns` assumes the discriminant in the least integer that holds them all, and checks it when
 /// compiling ([What `puns` assumes](crate::reference::layouts#what-puns-assumes)).
 ///
@@ -113,7 +181,7 @@ pub use layout::{crc32, sum16};
 ///
 /// An enum without variants is [uninhabited], so no pun makes one.
 ///
-/// [uninhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [uninhabited]: crate::reference::layouts#uninhabited-types
 ///
 /// # Enums with fields
 ///
@@ -122,14 +190,14 @@ pub use layout::{crc32, sum16};
 /// and the one that `rustc` chose with the `Rust` representation. A value is known by its
 /// [tag](layout::Enum), so making one from another type checks the tag, then what the fields of
 /// its variant require. With the `Rust` representation, the compiler chooses the tag, so the enum
-/// has an [unspecified layout](crate::reference::how_puns_decides#unspecified-layouts). Without the
+/// has an [unspecified layout](crate::reference::layouts#unspecified-layouts). Without the
 /// `unstable` feature, its layout is the one that `puns` assumes, where the assumption applies,
 /// checked by the experiments below ([What `puns`
 /// assumes](crate::reference::layouts#what-puns-assumes)). Otherwise the enum proves, and is proven
 /// by, only the same type.
 ///
 /// A `repr(transparent)` enum is read as one of the `Rust` representation ([Not
-/// yet](crate::reference::limits#not-yet)).
+/// yet](crate::reference::not_yet)).
 ///
 /// The derive finds the tag and the fields of a variant on its *sample*: its least value, which
 /// holds the least value of each field. The least value of an enum is that of its first variant
@@ -166,6 +234,39 @@ pub use layout::{crc32, sum16};
 /// for every variant, without saying why. A view has no `from_tail`, since its variants may be
 /// unsized.
 ///
+/// A field has the byte order of its type, and the numbers of [`num`] have a fixed one. Where a
+/// format gives its byte order in the value, as TIFF does in its first two bytes, it has one type
+/// for each byte order, and a view chooses between them:
+///
+/// ```
+/// use puns::{Pun, num::{u16bec, u16lec, u32be, u32le}};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct LittleTiff {
+///   order: u16bec<0x4949>, // "II"
+///   magic: u16lec<42>,
+///   first: u32le,
+/// }
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct BigTiff {
+///   order: u16bec<0x4d4d>, // "MM"
+///   magic: u16bec<42>,
+///   first: u32be,
+/// }
+///
+/// #[derive(Pun)]
+/// enum Tiff<'a> {
+///   Little(&'a LittleTiff),
+///   Big(&'a BigTiff),
+/// }
+///
+/// let header = [b'M', b'M', 0, 42, 0, 0, 0, 8];
+/// assert!(matches!(Tiff::from_bytes(&header), Ok(Tiff::Big(tiff)) if tiff.first.get() == 8));
+/// ```
+///
 /// The derive compiles a view only if:
 ///
 /// - All variants hold a reference with the same named lifetime, `&'a T`.
@@ -189,11 +290,11 @@ pub use layout::{crc32, sum16};
 /// [Build time](crate::reference::performance#build-time) measures how a view's build time grows
 /// with its number of variants.
 ///
-/// [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.1/puns/examples/ethernet.rs
+/// [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/examples/ethernet.rs
 ///
 /// # Unions
 ///
-/// [Unions](crate::reference::soundness#unions) says what a union accepts as a target and proves as
+/// [Unions](crate::reference::layouts#unions) says what a union accepts as a target and proves as
 /// a source. The derive compiles a union only if:
 ///
 /// - It is `repr(C)`, since the fields of a union of another representation need not be at offset
@@ -206,11 +307,9 @@ pub use layout::{crc32, sum16};
 ///
 /// # Generic types
 ///
-/// Where only the same type proves a part ([The same
-/// type](crate::reference::layouts#the-same-type)), two instances of a generic type with the same
-/// parameters are the same type only if each type parameter is bounded by `Pun`: in the bounds of
-/// the type, its `where` clause, `#[pun(bound(..))]`, or the bound that the derive adds for a field
-/// of that type. Otherwise an instance is not even the same type as itself.
+/// Where only the same type proves a part, an instance of a generic type is the same type as itself
+/// only if each type parameter is bounded by `Pun` ([The same
+/// type](crate::reference::layouts#the-same-type)).
 ///
 /// # Attributes
 ///
@@ -221,27 +320,99 @@ pub use layout::{crc32, sum16};
 /// ## `size`
 ///
 /// `#[pun(size = EXPR)]`, on a struct: the
-/// [extent](crate::reference::how_puns_decides#layouts-and-rules) of a value is `EXPR` bytes, which
-/// [`from_head`] reads to take the value from the front of bytes ([a header with
-/// options](crate::reference::in_practice#a-header-with-options)).
+/// [extent](crate::reference::layouts#padding-and-extent) of a value is `EXPR` bytes, which
+/// [`from_head`] reads to take the value from the front of bytes. Where the size of a value is
+/// not the length of its slice, the slice takes the bytes that remain. The low half of the first
+/// byte of this header is its length in words of 4 bytes, and what follows the two fixed bytes is
+/// options:
+///
+/// ```
+/// use puns::Pun;
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// #[pun(size = (version_ihl & 0x0f) * 4)]
+/// struct Header {
+///   version_ihl: u8,
+///   service: u8,
+///   options: [u8],
+/// }
+///
+/// // A length of 2 words: 8 bytes, of which 6 are options.
+/// let (header, payload) = puns::from_head::<Header>(&[0x42, 0, 1, 2, 3, 4, 5, 6, 0xaa]).unwrap();
+/// assert_eq!((&header.options, payload), (&[1, 2, 3, 4, 5, 6][..], &[0xaa][..]));
+/// ```
 ///
 /// ## `assert`
 ///
-/// `#[pun(assert(EXPR))]`, on a struct: `EXPR` is true of a value ([a header and its
-/// data](crate::reference::in_practice#a-header-and-its-data)).
+/// `#[pun(assert(EXPR))]`, on a struct: `EXPR` is true of a value, such as the bound of a length
+/// ([the example of `len`](#len)). A rule can also read bytes beyond the fields, such as a checksum
+/// over the data, as the packet of the [crate page](crate#reading-a-packet) does.
 ///
 /// ## `len`
 ///
 /// `#[pun(len = EXPR)]`, on the last field of a struct: `EXPR` is the number of elements of the
-/// field if it is an array, a slice or a `str`, whose elements are its bytes ([a header and its
-/// data](crate::reference::in_practice#a-header-and-its-data)). Otherwise it is that of the array,
-/// slice or `str` that ends the field's struct, or the struct that ends that struct, and so on. The
-/// derive compiles `len` only if the field is or ends with one of these ("`len` is about a last
-/// field that is or ends with an array, a slice or a `str`").
+/// field if it is an array, a slice or a `str`, whose elements are its bytes. Otherwise it is that
+/// of the array, slice or `str` that ends the field's struct, or the struct that ends that struct,
+/// and so on. The derive compiles `len` only if the field is or ends with one of these ("`len` is
+/// about a last field that is or ends with an array, a slice or a `str`").
+///
+/// A record of this format is a kind from 1 to 3, a big-endian length of at most 64, and that many
+/// bytes. [`valid`](#valid) restricts the kind, `len` gives the length of the data, and
+/// [`assert`](#assert) states the bound. A record has the length that its rule gives, so
+/// [`from_head`] takes it from the front of a stream:
+///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// #[pun(assert(length <= 64))]
+/// struct Record {
+///   #[pun(valid(1..=3))]
+///   kind: u8,
+///   length: u16be,
+///   #[pun(len = length)]
+///   data: [u8],
+/// }
+///
+/// // The record ends after its 3 bytes of data, and `from_head` returns what follows it.
+/// let (record, rest) = puns::from_head::<Record>(&[2, 0, 3, b'a', b'b', b'c', 9]).unwrap();
+/// assert_eq!((record.kind, &record.data, rest), (2, &b"abc"[..], &[9][..]));
+///
+/// // A kind that is not one of its values.
+/// assert_eq!(puns::from_head::<Record>(&[4, 0, 0]).err(), Some(puns::Error::Validity { at: 0 }));
+/// // A length over 64, though its 65 bytes are there.
+/// let mut long = [b'x'; 3 + 65];
+/// long[..3].copy_from_slice(&[1, 0, 65]);
+/// assert_eq!(puns::from_head::<Record>(&long).err(), Some(puns::Error::Validity { at: 0 }));
+/// // Fewer bytes than the length says.
+/// assert_eq!(puns::from_head::<Record>(&[2, 0, 3, b'a']).err(), Some(puns::Error::Size));
+/// ```
+///
+/// `len` counts elements, not bytes. Two numbers of two bytes each are four bytes:
+///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct List {
+///   count: u8,
+///   #[pun(len = count)]
+///   numbers: [u16be],
+/// }
+///
+/// let (list, after) = puns::from_head::<List>(&[2, 0, 1, 0, 2, 9]).unwrap();
+/// assert_eq!((list.numbers.len(), after), (2, &[9][..]));
+/// // Two numbers need four bytes after the count.
+/// assert!(puns::from_bytes::<List>(&[2, 0, 1]).is_err());
+/// ```
+
 ///
 /// ## Aims
 ///
-/// A struct declares its [aims](crate::reference::how_puns_decides#aims) ([`layout::Rule::Aim`])
+/// A struct declares its [aims](crate::reference::aims) ([`layout::Rule::Aim`])
 /// with `pointer` on a field and `regions` on its last field, any number of both.
 /// [Aims](crate::reference::aims) says how they compose and are checked. A pointee's type is a
 /// [`Pointee`]: a `Pun` type, or a [`Thin<T, M>`](Thin), which stores the length of an unsized `T`
@@ -256,13 +427,13 @@ pub use layout::{crc32, sum16};
 ///
 /// - eager: `const fn name(&self) -> &Type`, safe, which reads through the reference to the value
 ///   ([The provenance of a reference to a value with an eager
-///   aim](crate::reference::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
+///   aim](crate::reference::soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
 ///   The struct also has a constant `AIMS`, whose field `name` names the aim for [`aim_mut`], which
 ///   writes the pointee from a pointer ([`AimOf`]).
 /// - lazy: `const fn name(&self) -> Result<&Type, Error>`, the region as a `&Type` if its bytes are
 ///   one, checked as [`from_bytes`] checks bytes, with the pointees of its own aims within the
 ///   struct's bytes; and, for a region without a type, `const fn name(&self) -> &[u8]`, its bytes
-///   ([a typed region](crate::reference::in_practice#a-region-with-a-type)).
+///   ([`regions`](#regions) shows both).
 ///
 /// The derive bounds a pointee's type by [`Pointee`] where it depends on a type parameter, so that
 /// a `Pair<T>` may point at a `Thin<T, u32>`, a `Pointee` exactly when `T` is `Pun`.
@@ -281,7 +452,7 @@ pub use layout::{crc32, sum16};
 ///
 /// - The struct has no padding, except after a trailing slice, since the method reads bytes of the
 ///   value, which padding may leave uninitialized. Without the `unstable` feature, this does not
-///   depend on an [unspecified layout](crate::reference::how_puns_decides#unspecified-layouts)
+///   depend on an [unspecified layout](crate::reference::layouts#unspecified-layouts)
 ///   ([layout independence](crate::reference::layouts#layout-independence)).
 /// - The region's type meets the compile-time conditions of [`from_bytes`].
 ///
@@ -303,27 +474,52 @@ pub use layout::{crc32, sum16};
 /// ### `regions`
 ///
 /// `#[pun(regions(first: Type = EXPR, second: Type, last))]`, on the last field of a struct: the
-/// field's bytes are consecutive [regions](crate::reference::how_puns_decides#layouts-and-rules)
+/// field's bytes are consecutive [regions](crate::reference::aims#regions)
 /// from the cursor, each value aligned for its type by its offset in the struct, after what it
 /// stores before it. A region with `= EXPR` is that many bytes, one without is as large as what its
 /// type stores, and the last one without takes the rest. A region without a type is `[u8]`. The
-/// field of eager regions is `InPlace<[u8]>` (or an `InPlace` of a byte array). [Bit fields and
-/// regions](crate::reference::in_practice#bit-fields-and-regions) and [a region with a
-/// type](crate::reference::in_practice#a-region-with-a-type) show both kinds.
+/// field of eager regions is `InPlace<[u8]>` (or an `InPlace` of a byte array). Rust refuses a
+/// type parameter that only a region names as unused (E0392); a `PhantomData<P>` field, which has
+/// no bytes, uses it. [Regions](crate::reference::aims#regions) says what a region requires, and
+/// what its read gives after a write.
 ///
-/// Since safe code may change the fields after the check, a lazy region that does not fit in the
-/// field is truncated, and a region whose expression fails takes the rest of the field. Rust
-/// refuses a type parameter that only a region names as unused (E0392); a `PhantomData<P>` field,
-/// which has no bytes, uses it.
+/// A region without a type returns its bytes, and one with a type returns the region as a value of
+/// that type, if its bytes are one:
+///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Point {
+///   x: u16be,
+///   #[pun(valid(..=1000))]
+///   y: u16be,
+/// }
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Shape {
+///   kind: u8,
+///   #[pun(regions(origin: Point = 4, rest))]
+///   data: [u8],
+/// }
+///
+/// let shape = puns::from_bytes::<Shape>(&[1, 0, 2, 0, 3, 9]).unwrap();
+/// let origin = shape.origin().unwrap();
+/// assert_eq!((origin.x.get(), origin.y.get(), shape.rest()), (2, 3, &[9][..]));
+/// // The bytes of `origin` are checked when it is read: a `y` over 1000 is not a `Point`.
+/// let far = puns::from_bytes::<Shape>(&[1, 0, 2, 0xff, 0xff]).unwrap();
+/// assert_eq!(far.origin().err(), Some(puns::Error::Validity { at: 3 }));
+/// ```
 ///
 /// ## `valid`
 ///
 /// `#[pun(valid(0x45..=0x4f, 0x60))]`, on a field of a struct, of an enum with fields that is not a
-/// view, or of a union: the field has one of these values ([a header and its
-/// data](crate::reference::in_practice#a-header-and-its-data)), its bits read as an unsigned
-/// integer in its byte order, so `0xff` is `-1i8`. Each item is a value or a range of unsigned
-/// integer literals or constants. A range may omit either bound, which is then 0 or the greatest
-/// unsigned integer of the field's size. Like a rule, `valid` is a
+/// view, or of a union: the field has one of these values ([the example of `len`](#len)), its bits
+/// read as an unsigned integer in its byte order, so `0xff` is `-1i8`. Each item is a value or a
+/// range of unsigned integer literals or constants. A range may omit either bound, which is then 0
+/// or the greatest unsigned integer of the field's size. Like a rule, `valid` is a
 /// [requirement](crate::reference::how_puns_decides#requirements): safe code can write any value to
 /// the field.
 ///
@@ -349,10 +545,9 @@ pub use layout::{crc32, sum16};
 /// ## `get`
 ///
 /// `#[pun(get(name: Type = EXPR, ..))]`, on a struct: generates `const fn name(&self) -> Type`, as
-/// visible as the struct, which returns `(EXPR) as Type`, such as a bit field ([bit fields and
-/// regions](crate::reference::in_practice#bit-fields-and-regions)). `EXPR` is not a rule but any
-/// Rust expression that a `const fn` may evaluate, in which a field's name, or `self.name`, is its
-/// value as a `u128`, unless a `let` or a closure declares that name. The field is read by
+/// visible as the struct, which returns `(EXPR) as Type`, such as a bit field. `EXPR` is not a rule
+/// but any Rust expression that a `const fn` may evaluate, in which a field's name, or `self.name`,
+/// is its value as a `u128`, unless a `let` or a closure declares that name. The field is read by
 /// reference, or copied in a packed struct. The method panics where its code does, such as on a
 /// division by zero, even on a value that met the struct's rules when checked, since a rule is a
 /// [requirement](crate::reference::how_puns_decides#requirements) that a write may break.
@@ -360,13 +555,34 @@ pub use layout::{crc32, sum16};
 /// The method, where used, compiles only if each field that `EXPR` names is an unsigned integer, or
 /// a sized struct whose only field with a size is one and is as large as the struct. Unlike a
 /// [rule](crate::reference::rules#fields-in-a-rule), a getter does not read a signed field under a
-/// cast.
+/// cast: "a getter reads the unsigned integer fields of its struct as `u128`s, and this field is
+/// not one". Write such a method by hand instead.
+///
+/// Getters read the values of a byte of flags, and [`regions`](#regions) split the rest:
+///
+/// ```
+/// use puns::Pun;
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// #[pun(get(version: u8 = flags >> 4, urgent: bool = flags & 1 != 0))]
+/// struct Packet {
+///   flags: u8,
+///   header_len: u8,
+///   #[pun(regions(header = header_len, body))]
+///   rest: [u8],
+/// }
+///
+/// let packet = puns::from_bytes::<Packet>(&[0x21, 2, 7, 7, 1, 2, 3]).unwrap();
+/// assert_eq!((packet.version(), packet.urgent()), (2, true));
+/// assert_eq!((packet.header(), packet.body()), (&[7, 7][..], &[1, 2, 3][..]));
+/// ```
 ///
 /// ## `tag`
 ///
 /// `#[pun(tag(Key = Type, ..))]`, on a struct: implements [`Tag<Key>`](Tag) with `type Tag = Type`,
-/// so where the struct is carried next to a tag `Key`, that tag must be a `Type` ([a
-/// tag](crate::reference::in_practice#a-tag)).
+/// so where the struct is carried next to a tag `Key`, that tag must be a `Type` (the page of
+/// [`Tag`] shows a message whose kind selects its payload).
 ///
 /// ## `bound`
 ///
@@ -449,7 +665,7 @@ pub use layout::{crc32, sum16};
 /// - No identifier in the item starts with `__Pun`, since these names are reserved.
 /// - The type as compiled has the fields and the variants that the derive read, each of the type
 ///   that the derive read and names in the generated code ([What the derive
-///   trusts](crate::reference::trust)).
+///   trusts](crate::reference::soundness#what-the-derive-trusts)).
 /// - Every field type implements `Pun`; for the `InPlace<T>` field of an eager aim, `T` does, and
 ///   in a view, the `T` of each `&'a T`.
 /// - Every field type of a struct, an enum that is not a view, or a union is at least as visible as
@@ -472,7 +688,33 @@ pub use layout::{crc32, sum16};
 /// is evaluated (E0080): by `cargo check` for a type without generic parameters, but only by `cargo
 /// build`, after monomorphization, for each used instance of a generic type. Those of a generated
 /// method are checked where it is used, by `cargo build`. [Compile-time
-/// errors](crate::reference::errors) says how to read these errors.
+/// errors](crate::reference::api#compile-time-errors) says how to read these errors.
+///
+/// Most messages of the derive are at the place of the fault, and say what it accepts there. These
+/// need more:
+///
+/// - "`#[derive(Pun)]` failed": a constant read the layout of a type whose derive failed. Fix the
+///   error of the derive that comes with it.
+/// - An option that does not parse gets the message of the parser, such as "expected `=`", at the
+///   token where parsing stopped.
+/// - "too many variables": an expression names at most 8 values at once, its `let`s and the
+///   parameters of its walks. Compute each value in a block of its own, or split the expression
+///   into several `assert`s.
+/// - A message that ends with "unsupported layout": the derive cannot find the tag of an enum of
+///   the `Rust` representation ([Enums with fields](#enums-with-fields)). Give the enum a primitive
+///   representation, such as `#[repr(u8)]`.
+/// - "unsupported layout: the trailing padding of this unsized struct": a `packed` struct ends with
+///   an unsized field whose alignment is greater than the packing. Remove the packing, or pack to
+///   at least that alignment.
+/// - "an enum of the `Rust` representation is not laid out as `puns` assumes", or "an enum without
+///   fields of the `Rust` representation is not laid out": `rustc` lays out the enum otherwise than
+///   [What `puns` assumes](crate::reference::layouts#what-puns-assumes) says, or a
+///   [`Spec::stored_as`](layout::Spec::stored_as) in it is false. Enable the `unstable` feature.
+/// - "unsupported compiler", or a discriminant that is not what `puns` takes it to be: the version
+///   of `rustc` is the cause ([What `puns` relies
+///   on](crate::reference::soundness#what-puns-relies-on)).
+/// - "not where the field is", "not the rules of the struct" and "not the operations of the
+///   expression": the path of [`crate`](#crate) names items other than those of `puns`.
 ///
 /// # Examples
 ///
@@ -666,7 +908,8 @@ pub unsafe trait Scalar {
 /// `MaybeUninit`, `ManuallyDrop` and `Infallible`. `#[derive(Pun)]` implements it for structs and
 /// enums of any representation, uninhabited ones included, `repr(C)` and `repr(transparent)`
 /// structs that end with a slice, and `repr(C)` unions, packed or not. A tuple, struct or enum of
-/// the `Rust` representation has an [unspecified layout](crate::reference::layouts).
+/// the `Rust` representation has an [unspecified
+/// layout](crate::reference::layouts#unspecified-layouts).
 ///
 /// The limit of 12 elements is arbitrary, and could be higher: it is the arity up to which `core`
 /// implements its own traits for tuples ([trait implementations of tuples][core tuples]).
@@ -763,7 +1006,7 @@ pub unsafe trait Pun {
   const ID: layout::Id = Self::LAYOUT.id;
   /// Whether `core` guarantees that `Option<Self>` is `Self` with `None` as all-zero bytes, and so
   /// the layouts of `Option` and `Result` that [What Rust
-  /// documents](crate::reference::what_puns_relies_on#what-rust-documents) lists. Otherwise, the
+  /// documents](crate::reference::soundness#what-rust-documents) lists. Otherwise, the
   /// module `std_enums` gives their layouts.
   #[doc(hidden)]
   const NULL_OPTIMIZED: bool = false;
@@ -1386,7 +1629,7 @@ unsafe impl<T: Scalar> Pun for T {
 // SAFETY: `Layout::array(&T::LAYOUT, N)` is `N` elements of the layout of `T`, the size of `T`
 // apart, with the alignment of `T`: the layout of `[T; N]` [1]. An array is valid if, and only if,
 // each of its elements is a valid `T`. The Rust Reference states the "only if" [2]. `puns` relies
-// on the "if", which no documentation states (`docs/what_puns_relies_on.md`, "A value whose fields
+// on the "if", which no documentation states (`docs/soundness.md`, "A value whose fields
 // are valid"). A valid `T` is what `T::LAYOUT` describes, by the `# Safety` of `Pun` for `T`.
 // `Elem` is `T`, and the other lists are `()`. Its bytes are those of its elements, none of which
 // is inside an `UnsafeCell`, since `T: Pun`. An array is sized, and its parts are its elements, so
@@ -1416,7 +1659,7 @@ unsafe impl<T: Pun, const N: usize> Pun for [T; N] {
 // SAFETY: `Layout::slice` is the layout of elements that have the layout of `T`, the size of `T`
 // apart, with the alignment of `T`, as many as the length of the slice: the layout of `[T]` [1]. A
 // slice is valid if, and only if, each of its elements is a valid `T`, as an array is. No
-// documentation states the "if", on which `puns` relies (`docs/what_puns_relies_on.md`, "A value
+// documentation states the "if", on which `puns` relies (`docs/soundness.md`, "A value
 // whose fields are valid"). A valid `T` is what `T::LAYOUT` describes, by the `# Safety` of `Pun`
 // for `T`. `Elem` is `T`, and the other lists are `()`. Its bytes are those of its elements, none
 // of which is inside an `UnsafeCell`, since `T: Pun`. A slice is unsized: `Metadata` is `usize`,
@@ -1609,7 +1852,7 @@ macro_rules! tuple {
     // the alignment of the tuple from the compiler, and asserts that no two fields overlap and that
     // each is within the size. A tuple is valid if, and only if, each of its elements is valid, and
     // every byte that no element covers is padding. The Rust Reference states the "only if" [1].
-    // `puns` relies on the "if", which no documentation states (`docs/what_puns_relies_on.md`, "A
+    // `puns` relies on the "if", which no documentation states (`docs/soundness.md`, "A
     // value whose fields are valid"). So the layout is that of the tuple, by the `# Safety` of
     // `Pun` for each element. `rust` and `identified` change neither the size, the alignment, the
     // offsets nor the values. `Fields` lists the elements in order (see `TupleField`). The other
@@ -2389,12 +2632,12 @@ impl Message {
 /// let _: bool = puns::pun(2u8);
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [same extent]: crate::reference::api#sizes
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [check message]: crate::reference::errors#values-and-padding
+/// [check message]: crate::reference::api#proven-target
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
 pub const fn pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
@@ -2436,12 +2679,12 @@ pub const fn pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
 /// let _: [u8; 2] = puns::head((0u8, 0u16));
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [padding message]: crate::reference::errors#reading-an-error
+/// [padding message]: crate::reference::api#initialized-bytes
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
 pub const fn head<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
@@ -2497,13 +2740,13 @@ pub const fn head<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
 /// let _: u8 = puns::tail(Padded { a: 0, b: 0 });
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [check message]: crate::reference::errors#values-and-padding
-/// [padding message]: crate::reference::errors#reading-an-error
+/// [check message]: crate::reference::api#proven-target
+/// [padding message]: crate::reference::api#initialized-bytes
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
 pub const fn tail<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
@@ -2563,13 +2806,13 @@ pub const fn tail<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirement]: crate::reference::how_puns_decides#requirements
 /// [Why the pair decides]: crate::reference::how_puns_decides#why-the-pair-decides
-/// [the analysis]: crate::reference::how_puns_decides#layouts-and-rules
-/// [compiles]: crate::reference::errors
+/// [the analysis]: crate::reference::how_puns_decides#the-analysis
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [same extent]: crate::reference::api#sizes
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [accepted by a check]: crate::reference::api#accepted-by-a-check
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [check message]: crate::reference::errors#values-and-padding
+/// [check message]: crate::reference::api#proven-target
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline]
 pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Result<D, Error> {
@@ -2657,13 +2900,13 @@ const unsafe fn pun_unchecked<S: Copy, D: Copy>(value: S) -> D {
 /// let _: &u16 = puns::pun_ref(&[0u8; 2]);
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [same extent]: crate::reference::api#sizes
 /// [alignment]: crate::reference::api#alignment
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [alignment message]: crate::reference::errors#alignment
+/// [alignment message]: crate::reference::api#alignment
 #[inline(always)]
 pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
   const { Plan::<S, D>::BY_REF };
@@ -2721,7 +2964,7 @@ pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 /// let _: &mut u8 = puns::pun_mut(&mut true);
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [same extent]: crate::reference::api#sizes
 /// [alignment]: crate::reference::api#alignment
 /// [initialized bytes]: crate::reference::api#initialized-bytes
@@ -2729,7 +2972,7 @@ pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [layout independence]: crate::reference::layouts#layout-independence
 /// [Writing through `&mut`]: crate::reference::api#writing-through-mut
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
 pub const fn pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D {
@@ -2773,14 +3016,14 @@ pub const fn pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D 
 /// let _: &u8 = puns::head_ref::<[u8], u8>(&[1, 2]);
 /// ```
 ///
-/// [extent]: crate::reference::how_puns_decides#layouts-and-rules
-/// [compiles]: crate::reference::errors
+/// [extent]: crate::reference::layouts#padding-and-extent
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
 /// [alignment]: crate::reference::api#alignment
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [sizes message]: crate::reference::errors#sizes
+/// [sizes message]: crate::reference::api#sizes
 #[inline(always)]
 pub const fn head_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
   const { Plan::<S, D>::HEAD_REF };
@@ -2832,15 +3075,15 @@ pub const fn head_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 /// let _: &u16 = puns::tail_ref(&[0u8; 4]);
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
 /// [sized source and target]: crate::reference::api#sizes
 /// [alignment]: crate::reference::api#alignment
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [alignment message]: crate::reference::errors#alignment
-/// [last bytes message]: crate::reference::errors#the-last-bytes-of-a-value
+/// [alignment message]: crate::reference::api#alignment
+/// [last bytes message]: crate::reference::api#sizes
 #[inline(always)]
 pub const fn tail_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
   const { Plan::<S, D>::TAIL_REF };
@@ -2900,14 +3143,14 @@ pub const fn tail_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 /// let _: &mut u8 = puns::head_mut(&mut Shape::Rect(1, true));
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
 /// [alignment]: crate::reference::api#alignment
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
 pub const fn head_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D {
@@ -2962,7 +3205,7 @@ pub const fn head_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 /// let _: &mut u8 = puns::tail_mut(&mut Ordered { a: 1, b: 2 });
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [room for the target]: crate::reference::api#sizes
 /// [sized source and target]: crate::reference::api#sizes
 /// [alignment]: crate::reference::api#alignment
@@ -2970,7 +3213,7 @@ pub const fn head_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 /// [proven target]: crate::reference::api#proven-target
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline(always)]
 pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D {
@@ -3024,15 +3267,15 @@ pub const fn tail_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirement]: crate::reference::how_puns_decides#requirements
 /// [Why the pair decides]: crate::reference::how_puns_decides#why-the-pair-decides
-/// [the analysis]: crate::reference::how_puns_decides#layouts-and-rules
-/// [extent]: crate::reference::how_puns_decides#layouts-and-rules
-/// [compiles]: crate::reference::errors
+/// [the analysis]: crate::reference::how_puns_decides#the-analysis
+/// [extent]: crate::reference::layouts#padding-and-extent
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [an extent in common]: crate::reference::api#sizes
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [accepted by a check]: crate::reference::api#accepted-by-a-check
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [padding message]: crate::reference::errors#reading-an-error
+/// [padding message]: crate::reference::api#initialized-bytes
 /// [aims]: crate::reference::aims
 /// [bytes for a pointee]: crate::reference::api#bytes-for-a-pointee
 #[inline]
@@ -3103,15 +3346,15 @@ pub const fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Result<
 /// let _ = puns::try_pun_mut::<bool, u8>(&mut true);
 /// ```
 ///
-/// [the analysis]: crate::reference::how_puns_decides#layouts-and-rules
-/// [compiles]: crate::reference::errors
+/// [the analysis]: crate::reference::how_puns_decides#the-analysis
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [an extent in common]: crate::reference::api#sizes
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [accepted by a check]: crate::reference::api#accepted-by-a-check
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline]
 pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Result<&mut D, Error> {
@@ -3147,6 +3390,26 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 ///   `Rust` representation, `Option` or `Result` ([layout independence]).
 /// - `T` holds no eager [aim], since no function makes a value that holds one ([no eager aim]).
 ///
+/// `zeroed` makes no pun, so its messages do not start with `cannot pun:`. The first condition
+/// gives "zero is not a valid value of this type, or does not meet its `valid(..)` ranges", and the
+/// second "zero is a value of this type only by the tags that `rustc` chose for an enum of the
+/// `Rust` representation, `Option` or `Result` in it, whose layout `puns` does not assume". Give
+/// such an enum a primitive representation, such as `#[repr(u8)]`, or enable the `unstable`
+/// feature: an enum whose variant holds fields of different alignments, as below, is not assumed.
+///
+/// ```compile_fail,E0080
+/// // This example is about the default build, without the `unstable` feature.
+/// const _: () = assert!(!puns::layout::UNSTABLE);
+///
+/// #[derive(puns::Pun, Clone, Copy)]
+/// enum Pair {
+///   Both(u8, u16),
+///   Neither,
+/// }
+///
+/// let _ = puns::zeroed::<Pair>();
+/// ```
+///
 /// # Examples
 ///
 /// ```
@@ -3170,16 +3433,28 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 /// assert_eq!((counters.packets, counters.errors, counters.first_error), (0, 0, None));
 /// ```
 ///
-/// A type that zero bytes do not make is refused ([its message and fix][zeros message]):
+/// A type that zero bytes do not make is refused:
 ///
 /// ```compile_fail,E0080
 /// let _ = puns::zeroed::<core::num::NonZero<u8>>();
 /// ```
 ///
+/// Where `puns` assumes the layout of an enum, or `core` documents it, zero bytes are a value:
+///
+/// ```
+/// #[derive(puns::Pun, Clone, Copy, Debug, PartialEq)]
+/// enum Light {
+///   Off,
+///   On,
+/// }
+///
+/// assert_eq!(puns::zeroed::<Light>(), Light::Off);
+/// assert_eq!(puns::zeroed::<Option<core::num::NonZero<u8>>>(), None);
+/// ```
+///
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
-/// [rules]: crate::reference::how_puns_decides#layouts-and-rules
-/// [compiles]: crate::reference::errors
-/// [zeros message]: crate::reference::errors#zeros
+/// [rules]: crate::reference::rules
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [layout independence]: crate::reference::layouts#layout-independence
 /// [no eager aim]: crate::reference::api#no-eager-aim
 /// [aim]: crate::reference::aims
@@ -3226,7 +3501,7 @@ pub const fn zeroed<T: Pun + Copy>() -> T {
 ///
 /// A call compiles only if `T` is an unsigned integer of 1 to 16 bytes, in any byte order, or a
 /// sized struct whose only field of nonzero size is such an integer and covers the struct, which is
-/// checked after monomorphization ([the reference](crate::reference::errors)).
+/// checked after monomorphization ([the reference](crate::reference::api#compile-time-errors)).
 #[doc(hidden)]
 #[inline(always)]
 pub const fn int<T: Pun>(value: &T) -> u128 {
@@ -3264,7 +3539,7 @@ pub const fn int<T: Pun>(value: &T) -> u128 {
 /// assert_eq!(puns::as_bytes(&[1u16.to_be(), 2u16.to_be()]), &[0, 1, 0, 2]);
 /// ```
 ///
-/// [Reading again after a write](crate::reference::in_practice#reading-again-after-a-write) shows a
+/// [Reading again after a write](crate::reference::api#writing-through-mut) shows a
 /// real use: checking a value again from its bytes.
 ///
 /// A value with a byte of padding is refused ([its message and fix][padding message]):
@@ -3274,10 +3549,10 @@ pub const fn int<T: Pun>(value: &T) -> u128 {
 /// let _ = puns::as_bytes(&(0u8, 0u16));
 /// ```
 ///
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [padding message]: crate::reference::errors#reading-an-error
+/// [padding message]: crate::reference::api#initialized-bytes
 #[inline(always)]
 pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
   // The body of `pun_ref`, not a call to it: a call would evaluate the constant inside `puns`
@@ -3338,12 +3613,12 @@ pub const fn as_bytes<S: ?Sized + Pun>(value: &S) -> &[u8] {
 ///
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirements]: crate::reference::how_puns_decides#requirements
-/// [extent]: crate::reference::how_puns_decides#layouts-and-rules
+/// [extent]: crate::reference::layouts#padding-and-extent
 /// [inhabited target]: crate::reference::api#inhabited-target
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [check message]: crate::reference::errors#values-and-padding
+/// [check message]: crate::reference::api#proven-target
 /// [aims]: crate::reference::aims
 #[inline]
 pub const fn from_bytes<D: ?Sized + Pun>(bytes: &[u8]) -> Result<&D, Error> {
@@ -3392,11 +3667,11 @@ pub const fn from_bytes<D: ?Sized + Pun>(bytes: &[u8]) -> Result<&D, Error> {
 /// ```
 ///
 /// [inhabited target]: crate::reference::api#inhabited-target
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline]
 pub const fn from_bytes_mut<D: ?Sized + Pun>(bytes: &mut [u8]) -> Result<&mut D, Error> {
@@ -3435,7 +3710,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   /// `C` marks: with the plan itself, every check that could not be made at compile time
   /// (`from_head`, `from_head_mut`).
   ///
-  /// A `D` whose [extent](crate::reference::how_puns_decides#layouts-and-rules) is not `extent` is
+  /// A `D` whose [extent](crate::reference::layouts#padding-and-extent) is not `extent` is
   /// not valid, unless `extent` is `usize::MAX`, which allows any extent.
   ///
   /// It is the one function between the public functions and [`validate`], so that a check in a
@@ -3611,9 +3886,9 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
 ///
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirements]: crate::reference::how_puns_decides#requirements
-/// [extent]: crate::reference::how_puns_decides#layouts-and-rules
+/// [extent]: crate::reference::layouts#padding-and-extent
 /// [inhabited target]: crate::reference::api#inhabited-target
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
 /// [aims]: crate::reference::aims
@@ -3714,10 +3989,10 @@ pub const fn rejects<D: ?Sized + Pun>(bytes: &[u8]) -> bool {
 /// [valid]: crate::reference::how_puns_decides#what-is-a-valid-value
 /// [requirements]: crate::reference::how_puns_decides#requirements
 /// [inhabited target]: crate::reference::api#inhabited-target
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [last bytes message]: crate::reference::errors#the-last-bytes-of-a-value
+/// [last bytes message]: crate::reference::api#sizes
 /// [aims]: crate::reference::aims
 #[inline]
 pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&[u8], &D), Error> {
@@ -3772,11 +4047,11 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Result<(&[u8], &D), Err
 /// ```
 ///
 /// [inhabited target]: crate::reference::api#inhabited-target
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline]
 pub const fn from_head_mut<D: ?Sized + Pun>(
@@ -3842,11 +4117,11 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
 /// ```
 ///
 /// [inhabited target]: crate::reference::api#inhabited-target
-/// [compiles]: crate::reference::errors
+/// [compiles]: crate::reference::api#compile-time-errors
 /// [writes leave a valid source]: crate::reference::api#writes-leave-a-valid-source
 /// [no address check in a constant]: crate::reference::api#in-a-constant
 /// [layout independence]: crate::reference::layouts#layout-independence
-/// [write message]: crate::reference::errors#writing-through-mut
+/// [write message]: crate::reference::api#writes-leave-a-valid-source
 /// [no eager aim]: crate::reference::api#no-eager-aim
 #[inline]
 pub const fn from_tail_mut<D: ?Sized + Pun>(
@@ -3884,7 +4159,8 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
 /// A call compiles only if the rule that `K` names is an aim at the cursor at `[u8]`, and every
 /// byte of every value of `S`, up to the end of its slice, is initialized and, without the
 /// `unstable` feature, this does not depend on a layout that Rust leaves to the compiler. This is
-/// checked after monomorphization, as [the reference](crate::reference::errors) explains.
+/// checked after monomorphization, as [the reference](crate::reference::api#compile-time-errors)
+/// explains.
 #[doc(hidden)]
 #[inline(always)]
 pub const fn region<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &[u8] {
@@ -4122,11 +4398,11 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
 /// `S` that safe code reaches to hold the pointee of each of its eager aims, as [`aim_mut`]
 /// requires of its holder, with a reference to the value for its provenance ([The provenance of a
 /// reference to a value with an eager
-/// aim](crate::reference::what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
+/// aim](crate::reference::soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
 /// The derive meets that `# Safety` with the [`InPlace`] of the aim, which no safe code makes, and
 /// which no path that `#[pun(crate = ..)]` names replaces ([What the derive
-/// trusts](crate::reference::trust)). The method calls this function with no `unsafe` block, so a
-/// path that names another function there calls safe code.
+/// trusts](crate::reference::soundness#what-the-derive-trusts)). The method calls this function
+/// with no `unsafe` block, so a path that names another function there calls safe code.
 ///
 /// # Compile-time errors
 ///

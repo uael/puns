@@ -123,7 +123,7 @@ by hand.
 
 The time of the analysis grows with the number of fields, variants, ranges of values and states of
 an automaton, and its searches are bounded ([Bounds of the
-analysis][limits#bounds-of-the-analysis]). `cargo xtask build-time`
+analysis][how_puns_decides#bounds-of-the-analysis]). `cargo xtask build-time`
 ([`xtask/src/build_time.rs`][build-time]) builds, in minutes, a crate that uses `puns` in several
 ways, and prints the best of 3 builds of that crate alone, in seconds. These times were measured on
 2026-11-21, with the library of [#25][pull-25] (commit [`4176671`][commit]), which `main` does not
@@ -168,7 +168,7 @@ mostly does not do, so measure the checks in a release build.
 > as such a type.
 
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
-[limits#bounds-of-the-analysis]: limits.md#bounds-of-the-analysis
+[how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
 [walks]: rules.md#walks
 [build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.2/xtask/src/build_time.rs
 [checks]: https://github.com/uael/puns/blob/v0.3.0-beta.2/puns/benches/checks.rs

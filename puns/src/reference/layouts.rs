@@ -1,21 +1,28 @@
 // The chapter is docs/layouts.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
+//! [`size_of_val`]: core::mem::size_of_val
+//! [`mem::discriminant`]: core::mem::discriminant
+//! [`transmute`]: core::mem::transmute
+//! [offset_of layout]: macro@core::mem::offset_of#layout-is-subject-to-change
 //! [`as_bytes`]: as_bytes
+//! [`Dfa`]: layout::Dfa
+//! [`from_head`]: from_head
 //! [`layout::UNSTABLE`]: layout::UNSTABLE
 //! [`num`]: num
-//! [`Scalar`]: Scalar
+//! [`Pun`]: trait@Pun
+//! [`Scalar`]: trait@Scalar
+//! [`Spec`]: layout::Spec
 //! [`Spec::maybe_uninit`]: layout::Spec::maybe_uninit
-//! [`transmute`]: core::mem::transmute
 //! [`Spec::stored_as`]: layout::Spec::stored_as
 //! [aims#checking-an-aim]: super::aims#checking-an-aim
-//! [errors#unspecified-layouts]: super::errors#unspecified-layouts
-//! [kinds]: super::how_puns_decides#proven-checked-and-refused
-//! [rule]: super::how_puns_decides#layouts-and-rules
-//! [what_puns_relies_on#how-rustc-places-fields]: super::what_puns_relies_on#how-rustc-places-fields
-//! [what_puns_relies_on#what-rust-documents]: super::what_puns_relies_on#what-rust-documents
-//! [trust-identity]: super::trust#the-identity-of-a-type-and-the-compiler
-//! [unspecified layout]: super::how_puns_decides#unspecified-layouts
-//! [macro@Pun#generic-types]: macro@Pun#generic-types
+//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
+//! [how_puns_decides#the-analysis]: super::how_puns_decides#the-analysis
+//! [rules]: super::rules
+//! [soundness#how-rustc-places-fields]: super::soundness#how-rustc-places-fields
+//! [soundness#the-padding-of-a-new-value]: super::soundness#the-padding-of-a-new-value
+//! [soundness#the-tag-of-a-reprc-enum]: super::soundness#the-tag-of-a-reprc-enum
+//! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
+//! [soundness#what-rust-documents]: super::soundness#what-rust-documents
 #![doc = include_str!("../../docs/layouts.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

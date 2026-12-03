@@ -219,7 +219,7 @@ impl<T: Pun, E: Pun> Found for Result<T, E> {
 // offset observed on a sample, and the lists of variants and fields are those of this layout (see
 // `OptionNone`, `OptionSome` and `OptionSomeField`). The layout accepts a value whose tag is that
 // of a variant whose fields are valid. `puns` relies on such a value being valid, which no
-// documentation states (`docs/what_puns_relies_on.md`, "A value whose fields are valid").
+// documentation states (`docs/soundness.md`, "A value whose fields are valid").
 // `Option<T>` holds a `T` or nothing, and a tag, so no `UnsafeCell`, since `T: Pun`. It is sized,
 // and its part is the `T` of `Some`, so `Metadata`, `PROBE` and the eager aims meet the conditions
 // common to every implementation (`lib.rs`, above the implementation for scalars).

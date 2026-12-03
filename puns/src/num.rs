@@ -317,7 +317,7 @@ macro_rules! ints {
     // - Every value of `$name` is initialized bytes, all of which `Spec::any` accepts.
     // - Every initialized `[u8; $size]` is a valid `$name`, whose one field is all that it requires
     //   to be valid. The Rust Reference requires the field to be valid [2]. `puns` relies on this
-    //   being all, which no documentation states (`docs/what_puns_relies_on.md`, "A value whose
+    //   being all, which no documentation states (`docs/soundness.md`, "A value whose
     //   fields are valid"). No code of `$name` relies on what its bytes are: `from_bytes` makes one
     //   of any bytes.
     // - `$name` holds no `UnsafeCell`.
@@ -379,7 +379,7 @@ macro_rules! ints {
     ///
     #[doc = narrower!($raw $size, concat!(
       "# Compile-time errors\n\nA pun of a type that holds it ",
-      "[compiles](crate::reference::errors) only if `V` fits in ", stringify!($size), " bytes:\n\n",
+      "[compiles](crate::reference::api#compile-time-errors) only if `V` fits in ", stringify!($size), " bytes:\n\n",
       "```compile_fail,E0080\nuse puns::num::", stringify!($literal), ";\n\n",
       "// One more than the greatest value of ", stringify!($size), " bytes.\n",
       "let _ = puns::from_bytes::<", stringify!($literal), "<{ 1 << (8 * ", stringify!($size),
@@ -643,7 +643,7 @@ macro_rules! numbers {
     // - Every value of `$name` is initialized bytes, all of which `Spec::any` accepts.
     // - Every initialized `[u8; $size]` is a valid `$name`, whose one field is all that it requires
     //   to be valid. The Rust Reference requires the field to be valid [2]. `puns` relies on this
-    //   being all, which no documentation states (`docs/what_puns_relies_on.md`, "A value whose
+    //   being all, which no documentation states (`docs/soundness.md`, "A value whose
     //   fields are valid"). No code of `$name` relies on what its bytes are: `from_bytes` makes one
     //   of any bytes.
     // - `$name` holds no `UnsafeCell`.
@@ -1059,8 +1059,8 @@ impl<const V: u8> fmt::Debug for u8c<V> {
 ///
 /// # Compile-time errors
 ///
-/// A pun of a type that holds it [compiles](crate::reference::errors) only if `MIN` is not greater
-/// than `MAX`:
+/// A pun of a type that holds it [compiles](crate::reference::api#compile-time-errors) only if
+/// `MIN` is not greater than `MAX`:
 ///
 /// ```compile_fail,E0080
 /// use puns::num::u8in;

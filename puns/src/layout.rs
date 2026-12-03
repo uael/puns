@@ -858,10 +858,10 @@ pub(crate) enum Uniform {
 
 /// What a layout has in common with every layout that Rust allows for its type.
 ///
-/// Rust leaves part of some layouts ([Unspecified layouts](crate::reference::layouts)) to the
-/// compiler, which may choose differently in its next version, or at random under
-/// `-Zrandomize-layout`. A `Stable`, computed from the layouts of the parts, says which facts of a
-/// layout hold under every choice.
+/// Rust leaves part of some layouts ([Unspecified
+/// layouts](crate::reference::layouts#unspecified-layouts)) to the compiler, which may choose
+/// differently in its next version, or at random under `-Zrandomize-layout`. A `Stable`, computed
+/// from the layouts of the parts, says which facts of a layout hold under every choice.
 ///
 /// Without the `unstable` feature, the analysis does not look into a layout that is not `fixed`
 /// ([`Layout::is_opaque`]), and [Layouts that Rust leaves to the
@@ -943,7 +943,7 @@ impl Stable {
 ///
 /// [The same type](crate::reference::layouts#the-same-type) says why `puns` gives a type an
 /// identity, its uses, and which types have one, and [The identity of a type and the
-/// compiler](crate::reference::trust#the-identity-of-a-type-and-the-compiler) how the derive names
+/// compiler](crate::reference::soundness#what-the-derive-trusts) how the derive names
 /// a type, and when two types may share one. This crate names the `core` types it supports. A
 /// parameter's identity is its `Pun::ID`, which needs no layout, and a const parameter's is
 /// [`Id::value`]. Two identities are equal only if both are known, with the same name, length and
@@ -1135,9 +1135,9 @@ pub(crate) enum Kind {
 ///
 /// A union of `repr(C)` is an enum without a tag whose variants are its fields, each at offset 0.
 /// A target union is one of its fields, while a source union may hold any bytes
-/// ([Unions](crate::reference::soundness#unions)).
+/// ([Unions](crate::reference::layouts#unions)).
 ///
-/// [uninhabited]: crate::reference::how_puns_decides#uninhabited-types
+/// [uninhabited]: crate::reference::layouts#uninhabited-types
 ///
 /// # Examples
 ///
@@ -1909,7 +1909,7 @@ fn pin<T>(_: T) {}
 
 /// Whether the `unstable` feature is enabled.
 ///
-/// [Unspecified layouts and the `unstable` feature](crate::reference::layouts) says what the
+/// [The `unstable` feature](crate::reference::layouts#the-unstable-feature) says what the
 /// feature changes.
 pub const UNSTABLE: bool = cfg!(feature = "unstable");
 
@@ -1921,7 +1921,8 @@ impl Layout {
   /// names, which safe code can make name something else. It also writes this constant with the
   /// same paths, as a tuple of `fn` types, which nothing can replace since a `fn` type is not a
   /// path, so a path that names another type does not compile. [The generated
-  /// code](crate::reference::trust#the-generated-code) says what fixes the rest of what it names.
+  /// code](crate::reference::soundness#what-the-derive-trusts) says what fixes the rest of what it
+  /// names.
   #[doc(hidden)]
   #[expect(
     clippy::type_complexity,
@@ -1966,9 +1967,9 @@ impl Layout {
 
   /// Ties the field of an eager aim to the [`InPlace<T>`] of this crate, where `T` is the type of
   /// the field in the layout, for `#[derive(Pun)]`, as [The generated
-  /// code](crate::reference::trust#the-generated-code) says: the function that the derive never
-  /// calls (`item` of `homes`) gives it a `&mut` to a pointer to the field. The derive names it
-  /// through `Layout`, which the type of [`Pun::LAYOUT`] fixes, not through the path that
+  /// code](crate::reference::soundness#what-the-derive-trusts) says: the function that the derive
+  /// never calls (`item` of `homes`) gives it a `&mut` to a pointer to the field. The derive names
+  /// it through `Layout`, which the type of [`Pun::LAYOUT`] fixes, not through the path that
   /// `#[pun(crate = ..)]` names.
   ///
   /// [`InPlace<T>`]: crate::InPlace
@@ -2034,7 +2035,7 @@ impl Layout {
   /// bytes that may be uninitialized, and the variants of values whose tags may be invalid, which
   /// is undefined behavior at run time, and an error of const evaluation at compile time, which
   /// no documentation promises ([Errors of const
-  /// evaluation](crate::reference::what_puns_relies_on#errors-of-const-evaluation)).
+  /// evaluation](crate::reference::soundness#errors-of-const-evaluation)).
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn discover<E, const V: usize>(
@@ -2945,7 +2946,7 @@ impl Layout {
   /// representation, the one that `rustc` laid out. As a source, a value of the enum is known by
   /// its tag, and by the bytes that every variant of which a value may exist initializes
   /// (`Layout::may_exist`), which includes a variant that holds a union whose fields have no values
-  /// ([Unions](crate::reference::soundness#unions)). As a target, it is proven variant by variant
+  /// ([Unions](crate::reference::layouts#unions)). As a target, it is proven variant by variant
   /// where the source proves each variant it may be, and otherwise checked at run time, its tag
   /// first, then what its variant's fields require.
   ///
@@ -3209,7 +3210,7 @@ impl Layout {
   /// `pack`, or `usize::MAX` if it is not packed, for `#[derive(Pun)]`.
   ///
   /// The layout records what is the same in every order of the fields ([How `rustc` places
-  /// fields](crate::reference::what_puns_relies_on#how-rustc-places-fields)):
+  /// fields](crate::reference::soundness#how-rustc-places-fields)):
   ///
   /// - The whole layout, if every order makes the same bytes and no rule reads the bytes by offset.
   ///   This is so if one field has a size, which is then at offset 0. It is also so if the struct
@@ -3220,7 +3221,7 @@ impl Layout {
   ///   so `a < b` holds for other bytes in another order.
   /// - Otherwise, the size, if every order gives the size that `rustc` chose, and whether every
   ///   byte is initialized in every order, within the bound on orders of [Bounds of the
-  ///   analysis](crate::reference::limits#bounds-of-the-analysis).
+  ///   analysis](crate::reference::how_puns_decides#bounds-of-the-analysis).
   ///
   /// # Panics
   ///
@@ -3412,7 +3413,7 @@ impl Layout {
   /// counts as specified only without the feature, since the feature uses the layout that `rustc`
   /// chose.
   ///
-  /// [unspecified layout]: crate::reference::layouts
+  /// [unspecified layout]: crate::reference::layouts#unspecified-layouts
   ///
   /// # Examples
   ///
@@ -3569,13 +3570,13 @@ impl Layout {
   /// Returns the layout of `T`, an enum without variants such as `Infallible`, which is
   /// [uninhabited] and has size 0.
   ///
-  /// [uninhabited]: crate::reference::how_puns_decides#uninhabited-types
+  /// [uninhabited]: crate::reference::layouts#uninhabited-types
   ///
   /// # Panics
   ///
   /// Panics if `T` does not have size 0, which Rust guarantees of an enum without variants only
   /// from Rust 1.100 ([The size of an enum without
-  /// variants](crate::reference::what_puns_relies_on#the-size-of-an-enum-without-variants)).
+  /// variants](crate::reference::soundness#the-size-of-an-enum-without-variants)).
   ///
   /// # Examples
   ///
@@ -3606,7 +3607,7 @@ impl Layout {
   }
 
   /// Returns whether a value of the layout can be made, valid under every proposal for the validity
-  /// of unions that the language may adopt ([Unions](crate::reference::soundness#unions)).
+  /// of unions that the language may adopt ([Unions](crate::reference::layouts#unions)).
   ///
   /// An uninhabited type has no value, nor has an enum whose variants have none, or a struct or an
   /// array of at least one element that holds an uninhabited type. A slice has values, since it may
@@ -3695,7 +3696,7 @@ impl Layout {
   ///
   /// Only `Enum::union` makes a `layout` that it accepts. The language has not settled the validity
   /// of unions, so this layout takes what is sound under each proposal being considered
-  /// ([Unions](crate::reference::soundness#unions)).
+  /// ([Unions](crate::reference::layouts#unions)).
   ///
   /// # Panics
   ///
@@ -5245,7 +5246,7 @@ pub enum Op {
     /// bits, as `as u128` converts it in Rust, so that `-1` is `u128::MAX`.
     signed: bool,
   },
-  /// Pushes the [extent](crate::reference::how_puns_decides#layouts-and-rules) of the value in
+  /// Pushes the [extent](crate::reference::layouts#padding-and-extent) of the value in
   /// bytes, `size_of_val(self)` in a rule.
   Size,
   /// Replaces an offset with the integer of `size` bytes at that offset in the value. Fails if
@@ -6222,7 +6223,7 @@ pub(crate) const fn same_ops(a: &[Op], b: &[Op]) -> bool {
 /// ```
 #[derive(Copy, Clone, Debug)]
 pub enum Rule {
-  /// The [extent](crate::reference::how_puns_decides#layouts-and-rules) of the value is the value
+  /// The [extent](crate::reference::layouts#padding-and-extent) of the value is the value
   /// of the expression.
   Size(&'static [Op]),
   /// The length of the tail of the value, an array, a slice or a `str`, is the value of the

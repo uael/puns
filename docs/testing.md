@@ -10,10 +10,10 @@ The *model check*, the crate [`puns-model`][model], compares every verdict of th
 and the type's documentation say, without the analysis. The model check takes every ordered pair of
 its types of the same size, with every value of the source up to 2 bytes and a chosen set above. Its
 oracles of enums of the `Rust` representation follow how `rustc` lays them out, so they also check
-the layouts that the
-[experiments][what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation] find. The model
-check runs in full every night and on demand, and in part on every push, with and without the
-`unstable` feature. Its crate documentation describes its types, its oracles and what runs where.
+the layouts that the [experiments][soundness#the-tag-of-an-enum-of-the-rust-representation] find.
+The model check runs in full every night and on demand, and in part on every push, with and without
+the `unstable` feature. Its crate documentation describes its types, its oracles and what runs
+where.
 
 ## Miri
 
@@ -26,9 +26,12 @@ that reaches no `unsafe` code that the other files do not, such as the examples 
 
 The tests of the safe reads of the pointees of [aims], the module `reads` of
 [`aims.rs`][aims-tests], run with tree borrows only ([The provenance of a reference to a value with
-an eager aim][what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim] says
-why): on x86-64, and apart on the 32-bit and big-endian targets, whose runs with stacked borrows
-skip them.
+an eager aim][soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim] says why): on
+x86-64, and apart on the 32-bit and big-endian targets, whose runs with stacked borrows skip them.
+
+CI does not use `-Zmiri-symbolic-alignment-check`. It reports a misaligned reference where
+`try_pun_ref` checked bytes that happened to be aligned, since the check reads the address as an
+integer, which symbolic alignment cannot follow.
 
 The model check runs under Miri too, with tree borrows on x86-64 only, on a selection of pairs that
 reaches each of its `unsafe` paths. [`miri_sample.rs`][sample] names the paths of `try_pun` and
@@ -41,14 +44,11 @@ Miri, and calls `pun_mut` only to fill a buffer.
 Without the `unstable` feature, `tests/seeds.rs` records in `tests/seeds.txt` the verdict of every
 function on every ordered pair of 35 types, whole and in part (by `&mut` and from the end), and
 which byte patterns each type accepts from bytes. The types include structs, tuples and enums of the
-`Rust` representation, and a `repr(u8)` enum and a `repr(C)` union that hold them. They also include
-structs with a rule, arrays, `Option<bool>`, `Option<NonZero<u16>>`, `Result<NonZero<u8>, ()>`, a
-struct with an eager pointer and one with eager regions, and structs of the `Rust` representation
-that hold these two. The layout of the enums of the `Rust` representation among them, `Option` and
-`Result` included, is one that `puns` [assumes][layouts#what-puns-assumes]. A rule and an enum
-checked as a whole each have a type there. CI makes the record without `-Zrandomize-layout` and
-under three seeds of it, and each must equal the one in the repository, which checks, for these
-pairs, that no verdict depends on an [unspecified layout][layouts] without the feature.
+`Rust` representation, `Option` and `Result`, whose layouts `puns`
+[assumes][layouts#what-puns-assumes], unions, rules and aims. CI makes the record without
+`-Zrandomize-layout` and under three seeds of it, and each must equal the one in the repository,
+which checks, for these pairs, that no verdict depends on an [unspecified layout][layouts] without
+the feature.
 
 The layout that `puns` assumes of an enum of the `Rust` representation is checked in every build
 that evaluates the layout of such an enum, the tests included. Without the feature,
@@ -61,34 +61,22 @@ feature, as does the benchmark, which is run by hand.
 
 ## Compile-fail tests
 
-198 programs in [`puns/tests/`][compile-fail] must fail to compile, each with its expected message:
-the 181 of `compile-fail` with and without the feature, the 9 of `compile-fail-kept` without it, and
-the 8 of `compile-fail-unstable` with it. 4 others must compile. `discover_reads_padding`,
-`discover_invalid_tag` and `structure_too_large` check the three [errors of const
-evaluation][what_puns_relies_on#errors-of-const-evaluation] that `puns` relies on.
+The programs of [`puns/tests/`][compile-fail] must fail to compile, each with its expected message:
+those of `compile-fail` with and without the feature, of `compile-fail-kept` without it, and of
+`compile-fail-unstable` with it. `discover_reads_padding`, `discover_invalid_tag` and
+`structure_too_large` check the three [errors of const
+evaluation][soundness#errors-of-const-evaluation] that `puns` relies on.
 
 ## The derive against other paths and rewritten items
 
-[What the derive trusts][trust] states what the generated code withstands, and these tests check it:
-
-- `::core` that names another crate, through `extern crate .. as core;`: in
-  `puns/tests/core_shadowed.rs` and `puns-model/tests/core_shadowed.rs`, its `offset_of!` swaps two
-  fields and its `PhantomData` is aligned to 16 bytes, and in the case `core_usize_max` of
-  `compile-fail-kept`, its `usize::MAX` is 1.
-- `#[pun(crate = ..)]` that names other items: the compile-fail cases `crate_path_*`, and
-  `the_crate_path_does_not_choose_the_functions` in `puns/tests/soundness.rs`.
-- `Self`, or a macro, in the type of a field: the compile-fail case `derive_field_type_shadowed`,
-  and `self_in_a_field_is_the_type` and `a_macro_in_a_field_names_the_type_of_the_field` in
-  `puns/tests/soundness.rs`.
-- The identity of a type, which no path chooses: the compile-fail case `aim_identity_of_another`,
-  whose crate path names other items, and `identities_are_not_made_with_core` in
-  `puns-model/tests/core_shadowed.rs`. The test `puns_model` of `puns-model`
-  (`puns-model/src/identity_test.rs`) checks that a library and an executable that include one file
-  give its type two identities, on Linux with glibc and with musl, and the unit tests of the derive
-  check how it reads the arguments of `rustc`.
-- An attribute below the derive that changes the item after the derive read it: the compile-fail
-  cases `derive_item_rewritten` and `derive_enum_tag_rewritten`, and the tests of
-  `puns/tests/soundness.rs` that use the attribute of `puns-model/rewrite`.
+[What the derive trusts][soundness#what-the-derive-trusts] states what the generated code
+withstands. Tests check each claim: `puns/tests/core_shadowed.rs` and
+`puns-model/tests/core_shadowed.rs` give `::core` another crate, whose `offset_of!` swaps two
+fields; the compile-fail cases `crate_path_*` and `puns/tests/soundness.rs` give `#[pun(crate =
+..)]` other items, and put `Self` or a macro in the type of a field; `aim_identity_of_another` and
+`puns-model/src/identity_test.rs` check identities, the second on Linux with glibc and with musl;
+and `derive_item_rewritten`, `derive_enum_tag_rewritten` and the attribute of `puns-model/rewrite`
+change an item after the derive read it.
 
 ## Commands
 
@@ -100,9 +88,7 @@ cargo test --profile model -p puns-model --features full   # The full model chec
 RUSTFLAGS="-Zrandomize-layout -Zlayout-seed=1" cargo +nightly-2026-11-17 test -p puns --features verdict --test seeds
 MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --tests
 MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --lib $(MIRI=1 sh .github/tests.sh default) --target i686-unknown-linux-gnu -- --skip reads::
-MIRIFLAGS="-Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --lib $(MIRI=1 sh .github/tests.sh default) --target s390x-unknown-linux-gnu -- --skip reads::
 MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --test aims --target i686-unknown-linux-gnu -- reads::
-MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns --test aims --target s390x-unknown-linux-gnu -- reads::
 MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-17 miri test -p puns-model
 ```
 
@@ -115,8 +101,10 @@ MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-
 [aims]: aims.md
 [layouts]: layouts.md
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
-[what_puns_relies_on#errors-of-const-evaluation]: what_puns_relies_on.md#errors-of-const-evaluation
-[what_puns_relies_on#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
-[what_puns_relies_on#the-tag-of-an-enum-of-the-rust-representation]: what_puns_relies_on.md#the-tag-of-an-enum-of-the-rust-representation
 [soundness]: soundness.md
-[trust]: trust.md
+[soundness#errors-of-const-evaluation]: soundness.md#errors-of-const-evaluation
+[soundness#the-provenance-of-a-reference-to-a-value-with-an-eager-aim]: soundness.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim
+[soundness#the-tag-of-an-enum-of-the-rust-representation]: soundness.md#the-tag-of-an-enum-of-the-rust-representation
+[soundness#what-the-derive-trusts]: soundness.md#what-the-derive-trusts
+
+

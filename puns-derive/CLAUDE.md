@@ -4,9 +4,10 @@
 
 `puns` documents it, on `pub use puns_derive::Pun` in [`puns/src/lib.rs`](../puns/src/lib.rs): what
 it implements, each attribute and its conditions, and where each error is reported, which
-[Errors of the derive](../docs/errors.md#errors-of-the-derive) shows. Read that page before changing
+its section "Compile-time errors" shows. Read that page before changing
 the derive, and keep it true. What the code that the derive generates trusts, and what it does not,
-is in [What the derive trusts](../docs/trust.md).
+is in [What the derive trusts](../docs/soundness.md#what-the-derive-trusts), and how the derive
+meets it in the crate docs, in `src/lib.rs`.
 
 Its unit tests (`cargo test -p puns-derive --lib`) check how it reads the arguments of `rustc` that
 name the crate of an identity (`src/args.rs`), and CI runs them on Rust 1.99, on 1.100 and on Linux

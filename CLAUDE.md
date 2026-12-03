@@ -49,9 +49,9 @@ cargo xtask links --check            # Fail if a link is not pinned or its targe
 cargo deny check                     # License/advisory/ban auditing
 ```
 
-Why a build reports refusals that `cargo check` does not is in
-[Compile-time errors](docs/errors.md). The commands that run the tests, the model check and Miri
-are in [Commands](docs/testing.md#commands), and the other commands of each crate in its
+Why a build reports refusals that `cargo check` does not is in [Compile-time
+errors](docs/api.md#compile-time-errors). The commands that run the tests, the model check and
+Miri are in [Commands](docs/testing.md#commands), and the other commands of each crate in its
 `CLAUDE.md`.
 
 ## CI

@@ -9,19 +9,19 @@ The library: `#![no_std]`, no dependency but the derive.
   where its links name items.
 - The derive page, on `pub use puns_derive::Pun` in [`src/lib.rs`](src/lib.rs), states each
   attribute, [The language of rules](../docs/rules.md) what a rule means and reads, and
-  [What the derive trusts](../docs/trust.md) what the derive trusts.
+  [What the derive trusts](../docs/soundness.md#what-the-derive-trusts) what the derive trusts,
+  and the crate docs of `puns-derive` how it meets each claim.
 - `Scalar`, in [`src/lib.rs`](src/lib.rs), states the contract of a scalar declared by hand, and
   [Aims](../docs/aims.md) what `puns` guarantees a type that holds an eager aim, such as a
   self-relative pointer, which derives `Pun` with `#[pun(pointer(..))]`.
-- [Unspecified layouts and the `unstable` feature](../docs/layouts.md) states the design of the
+- [Unspecified layouts](../docs/layouts.md#unspecified-layouts) states the design of the
   `unstable` feature and what `puns` assumes, and [What Rust
-  documents](../docs/what_puns_relies_on.md#what-rust-documents) lists what Rust documents and
-  where.
+  documents](../docs/soundness.md#what-rust-documents) lists what Rust documents and where.
 - The invariants that cross modules are in [Soundness](../docs/soundness.md),
   [Layout independence](../docs/layouts.md#layout-independence),
   [Requirements](../docs/how_puns_decides.md#requirements), `Scalar`, the "Safety" of `Pun`, and
-  [What the derive trusts](../docs/trust.md).
-- What is not done yet is in [Not yet](../docs/limits.md#not-yet), and how each item would be done,
+  [What the derive trusts](../docs/soundness.md#what-the-derive-trusts).
+- What is not done yet is in [Not done yet](../docs/not_yet.md), and how each item would be done,
   and what it would cost, in [Not done yet](#not-done-yet).
 
 `cargo doc --no-deps -p puns --document-private-items` renders the private modules, but `view` is
@@ -62,18 +62,19 @@ The other invariants that cross modules are in the chapters that the first secti
   struct of the same extent at the same place, after the same aims at the cursor if it is one, and
   checked on its own otherwise.
 - An identity (`layout::Id`, `Pun::ID`): [The same type](../docs/layouts.md#the-same-type) says what
-  it is, its two uses and which types have one, and [The identity of a type and the
-  compiler](../docs/trust.md#the-identity-of-a-type-and-the-compiler) what the derive makes it of
-  and where the derive cannot make one. The derive writes it as a literal passed to the pinned
-  `Id::new`, never through a path, from `crate_of` in `puns-derive` (`args.rs` reads the arguments
-  of `rustc` where the `std` of the derive does not have them) and `this_derive`. Its option tables
-  are those of every `rustc` from 1.99 (`the_options_are_those_of_rustc`, which CI runs on 1.99 and
-  1.100), so a new toolchain may need them updated. It is pinned by
-  `compile-fail/aim_identity_of_another.rs` (crate path), and by `core_shadowed` and `puns_model`
-  (`src/identity_test.rs`) in `puns-model`. The CI job "Linux with musl" runs `puns_model` where
-  `std` does not have the arguments. `Aim::equals` compares identities and reads no layout of the
-  pointee, `Id::equals` takes off the `ManuallyDrop`s that wrap a whole part, and `identity` in
-  `puns-derive` gives a generic type one only where each type parameter is bounded by `Pun`.
+  it is, its two uses and which types have one, and [How the derive names a
+  type](../docs/layouts.md#how-the-derive-names-a-type), and the crate docs of `puns-derive`, what
+  the derive makes it of and where the derive cannot make one. The derive writes it as a literal
+  passed to the pinned `Id::new`, never through a path, from `crate_of` in `puns-derive` (`args.rs`
+  reads the arguments of `rustc` where the `std` of the derive does not have them) and
+  `this_derive`. Its option tables are those of every `rustc` from 1.99
+  (`the_options_are_those_of_rustc`, which CI runs on 1.99 and 1.100), so a new toolchain may need
+  them updated. It is pinned by `compile-fail/aim_identity_of_another.rs` (crate path), and by
+  `core_shadowed` and `puns_model` (`src/identity_test.rs`) in `puns-model`. The CI job "Linux with
+  musl" runs `puns_model` where `std` does not have the arguments. `Aim::equals` compares identities
+  and reads no layout of the pointee, `Id::equals` takes off the `ManuallyDrop`s that wrap a whole
+  part, and `identity` in `puns-derive` gives a generic type one only where each type parameter is
+  bounded by `Pun`.
 - An aim (`layout::Aim`: `Start`, `Extent`, and `Check` in `Start::Next`) is the model that
   [Aims](../docs/aims.md) states. The pointee of an eager aim is found within the bytes that the
   check reads (`validate::Input`). `Plan::eager` refuses a value that holds one, `Plan::eager_mut`
@@ -96,7 +97,7 @@ The other invariants that cross modules are in the chapters that the first secti
   function there calls safe code. `aim_of` relies on the `# Safety` of `Pun`, which the `InPlace` of
   the aim meets, and on the provenance of the reference ([The provenance of a reference to a value
   with an eager
-  aim](../docs/what_puns_relies_on.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
+  aim](../docs/soundness.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
   It is the one safe read of that pointee. `Thin::get` is the `unsafe` read from a pointer, for code
   that owns the bytes. The tests of the safe read are the module `reads` of `tests/aims.rs`
   ([Miri](../docs/testing.md#miri)). `aim_mut` writes a pointee from a pointer to the bytes that
@@ -191,7 +192,7 @@ The `from_head` and `from_bytes` that the derive writes for a view reach the che
 more calls, and one more for each base of the variant, which take frames of the 9.
 
 So a check stays within the 128 frames whatever the depth of the data under the three conditions of
-[Bounds of the checks](../docs/limits.md#bounds-of-the-checks). What the loops do not take nests in
+[Bounds of a check](../docs/aims.md#bounds-of-a-check). What the loops do not take nests in
 place: the pointees past the 64 entries of the loops, those of a type without an identity, and those
 that never wait, at the cursor of their struct. These nest up to `AIM_PARTS` parts in place, and
 again in each loop. Each part takes at most 3 frames. Each loop of another type adds the frames of
@@ -296,7 +297,7 @@ instructions per check that a loaded machine does not change.
 
 ## Not done yet
 
-How each item of [Not yet](../docs/limits.md#not-yet) would be done, and what it would cost, under
+How each item of [Not done yet](../docs/not_yet.md) would be done, and what it would cost, under
 the title of the item there.
 
 - **`Vec`, `String` and maps, through their contents.** Their contents are behind a pointer to

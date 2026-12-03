@@ -3118,7 +3118,7 @@ const unsafe fn walk<X: Ops, W: Steps>(
 /// Returns the length of the tail of the struct at `ptr`, the size of that tail in bytes, and the
 /// struct's extent: its size for a `Sized` struct, whose tail is its last field, and the offset of
 /// its slice plus the size of that slice for an unsized one
-/// ([extent](crate::reference::how_puns_decides#layouts-and-rules)).
+/// ([extent](crate::reference::layouts#padding-and-extent)).
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const fn tail_of<T: ?Sized + Pun>(ptr: *const T) -> (usize, usize, usize) {
   let (layout, shape) = const { (T::LAYOUT, T::LAYOUT.tail_shape()) };

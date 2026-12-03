@@ -5,7 +5,7 @@
 //! automata, and answers these questions:
 //!
 //! - **Fit** ([`Fit`]): how the source's
-//!   [extent](crate::reference::how_puns_decides#layouts-and-rules) maps to the target's: always
+//!   [extent](crate::reference::layouts#padding-and-extent) maps to the target's: always
 //!   the same, the same for some slice lengths, never, or truncated to the target's. The trailing
 //!   padding of an unsized target is not part of its extent: where the target is more aligned than
 //!   the source, `Plan::try_cast` checks that the source has room for it. [`Layout::structure`]
@@ -26,8 +26,8 @@
 //! compiler](#layouts-that-rust-leaves-to-the-compiler)).
 //!
 //! The errors of the analysis are panics of `const { .. }` blocks in the crate's generic functions,
-//! evaluated after monomorphization ([Compile-time errors](crate::reference::errors) says when a
-//! build reports them).
+//! evaluated after monomorphization ([Compile-time
+//! errors](crate::reference::api#compile-time-errors) says when a build reports them).
 //!
 //! # Cost
 //!
@@ -65,7 +65,7 @@
 //! of steps of its automaton over bytes of any value, [`KNOWN`] ranges of a tag's values, and
 //! [`CUT_ELEMENTS`] elements of an array looked at one by one. These limits keep the analysis
 //! within the bound of const evaluation ([Limits of
-//! Rust](crate::reference::limits#limits-of-rust)).
+//! Rust](crate::reference::rust_version_and_targets#limits-of-rust)).
 //!
 //! # Enums and unions
 //!
@@ -79,7 +79,7 @@
 //! An enum as a source is known by its tag, and by the bytes that every variant with values
 //! initializes.
 //!
-//! Unions are related as [Unions](crate::reference::soundness#unions) states: a target union by
+//! Unions are related as [Unions](crate::reference::layouts#unions) states: a target union by
 //! [`relate_union_from`], whose check stops at the first field that holds no requirement
 //! ([`Layout::holds_requirement`]), and a source union as padding, which only the same union proves
 //! ([`Layout::equals`]), and which may exist even if none of its fields has a value
@@ -261,7 +261,7 @@ const STRICT: bool = !UNSTABLE;
 
 /// The most frames of a [`Cursor`]: one for the part where it is, and one for each array, slice and
 /// struct around it, so 31 levels of nesting around a scalar ([Bounds of the
-/// analysis](crate::reference::limits#bounds-of-the-analysis)).
+/// analysis](crate::reference::how_puns_decides#bounds-of-the-analysis)).
 const MAX_DEPTH: usize = 32;
 
 /// The kind of a [`Run`].
@@ -1384,7 +1384,7 @@ const PLACES: usize = 1024;
 /// `target` is a struct or a tuple of the `Rust` representation, whose size Rust specifies but not
 /// the order of its fields ([`RunKind::Opaque`]), so a field must be proven everywhere it may be.
 /// A struct is valid if each of its fields is valid at its place ([A value whose fields are
-/// valid](crate::reference::what_puns_relies_on#a-value-whose-fields-are-valid)), so the source
+/// valid](crate::reference::soundness#a-value-whose-fields-are-valid)), so the source
 /// proves it in every order if, and only if, it proves each field at each offset that the field
 /// has in some order. This is exact, and no order is tried. The offsets taken are all those that
 /// the field may have, the multiples of its alignment where it fits, or, where no order needs
@@ -2943,7 +2943,7 @@ pub enum Exact {
   Never(&'static str),
 }
 
-/// How the [extent](crate::reference::how_puns_decides#layouts-and-rules) of a source maps to the
+/// How the [extent](crate::reference::layouts#padding-and-extent) of a source maps to the
 /// extent of a target.
 ///
 /// The extent of an unsized value is the offset of its slice tail plus the size of that slice.

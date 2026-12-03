@@ -17,14 +17,24 @@
 //!
 //! # The assumption
 //!
-//! The rule, and the enums that it applies to, are stated once, in [What `puns`
-//! assumes](crate::reference::layouts#what-puns-assumes). This module computes it in the words of
-//! that section: whether a variant is *absent* and what the rule takes from its fields is
-//! [`Shape`], the niche of a layout is [`Niche`], the *valid range* of a scalar is [`arc`], and the
-//! values that the other variants take outside it are [`reserve`]. [`shape`] and
-//! [`Niche::Unknown`] say where the rule does not apply. The value that a niche takes for one
-//! variant is the one exception to a single rule that the measurements show, and [`reserve`]
-//! writes it as such.
+//! The rule, and the enums that it applies to, are stated in [What `puns`
+//! assumes](crate::reference::layouts#what-puns-assumes) and
+//! [Niches](crate::reference::layouts#niches). This module computes it in the words of these
+//! sections: whether a variant is *absent* and what the rule takes from its fields is [`Shape`],
+//! the niche of a layout is [`Niche`], the *valid range* of a scalar is [`arc`], and the values
+//! that the other variants take outside it are [`reserve`], which alone states the rule for
+//! several variants. [`shape`] and [`Niche::Unknown`] say where the rule does not apply. The value
+//! that a niche takes for one variant is the one exception to a single rule that the measurements
+//! show, and [`reserve`] writes it as such.
+//!
+//! # How the rule was measured
+//!
+//! The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout`
+//! and with it under 16 seeds, and on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
+//! `s390x-unknown-linux-gnu`. The layouts that vary are those of variants of several fields: the
+//! order of their fields, and the width of the tag where their alignments differ, which is why the
+//! rule requires one alignment. The targets differ only by the alignments of their integers, which
+//! the rule reads.
 
 use crate::{
   discover::Desc,
