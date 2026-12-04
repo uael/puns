@@ -9,9 +9,9 @@
 //! and can be at any address. A field of alignment 1 may still hold padding of its own, as a
 //! `repr(u8)` enum with fields may.
 //!
-//! Integers are compared, ordered and formatted as their values. Floating-point numbers have no
-//! order, and are equal if their bytes are, so a NaN equals a NaN of the same bytes, and `-0.0` is
-//! not `0.0`:
+//! Numbers are formatted as their values, and integers are compared and ordered as their values.
+//! Floating-point numbers have no order, and are equal if their bytes are, so a NaN equals a NaN of
+//! the same bytes, and `-0.0` is not `0.0`:
 //!
 //! ```
 //! use puns::num::f64le;
@@ -333,7 +333,8 @@ macro_rules! ints {
     ///
     #[doc = narrower!($raw $size, concat!(
       "# Compile-time errors\n\nA pun of a type that holds it ",
-      "[compiles](crate::reference::api#compile-time-errors) only if `V` fits in ", stringify!($size), " bytes:\n\n",
+      "[compiles](crate::reference::api#compile-time-errors) only if `V` fits in ",
+      stringify!($size), " bytes:\n\n",
       "```compile_fail,E0080\nuse puns::num::", stringify!($literal), ";\n\n",
       "// One more than the greatest value of ", stringify!($size), " bytes.\n",
       "let _ = puns::from_bytes::<", stringify!($literal), "<{ 1 << (8 * ", stringify!($size),

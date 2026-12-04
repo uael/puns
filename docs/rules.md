@@ -18,19 +18,18 @@ generic `const fn` code ([Limits of Rust][rust_version_and_targets#limits-of-rus
 
 A rule means what the same Rust expression would mean if every integer were a `u128` and overflow
 checks were on ([How a rule fails](#how-a-rule-fails)), or it is refused, except `size_of_val(self)`
-([Fields in a rule](#fields-in-a-rule)). It is typed as in Rust: an
-`assert` is a `bool`, and a `size`, a `len`, a region or an aim an integer, so `flags & 1` is not an
-assertion, but `flags & 1 != 0` is.
+([Fields in a rule](#fields-in-a-rule)). It is typed as in Rust: an `assert` is a `bool`, and a
+`size`, a `len`, a region or an aim an integer, so `flags & 1` is not an assertion, but
+`flags & 1 != 0` is.
 
 ## Fields in a rule
 
 A rule reads the integer fields of its struct (`u8`, `u16be`, `NonZero<u32>`, `i32`...), and sized
 structs whose only field with a size is such an integer as large as the struct, by name or as
 `self.name` (`self.0`). It reads the bytes of any field, such as the fields of a field or the
-elements of an array, with `le` and `be`. A
-signed integer is named only under a cast, as `off as u128`, which sign-extends it, so that
-`-1 as u128` is `u128::MAX`. A floating-point
-number, a `bool`, a `char` or an enum is refused, since its bits are not its value:
+elements of an array, with `le` and `be`. A signed integer is named only under a cast, as
+`off as u128`, which sign-extends it, so that `-1 as u128` is `u128::MAX`. A floating-point number,
+a `bool`, a `char` or an enum is refused, since its bits are not its value:
 
 ```rust,compile_fail,E0080
 use puns::Pun;
@@ -150,10 +149,14 @@ assert_eq!(puns::from_head::<Frame>(&long).unwrap().0.rest.len(), 2 + 300);
 ```
 
 `from_head` then checks the value over its own bytes only, so a rule that reads beyond what it sizes
-fails: a trailer is a region, and a checksum that covers several layers, as that of UDP covers the
-IP addresses, is an assertion of the struct that holds them all. A rule that reads bytes by offset
-may read the padding of its struct, and where it is checked, the pun is refused if that struct may
-have padding in the source.
+fails. A trailer is therefore a region. A checksum that covers several layers is an assertion of the
+struct that holds them all, as that of UDP covers the IP addresses.
+
+A rule *reads bytes by offset* if it calls `le`, `be`, a variable-length integer, a checksum, a CRC
+or `matches`, or holds a `walk` that does. Such a rule may read the padding of its struct. It is
+checked where the source does not prove it, or where its struct [shares a
+check][how_puns_decides#proven-checked-and-refused] with a part that is not proven, and the pun is
+then refused if that struct may have padding in the source.
 
 ## Functions
 
@@ -260,8 +263,7 @@ The state of a walk is one `u128`, so pack two numbers at bit 64, as `(kind << 6
 64-bit target each half is then one register, and an addition to the low half that cannot carry
 stays in it. [`ethernet.rs`] checks the IPv6 checksum behind any chain of extension headers this
 way, and [`codegen.rs`] shows its machine code. Each operation runs in the narrowest register that
-its range allows, but a comparison that held does not narrow a range, so a counter that only a
-condition bounds is computed on 128 bits.
+its range allows, though a condition does not yet narrow a range ([Not done yet][not_yet]).
 
 ## Limits of the evaluator
 
@@ -291,6 +293,8 @@ The derive reports an expression past a limit where it is, with the numbers.
 [layouts#padding-and-extent]: layouts.md#padding-and-extent
 [aims#regions]: aims.md#regions
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
+[how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
+[not_yet]: not_yet.md
 [fn@crc32]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/fn.crc32.html
 [fn@sum16]: https://docs.rs/puns/0.3.0-beta.3/puns/layout/fn.sum16.html
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means

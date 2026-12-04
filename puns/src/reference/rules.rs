@@ -8,6 +8,8 @@
 //! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [aims#regions]: super::aims#regions
 //! [how_puns_decides#requirements]: super::how_puns_decides#requirements
+//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
+//! [not_yet]: super::not_yet
 //! [fn@crc32]: fn@layout::crc32
 //! [fn@sum16]: fn@layout::sum16
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means

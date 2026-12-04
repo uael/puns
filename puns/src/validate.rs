@@ -251,9 +251,12 @@ const unsafe fn validate_pattern<T: ?Sized + Pun>(ptr: *const T) -> bool {
 ///
 /// # Safety
 ///
-/// The caller must ensure that `T` is an enum, that `ptr` is valid for reads of a `T`, not
-/// necessarily aligned, and that its tag is initialized, and so is every byte that the checks of
-/// the fields of that tag's variant read, which check every part.
+/// The caller must ensure that:
+///
+/// - `T` is an enum.
+/// - `ptr` is valid for reads of a `T`, not necessarily aligned.
+/// - Its tag is initialized, and so is every byte that the checks of the fields of that tag's
+///   variant read, which check every part.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn validate_enum<C: Checks, T: ?Sized + Pun>(
   ptr: *const T,
@@ -305,9 +308,12 @@ const unsafe fn tag_of<T: ?Sized + Pun>(ptr: *const T) -> u128 {
 ///
 /// # Safety
 ///
-/// The caller must ensure that `ptr` is valid for reads of a `T`, that `V` is `T::Variants` or a
-/// list that `Variants::Next` reaches from it, and, if a variant that has values has the tag `tag`,
-/// that every byte that the checks of its fields read, which check every part, is initialized.
+/// The caller must ensure that:
+///
+/// - `ptr` is valid for reads of a `T`.
+/// - `V` is `T::Variants` or a list that `Variants::Next` reaches from it.
+/// - If a variant that has values has the tag `tag`, every byte that the checks of its fields read,
+///   which check every part, is initialized.
 const unsafe fn validate_variants<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   tag: u128,
@@ -375,11 +381,13 @@ const fn inhabited<F: Fields>() -> bool {
 ///
 /// # Safety
 ///
-/// The caller must ensure that `ptr` is valid for reads of a `T`, not necessarily aligned, that `V`
-/// is `T::Variants` or a list that `Variants::Next` reaches from it, and that every byte that the
-/// checks of `V` and of the fields after it read, which check every part, is initialized, for the
-/// fields that have values, up to the first that accepts the value ([Enums and
-/// unions](crate::analysis#enums-and-unions)).
+/// The caller must ensure that:
+///
+/// - `ptr` is valid for reads of a `T`, not necessarily aligned.
+/// - `V` is `T::Variants` or a list that `Variants::Next` reaches from it.
+/// - Every byte that the checks of `V` and of the fields after it read, which check every part, is
+///   initialized, for the fields that have values, up to the first that accepts the value ([Enums
+///   and unions](crate::analysis#enums-and-unions)).
 const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   input: &mut Input,
@@ -457,9 +465,11 @@ const unsafe fn validate_elems<C: Checks, P: Path, T: Pun>(
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`validate`], with the same `C`, `P` and `T`, and
-/// that `F` is a field of `T`: of the struct, or of the variant of the enum that the value at `ptr`
-/// is.
+/// The caller must ensure that:
+///
+/// - The requirements of [`validate`] hold, with the same `C`, `P` and `T`.
+/// - `F` is a field of `T`: of the struct, or of the variant of the enum that the value at `ptr`
+///   is.
 ///
 /// # Compile-time errors
 ///
@@ -615,10 +625,12 @@ pub const unsafe fn check_rules<C: Checks, P: Path, T: ?Sized + Pun>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that `base` is valid for reads of the `size` bytes of a `T`, that
-/// `head + tail <= size` and `cursor <= tail`, and that the bytes of that `T` that its rules read
-/// are initialized, as [`check_rules`] requires, and so are the bytes of `input`, within which the
-/// `T` is if it has an aim at a stored place.
+/// The caller must ensure that:
+///
+/// - `base` is valid for reads of the `size` bytes of a `T`.
+/// - `head + tail <= size` and `cursor <= tail`.
+/// - The bytes of that `T` that its rules read are initialized, as [`check_rules`] requires, and so
+///   are the bytes of `input`, within which the `T` is if it has an aim at a stored place.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
   base: *const u8,
@@ -770,9 +782,11 @@ const unsafe fn check_next<C: Checks, T: ?Sized + Pun, L: Rules>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that `base` is valid for reads of the `size` bytes of a `T`, within the
-/// bytes of `input`, that the bytes that its rules read are initialized, and that the bytes of
-/// `input` are in one allocation, valid for reads and initialized.
+/// The caller must ensure that:
+///
+/// - `base` is valid for reads of the `size` bytes of a `T`, within the bytes of `input`.
+/// - The bytes that its rules read are initialized.
+/// - The bytes of `input` are in one allocation, valid for reads and initialized.
 const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   base: *const u8,
   size: usize,
@@ -922,10 +936,9 @@ const unsafe fn check_placed<C: Checks, P: ?Sized + Pointee>(
 /// not valid ([`Fault`]).
 ///
 /// If its type holds an eager aim and has an identity, and it may wait (`WAITS`: just claimed, or
-/// within what a shared aim reaches, where nothing is claimed), it waits for the
-/// loop of its type ([`waits`]): in a value of a loop, where its parts are not left, as a chain
-/// link past [`IN_PLACE`] parts, or where a `const` would leave no frame for that loop
-/// ([`in_place`]).
+/// within what a shared aim reaches, where nothing is claimed), it waits for the loop of its type
+/// ([`waits`]): in a value of a loop, where its parts are not left, as a chain link past
+/// [`IN_PLACE`] parts, or where a `const` would leave no frame for that loop ([`in_place`]).
 ///
 /// # Safety
 ///
@@ -1086,7 +1099,16 @@ const fn parts<P: ?Sized + Pointee>() -> usize {
 /// Returns the frames of evaluation of the check of a value of `T`, its [`validate`] included, to
 /// its deepest pointee that holds an eager aim, or 0, and to its deepest call. These functions
 /// follow the calls of the validation, and `tests/frames.rs` of `puns-model` compares them with
-/// `rustc`.
+/// `rustc`. A pointee that holds an eager aim but has no identity is checked in place, as deep as
+/// the parts allow, and only its [`check_value`] is counted.
+///
+/// The calls counted are [`validate`] of each part, [`validate_elems`], [`validate_fields`],
+/// [`validate_enum`], [`validate_variants`], [`validate_union`], [`validate_variant`],
+/// [`check_rules`] and [`check_listed`] for each item of their lists, the evaluation of each
+/// expression down to the [`steps`] that applies an operation ([`steps_frames`]), what places,
+/// measures and checks the pointee of each aim ([`aim_deepest`]), the check of the value of a
+/// pointee that holds no eager aim, and [`waits`] for one that does. What these calls call takes no
+/// more than [`RESERVED`].
 const fn frames<T: ?Sized + Pun>() -> (usize, usize) {
   match T::LAYOUT.shape() {
     Shape::Scalar(_) | Shape::Pattern(_) => (0, 1),
@@ -1143,6 +1165,13 @@ const fn rules_frames<T: ?Sized + Pun, L: Rules>(at: usize) -> (usize, usize) {
 }
 
 /// Returns the frames below the [`check_listed`] of the aim `L`.
+///
+/// At a stored place: [`check_stored`], and for a shared aim [`check_shared`] and [`check_stored`]
+/// again, then [`find_stored`], [`stored_at`], [`value_of`], [`pointer_at`] and the expression of
+/// the place, or [`stored_at`] and that of the extent; [`measure`]; the check of the prefix;
+/// [`check_value`]. At the cursor: [`check_next`], then [`cursor_step`], the expression of the
+/// extent or [`measure`]; and, for an eager aim, [`check_placed`], then the prefix or
+/// [`check_value`].
 const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
   let extent = match aim.extent {
     Extent::Length(_) | Extent::Bytes(_) => evaluated::<L::Extent>(),
@@ -1539,8 +1568,7 @@ struct Running {
 
 /// Returns where the pointee of type `P` at `value`, or one that waits for a loop, is not valid
 /// ([`Fault`]): the first loop, whose frame holds the loops of the check ([`Loops`]) and their
-/// entries. Cold, so that they are on the stack
-/// only while loops run.
+/// entries. Cold, so that they are on the stack only while loops run.
 ///
 /// # Safety
 ///
@@ -1595,9 +1623,12 @@ const unsafe fn start<P: ?Sized + Pointee, L: Checks>(
 ///
 /// The sequence in which a loop starts goes on in the entry of its last claim, and after the loop
 /// returns. Where it ends on a pointee that waits for a loop below, the loop keeps [`Input::open`],
-/// so that the next claim ends that pointee's window, and returns with the largest end of its
-/// claims as the cursor. A loop compares the cursor of a sequence with its window where the
-/// sequence ends, and returns the pointee whose sequence it is if its claims end past it.
+/// so that the next claim ends that pointee's window. It returns with the largest end of its claims
+/// as the cursor, since every other window ends at or before a claim of the sequence that its
+/// pointee waited in. A loop compares the cursor of a sequence with its window where the sequence
+/// ends, and returns the pointee whose sequence it is if its claims end past it. So the sequence
+/// in which a loop started is compared by the loop below, which names the pointee whose own
+/// pointees end past its window.
 ///
 /// # Safety
 ///
@@ -1810,9 +1841,11 @@ pub struct Step {
 ///
 /// # Safety
 ///
-/// The caller must ensure that `base` is valid for reads of the `size` bytes of a `T`, that the
-/// bytes that its rules read and those of its tail are initialized, and that `head + tail <= size`
-/// and `cursor <= tail`.
+/// The caller must ensure that:
+///
+/// - `base` is valid for reads of the `size` bytes of a `T`.
+/// - The bytes that its rules read and those of its tail are initialized.
+/// - `head + tail <= size` and `cursor <= tail`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const unsafe fn cursor_step<T: ?Sized + Pun, L: Rules, const STRICT: bool>(
   base: *const u8,
@@ -2148,7 +2181,10 @@ const FRAMES: usize = 128;
 const CALLER: usize = 9;
 
 /// The frames that [`in_place`] leaves out: [`CALLER`], and 8 that [`frames`] does not count, which
-/// `tests/frames.rs` of `puns-model` measures.
+/// `tests/frames.rs` of `puns-model` measures: the function of the crate and the one that it calls
+/// before the check of the value at the top ([`Plan::front`](crate::Plan::front),
+/// [`Plan::try_cast`](crate::Plan::try_cast) or [`Plan::back`](crate::Plan::back)), and the calls
+/// below those that [`frames`] counts.
 const RESERVED: usize = CALLER + 8;
 
 /// The bytes that a check reads, and what the check of eager aims may still spend in them.
@@ -2336,8 +2372,11 @@ const fn covers<X: Ops, S: Steps>() -> bool {
 ///
 /// # Safety
 ///
-/// The caller must ensure that `T` has such a rule, by `length_rule`, and that `base` is valid for
-/// reads of `n` initialized bytes, which cover the sized fields of the struct that has the rule.
+/// The caller must ensure that:
+///
+/// - `T` has such a rule, by `length_rule`.
+/// - `base` is valid for reads of `n` initialized bytes, which cover the sized fields of the struct
+///   that has the rule.
 ///
 /// # Compile-time errors
 ///
@@ -2536,10 +2575,12 @@ pub const unsafe fn given<T: ?Sized + Pun, L: Rules>(base: *const u8, size: usiz
 ///
 /// # Safety
 ///
-/// The caller must ensure that `base` is valid for reads of `size` bytes, which cover the sized
-/// fields of the struct of which `X` is a rule, and that the bytes that `X` reads are initialized:
-/// those of the fields that it loads and, if it reads bytes by offset
-/// ([`Layout::rules_read_bytes`]), all `size` bytes.
+/// The caller must ensure that:
+///
+/// - `base` is valid for reads of `size` bytes, which cover the sized fields of the struct of which
+///   `X` is a rule.
+/// - The bytes that `X` reads are initialized: those of the fields that it loads and, if it reads
+///   bytes by offset ([`Layout::rules_read_bytes`]), all `size` bytes.
 ///
 /// [`Layout::rules_read_bytes`]: layout::Layout::rules_read_bytes
 #[cfg_attr(not(debug_assertions), inline(always))]

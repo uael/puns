@@ -3,7 +3,8 @@
 //! A *layout* is what `puns` knows of a type ([Layouts](crate::reference::layouts)). [`Spec`] and
 //! [`Endian`] describe a [`Scalar`](crate::Scalar), [`Dfa`] is an automaton over bytes, [`crc32`],
 //! [`sum16`] and [`Crc`] are checksums of rules, and [`UNSTABLE`] tells whether the `unstable`
-//! feature is enabled. The other items are hidden: `#[derive(Pun)]` calls them.
+//! feature is enabled. The other items are for the code that `#[derive(Pun)]` writes, and are not
+//! part of the public API.
 
 use core::mem;
 
@@ -172,7 +173,8 @@ impl Spec {
   /// #[repr(transparent)]
   /// struct Slot(MaybeUninit<u16>);
   ///
-  /// // SAFETY: Any bytes are a valid `Slot`, which holds no `UnsafeCell`.
+  /// // SAFETY: `Slot` is `repr(transparent)` over a `MaybeUninit<u16>`, so any bytes are a valid
+  /// // `Slot`, which holds no `UnsafeCell`.
   /// unsafe impl Scalar for Slot {
   ///   const SPEC: Spec = Spec::uninit::<Slot>();
   /// }
@@ -228,7 +230,8 @@ impl Spec {
   /// Returns the same scalar, whose values are those of `ranges`.
   ///
   /// The ranges are inclusive, sorted, disjoint and not adjacent. The scalar accepts them and is
-  /// known to hold them, since the type guarantees them. To require more of a field, use
+  /// known to hold them, since the type guarantees them. A single range of every value accepts any
+  /// initialized bytes, as [`Spec::any`] does. To require more of a field, use
   /// [`valid`](macro@crate::Pun#valid).
   ///
   /// # Panics
@@ -294,11 +297,13 @@ impl Spec {
   /// #[repr(transparent)]
   /// struct Zero(MaybeUninit<u8>);
   ///
-  /// // SAFETY: Any byte, uninitialized or not, is a valid `Zero`, which holds no `UnsafeCell`.
+  /// // SAFETY: `Zero` is `repr(transparent)` over a `MaybeUninit<u8>`, so any byte, uninitialized
+  /// // or not, is a valid `Zero`, which holds no `UnsafeCell`.
   /// unsafe impl Scalar for Zero {
   ///   const SPEC: Spec = Spec::ranges::<u8>(Endian::NATIVE, &[(0, 0)]).maybe_uninit();
   /// }
   ///
+  /// // As a target, a `Zero` requires the byte 0.
   /// assert!(puns::from_bytes::<Zero>(&[0]).is_ok() && puns::from_bytes::<Zero>(&[3]).is_err());
   /// ```
   #[must_use]
@@ -378,8 +383,10 @@ impl Spec {
   /// Declare it for a struct around a type with a niche, such as a `NonZero`. The scalar's niche is
   /// then that of `T`, in the bytes and byte order of `T`, whatever the scalar accepts, so `puns`
   /// [assumes](crate::reference::layouts#what-puns-assumes) the layout of an `Option` of it, which
-  /// is otherwise unspecified without the `unstable` feature. Only the niche is read from `T`, not
-  /// its alignment, so a `repr(C, packed)` struct around a `NonZero<i32>` declares `NonZero<i32>`.
+  /// is otherwise unspecified without the `unstable` feature. A struct around a `u8` whose
+  /// constructor keeps it from 1 to 5 is a `u8`, which has no niche, so its `Option` has a tag.
+  /// Only the niche is read from `T`, not its alignment: the enum is laid out with the scalar's, so
+  /// a `repr(C, packed)` struct around a `NonZero<i32>` declares `NonZero<i32>`.
   /// A false declaration fails to compile, so it is not a condition of the `# Safety` of
   /// [`Scalar`](crate::Scalar).
   ///
@@ -399,8 +406,8 @@ impl Spec {
   /// #[repr(transparent)]
   /// struct U32le(NonZero<u32>);
   ///
-  /// // SAFETY: A `U32le` is any four initialized bytes but zeros, which `SPEC` accepts, and holds
-  /// // no `UnsafeCell`.
+  /// // SAFETY: `U32le` is `repr(transparent)` over a `NonZero<u32>`, so it is any four initialized
+  /// // bytes but zeros, which `SPEC` accepts, and it holds no `UnsafeCell`.
   /// unsafe impl Scalar for U32le {
   ///   const SPEC: Spec = Spec::ranges::<U32le>(Endian::Little, &[(1, u32::MAX as u128)])
   ///     .stored_as::<NonZero<u32>>();
@@ -504,8 +511,8 @@ impl Spec {
   /// #[repr(transparent)]
   /// struct Port([u8; 2]);
   ///
-  /// // SAFETY: A `Port` is any two initialized bytes, which `SPEC` accepts, and holds no
-  /// // `UnsafeCell`.
+  /// // SAFETY: `Port` is `repr(transparent)` over a `[u8; 2]`, so it is any two initialized bytes,
+  /// // which `SPEC` accepts, and it holds no `UnsafeCell`.
   /// unsafe impl Scalar for Port {
   ///   const SPEC: Spec = Spec::any::<Port>().with_endian(Endian::Big);
   /// }
@@ -714,8 +721,9 @@ pub(crate) enum Uniform {
 }
 
 /// What a layout has in common with every layout that Rust allows ([Unspecified
-/// layouts](crate::reference::layouts#unspecified-layouts)). Without the `unstable` feature, the
-/// analysis does not look into a layout that is not `fixed`.
+/// layouts](crate::reference::layouts#unspecified-layouts)). Without the `unstable` feature, a
+/// layout that is not `fixed` is opaque to the analysis, with the exception that [Unspecified
+/// layouts](crate::analysis#unspecified-layouts) states.
 #[derive(Copy, Clone, Debug)]
 #[expect(clippy::struct_excessive_bools, reason = "six facts of a layout, each asked alone")]
 pub(crate) struct Stable {
@@ -1028,7 +1036,8 @@ impl Enum {
 #[derive(Copy, Clone, Debug)]
 #[doc(hidden)]
 pub struct Variant {
-  /// The value of the tag for this variant, if `ranges` is `None`.
+  /// The value of the tag for this variant, if `ranges` is `None`. Otherwise, the index of the
+  /// variant ([`Layout::variant_tag`]).
   pub(crate) tag: u128,
   /// The values of the tag for this variant, as sorted inclusive ranges, if they are not `tag`
   /// alone.
@@ -1145,6 +1154,17 @@ impl Variant {
 
   /// Returns the tags of the variants of `E`, an enum with fields and a primitive or `C`
   /// representation, as unsigned integers in the target's byte order.
+  ///
+  /// `tags` are the variants of `T`, the enum without fields that the derive declares with the
+  /// discriminants of `E`. A name in a discriminant may mean another item there, so each tag is
+  /// compared with that of `E`. If `samples[i]` is a value of the variant `i`, it starts with its
+  /// tag ([RFC 2195]), which must be the bytes of `tags[i]`. Otherwise, `declared[i]` tells whether
+  /// the tag is known: `Some(true)` for an expression without a macro or an attribute that the
+  /// derive parsed whole, `Some(false)` for another, and `None` for no discriminant, known if the
+  /// tag before it is (the first is 0). A variant of which a value may exist (`exists`) needs a
+  /// known tag.
+  ///
+  /// [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
   ///
   /// # Panics
   ///
@@ -1347,7 +1367,9 @@ pub(crate) const fn round_up(value: usize, align: usize) -> Option<usize> {
   }
 }
 
-/// Returns the offset of a field of a `repr(C)` struct, as the representation specifies it.
+/// Returns the offset of a field of a `repr(C)` struct, as the representation specifies it: `end`,
+/// where the previous field ends (0 for the first), rounded up to `align`, the alignment of the
+/// field type, a power of two.
 ///
 /// # Panics
 ///
@@ -1484,12 +1506,15 @@ impl Layout {
     unsafe { crate::discover::discover(samples, fields) }
   }
 
-  /// Returns the same layout of the enum `E` of the `Rust` representation, which the experiments
-  /// found as `desc` from variants of the `fields`.
+  /// Returns the layout of the enum `E` of the `Rust` representation, which the experiments found
+  /// as `desc` from variants of the `fields`: `self` where `puns` assumes it (`assume`), and
+  /// otherwise, and always with the `unstable` feature, `self` marked as one that Rust leaves to
+  /// the compiler ([`Layout::unspecified`]).
   ///
   /// # Panics
   ///
-  /// Panics if the assumption applies and `rustc` laid the enum out otherwise.
+  /// Panics if, without the `unstable` feature, the assumption applies and `rustc` laid the enum
+  /// out otherwise.
   #[doc(hidden)]
   #[must_use]
   pub const fn assumed<E, const V: usize>(self, desc: &Desc<V>, fields: &[&[Field]; V]) -> Self {
@@ -1632,7 +1657,8 @@ impl Layout {
   }
 
   /// Returns the offsets of `fields` in a `repr(C)` struct, and the size and alignment of the
-  /// struct.
+  /// struct. Each field is its size and alignment, and they follow `start`, the end and the
+  /// alignment of what comes before them, such as the tag of a variant.
   ///
   /// # Panics
   ///
@@ -2298,6 +2324,15 @@ impl Layout {
   /// Returns the same layout, as that of a struct or tuple of the `Rust` representation packed to
   /// `pack`, or `usize::MAX` if it is not packed.
   ///
+  /// The layout is kept whole if every order of the fields makes the same bytes: no rule reads the
+  /// bytes by offset, the size is the sum of the fields' sizes rounded up to the alignment, and
+  /// either one field has a size, or the struct has no rule, is [`Layout::tiled`], and its fields
+  /// with a size are all of any value without rules, as in `(u8, [u8; 3])`, or all the same layout
+  /// fixed at any depth, as in `(bool, bool)`. A rule names fields, and `a < b` holds for other
+  /// bytes in another order. Otherwise, it keeps the size if every order gives the one that `rustc`
+  /// chose, and whether every order initializes every byte, within [Bounds of the
+  /// analysis](crate::reference::how_puns_decides#bounds-of-the-analysis).
+  ///
   /// # Panics
   ///
   /// Panics if `self` is not the layout of a struct, if the struct is unsized, or if the sum of the
@@ -2587,8 +2622,8 @@ impl Layout {
     layout.variants[variant].ranges
   }
 
-  /// Returns the layout of `T`, an enum without variants such as `Infallible`, which is uninhabited
-  /// and has size 0: an enum with no variant, whose tag has size 0.
+  /// Returns the layout of `T`, an enum without variants such as `Infallible`: uninhabited, of size
+  /// 0, with a tag of size 0.
   ///
   /// # Panics
   ///
@@ -3413,6 +3448,10 @@ impl Layout {
       && tail.array == other_tail.array
   }
 
+  /// Returns whether the struct `self` has the rule `r` of the struct `other`, of the same extent
+  /// ([`Layout::same_extent`]), as the same function of its bytes: the same rule
+  /// ([`Rule::equals`]), and, for an aim at the cursor, after the same aims at the cursor, which
+  /// place it. A rule of any other kind does not depend on the other rules.
   pub(crate) const fn has_rule(&self, other: &Layout, r: usize) -> bool {
     let (mine, theirs) = (self.rules(), other.rules());
     let mut i = 0;
@@ -3931,6 +3970,10 @@ impl Dfa {
 
 /// An operation of the expression of a [`Rule`], in postfix order.
 ///
+/// The operations work on a stack and variables, with the meaning of [The language of
+/// rules](crate::reference::rules). A binary operation replaces the two values on top with its
+/// result, the value pushed first being its left side. A comparison gives 1 or 0.
+///
 /// # Examples
 ///
 /// [`Layout::structure`] refuses operations that do not make one value, such as a `Shortcut` that
@@ -4040,11 +4083,14 @@ pub enum Op {
   Gt,
   /// `>=`.
   Ge,
-  /// `&&`, after its `Op::Shortcut` and its right side.
+  /// `&&`, after its [`Op::Shortcut`] and its right side. Replaces both sides with the right side,
+  /// as 1 or 0.
   Both,
   /// `||`, as [`Op::Both`].
   Either,
-  /// Follows the left side of a `&&` (`either` is `false`) or a `||` (`either` is `true`).
+  /// Follows the left side of a `&&` (`either` is `false`) or a `||` (`either` is `true`). If the
+  /// left side is `either`, it becomes the value, as 1 or 0, and the `len` operations that follow
+  /// are not computed.
   Shortcut {
     /// The value of the left side that decides.
     either: bool,
@@ -4053,11 +4099,14 @@ pub enum Op {
   },
   /// `!` on a `bool`, which replaces 0 with 1, and any other value with 0.
   Not,
-  /// Follows the condition of an `if`.
+  /// Follows the condition of an `if`. If it is false, the `u16` operations that follow, the
+  /// branch and its [`Op::Else`], are not computed, and a placeholder is the branch's value.
   Then(u16),
-  /// Follows the branch of an `if` that is taken when its condition is true.
+  /// Follows the branch of an `if` that is taken when its condition is true. The `u16` operations
+  /// that follow, the `else` branch, are not computed, and a placeholder is their value.
   Else(u16),
-  /// Follows the branches of an `if`.
+  /// Follows the branches of an `if`. Replaces a condition and two values with the one that was
+  /// computed: the first if the condition is true, and the second otherwise.
   Select,
   /// Takes a value off the stack into the variable of this index.
   Set(u8),
@@ -5220,8 +5269,10 @@ const fn effect(op: Op) -> (usize, usize) {
 ///
 /// Each operation is a constant of the instance of the function that applies it
 /// (`validate::steps`), so once inlined only the arithmetic of the expression remains. The stack is
-/// one field per slot, and what is not computed is marked by an index (`skip`), a constant on each
-/// path. A failure is the failure of the expression.
+/// one field per slot, reached by a `match` whose last case is the default, since one more case
+/// costs instructions. What is not computed is marked by an index (`skip`), a constant on each
+/// path. A failure ends the expression, so what follows is compiled knowing that nothing failed,
+/// where a flag on each value would compute the side of a `||` that is not needed.
 ///
 /// The operations of an expression must be applied in order, each once, to a machine that starts as
 /// [`Machine::NEW`] or as [`Machine::enter`] makes it. [`check_ops`] ensures that the stack then

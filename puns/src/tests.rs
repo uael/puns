@@ -672,8 +672,8 @@ fn a_crc_a_byte_at_a_time_is_the_same() {
   }
 }
 
-/// An `id`, which safe code writes, only tells two automata apart: it does not make one checked as
-/// UTF-8.
+/// Two patterns are the same only by their states and edges. An `id`, which safe code writes, only
+/// tells two apart, and does not make an automaton checked as UTF-8.
 #[test]
 fn patterns_are_the_same_by_their_states() {
   use crate::layout::{Dfa, DfaState, Layout};

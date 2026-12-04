@@ -227,8 +227,8 @@ pub const unsafe fn head_size<T: ?Sized>(probe: *const T) -> usize {
 
 /// Returns whether `addr` is a multiple of `align`, a power of two. It reads the address as an
 /// integer, since `addr` and `align_offset` are not `const fn` on Rust 1.99. In `const`, only a
-/// pointer made from an integer compiles. Symbolic alignment cannot follow the integer, so CI does
-/// not check it under [Miri](crate::reference::testing#miri).
+/// pointer made from an integer compiles. Miri's `-Zmiri-symbolic-alignment-check` cannot follow
+/// the integer, so CI does not use that flag ([Miri](crate::reference::testing#miri)).
 #[inline(always)]
 pub const fn is_aligned(addr: *const u8, align: usize) -> bool {
   // SAFETY: A pointer to a sized type has the size of a `usize` (see `from_raw_parts`). So the

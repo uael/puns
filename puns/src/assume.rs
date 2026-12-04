@@ -1,22 +1,14 @@
 //! The layout that `puns` assumes `rustc` gives an enum of the `Rust` representation, checked at
 //! compile time against what the experiments find.
 //!
-//! [What `puns` assumes](crate::reference::layouts#what-puns-assumes) and
-//! [Niches](crate::reference::layouts#niches) state the rule. [`assume`] and [`fieldless`] compute
-//! the layout from the layouts of the fields and the alignments of the target's integers, and
-//! [`holds`] fails the build if [`discover`](crate::discover) finds another. Where the rule does
-//! not apply ([`shape`], [`Niche::Unknown`]), the layout is unspecified ([`Layout::unspecified`]).
-//! In the words of the rule, whether a variant is *absent* and what the rule takes from its fields
-//! is [`Shape`], the *valid range* of a scalar is [`arc`], and the values that the other variants
-//! take outside it are [`reserve`].
-//!
-//! # How the rule was measured
-//!
-//! The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout`
-//! and with it under 16 seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
-//! `s390x-unknown-linux-gnu`. Only the variants of several fields vary: the order of their fields,
-//! and the width of the tag where their alignments differ, which is why the rule requires one
-//! alignment. The targets differ only by the alignments of their integers, which the rule reads.
+//! [What `puns` assumes](crate::reference::layouts#what-puns-assumes), with
+//! [Niches](crate::reference::layouts#niches), states the rule and how it was measured. [`assume`]
+//! and [`fieldless`] compute the layout from the layouts of the fields and the alignments of the
+//! target's integers, and [`holds`] fails the build if [`discover`](crate::discover) finds another.
+//! Where the rule does not apply ([`shape`], [`Niche::Unknown`]), the layout is unspecified
+//! ([`Layout::unspecified`]). In the words of the rule, whether a variant is *absent* and what the
+//! rule takes from its fields is [`Shape`], the *valid range* of a scalar is [`arc`], and the
+//! values that the other variants take outside it are [`reserve`].
 
 use crate::{
   discover::Desc,
@@ -36,12 +28,12 @@ enum Niche {
   Unknown,
 }
 
-/// Returns the niche of `layout`: that of the type that the `Spec` of a scalar declares its bytes
-/// are ([`Spec::stored_as`](crate::layout::Spec::stored_as)), else none for a scalar that accepts
-/// every initialized value, that of its valid range if its values are those of Rust
-/// (`Spec::validity`), and an unknown one otherwise. The valid range of a tag holds the tags and
-/// the values of a niche scalar, and an array has the niche of its first element. A part that is
-/// not `fixed` has none known, unless it holds no such scalar.
+/// Returns the niche of `layout`. A scalar whose `Spec` declares the type that its bytes are
+/// ([`Spec::stored_as`](crate::layout::Spec::stored_as)) has the niche of that type. Any other
+/// scalar has none if its type accepts every initialized value, that of its valid range if its
+/// values are those of Rust (`Spec::validity`), and an unknown one otherwise. The valid range of a
+/// tag holds the tags and the values of a niche scalar. An array has the niche of its first
+/// element. A part that is not `fixed` has none known, unless it holds no such scalar.
 const fn niche(layout: &Layout) -> Niche {
   let found = match layout.kind {
     // The bytes are a value of the declared type, whose niche is in its own bytes.
@@ -257,8 +249,8 @@ const fn run_end(set: Set<'_>, start: u128, size: usize) -> u128 {
 }
 
 /// Returns the valid range of `rustc` for the values of `set`, of a scalar of `size` bytes, or
-/// `None` if they are every value or none. It leaves out the largest gap, first the one that
-/// wraps, then the others in order, a later one only if larger: the values 0 and 128 of a byte
+/// `None` if they are every value or none. The range leaves out the largest gap between the values.
+/// Of equal gaps, it leaves out the one that wraps, else the first: the values 0 and 128 of a byte
 /// give 0 to 128, and 0, 100, 200 and 255 give 100 to 0.
 const fn arc(set: Set<'_>, size: usize) -> Option<(u128, u128)> {
   let max = max_value(size);
@@ -294,10 +286,17 @@ const fn distance_to_zero(v: u128, max: u128) -> u128 {
 /// Returns the value of the first of `count` variants that take free values of a niche of `size`
 /// bytes and valid range `range`, or `None` if there are fewer free values.
 ///
-/// For more than one variant, as `rustc` computes it: the values after the end of the range,
-/// unless the range does not wrap and they fit before its start, or they would wrap into it. For
-/// one variant, as measured: the free value next to the range closest to zero as a signed integer,
-/// the one before the start on a tie, except that a `bool` takes 2.
+/// For more than one variant, as `rustc` computes it:
+///
+/// - If the range wraps, the values after its end.
+/// - If its start is no farther from zero than its end is from the greatest value, the values
+///   before its start if they fit there, else those after its end.
+/// - Otherwise, the values before its start if those after its end would wrap past zero, else
+///   those after its end.
+///
+/// For one variant, as measured: the free value next to the range closest to zero as a signed
+/// integer, the one before the start on a tie, except that the range 0 to 1, such as a `bool`'s,
+/// takes 2.
 const fn reserve(range: (u128, u128), size: usize, count: u128) -> Option<u128> {
   let (start, end, max) = (range.0, range.1, max_value(size));
   if count == 0 || count > free(size, range) {
@@ -416,6 +415,7 @@ const fn larger(a: usize, b: usize) -> usize {
 
 /// The layout that the assumption gives an enum of `V` variants.
 struct Assumed<const V: usize> {
+  /// The offset and the size of the tag, `(0, 0)` if there is none.
   tag: (usize, usize),
   /// The variant whose fields hold the tag in a niche, or `V`.
   dataful: usize,
@@ -423,6 +423,7 @@ struct Assumed<const V: usize> {
   tags: [u128; V],
   /// The offset at which the fields of each present variant start.
   starts: [usize; V],
+  /// The size and the alignment of the enum.
   size: (usize, usize),
 }
 

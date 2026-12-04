@@ -10,12 +10,12 @@ functions, and how it was measured.
 
 ### Compared with `zerocopy` and `bytemuck`
 
-`zerocopy` and `bytemuck` decide from each type on its own, so with them `&[Switch]` as `&[bool]` is
-checked, though every `Switch` is 0 or 1. `puns` proves it from the two types. On 2026-11-21, these
-functions were compiled with `zerocopy` 0.8.63, `bytemuck` 1.25.2 and `rustc` 1.100.0, for
-`aarch64-apple-darwin`, in a crate of their own with `lto = true` and `codegen-units = 1`, by
-`cargo rustc --release --lib -- --emit asm`. The revision of `puns` is not recorded, and the
-assembly is not in the repository:
+`zerocopy` and `bytemuck` decide from each type on its own, and a `bool` does not accept every byte,
+so with them `&[Switch]` as `&[bool]` is checked, though every `Switch` is 0 or 1. `puns` proves it
+from the two types. On 2026-11-21, these functions were compiled with `zerocopy` 0.8.63, `bytemuck`
+1.25.2 and `rustc` 1.100.0, for `aarch64-apple-darwin`, in a crate of their own with `lto = true`
+and `codegen-units = 1`, by `cargo rustc --release --lib -- --emit asm`. The revision of `puns` is
+not recorded, and the assembly is not in the repository:
 
 ```rust,ignore
 #[derive(puns::Pun, zerocopy::IntoBytes, zerocopy::Immutable, bytemuck::NoUninit, Clone, Copy)]
@@ -111,8 +111,8 @@ time, and the two CRC-16s a byte at a time with a table, so their rows compare t
 
 `puns` checks a slice in blocks of up to 64 bytes without a branch where its elements are 1 to 16
 bytes of scalars, structs and arrays of at most 16 elements, hold no eager aim, and have no rule
-that reads bytes by offset, divides, or computes a variable-length integer, a checksum, a pattern or
-a walk. Other elements, such as an enum with fields, are checked one at a time, so a slice of
+that [reads bytes by offset][rules#reading-the-bytes-of-the-value], holds a walk, divides or takes a
+remainder. Other elements, such as an enum with fields, are checked one at a time, so a slice of
 `MaybeFlag`, whose tag is a niche in a `bool`, is slower than by hand.
 
 ## Build time
@@ -133,9 +133,11 @@ adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms 
 | 100 | 0.42 | 2.13 | 0.43 | 1.17 |
 | 200 | 0.75 | 4.19 | 0.77 | 2.24 |
 
-A view compares its variants with each other. Where each starts with a different constant, its build
-grows about in proportion to its number of variants. Where the values of each variant are also
-values of the next one, it grows as the square of that number, or faster in a release build.
+A view compares each variant with the later ones, except those that a scalar at the same place
+tells apart. Where each variant starts with a different constant, that scalar tells them all apart,
+and the build grows about in proportion to the number of variants. Where the values of each variant
+are also values of the next one, it grows as the square of that number, or faster in a release
+build.
 
 | Variants | distinct, debug | distinct, release | overlapping, debug | overlapping, release |
 |---:|---:|---:|---:|---:|
@@ -152,8 +154,8 @@ the value, or of the bytes given to a `size` or `len` rule. A walk takes up to a
 that grows with that size ([Walks][walks]), so a checksum or a walk inside a walk multiplies the
 time by the size at each level.
 
-A checked pun relies on inlining, which a debug build mostly does not do, so measure the checks in a
-release build.
+A checked pun is code specialized for its two types, and relies on inlining, which a debug build
+mostly does not do, so measure the checks in a release build.
 
 > **Warning:** Walks nest up to 4 deep, so a checksum inside the deepest one takes time in
 > proportion to the fifth power of the size. Limit the size of the untrusted bytes that you read
@@ -162,6 +164,7 @@ release build.
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
 [walks]: rules.md#walks
+[rules#reading-the-bytes-of-the-value]: rules.md#reading-the-bytes-of-the-value
 [build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.3/xtask/src/build_time.rs
 [checks]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns/benches/checks.rs
 [codegen]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns/examples/codegen.rs

@@ -47,7 +47,7 @@ impl Metadata for usize {
   type Stored<M: Pun> = M;
 }
 
-/// The pointee of an aim: a [`Pun`] type, or a [`Thin<T, M>`], whose read returns a `&Self::Value`.
+/// The pointee of an aim: a [`Pun`] type, or a [`Thin<T, M>`]. Its read returns a `&Self::Value`.
 ///
 /// The trait is sealed to these, and `Thin` is not a `Pun` type.
 ///
@@ -106,8 +106,9 @@ impl<T: ?Sized + Pun> Pointee for T {
 /// its type, at which the pointer points. `M` is the length or a struct that ends with it, such as
 /// a capacity then a length, and is checked with the value before the length is read. The value
 /// follows the length with no padding. It is aligned for `T`, for `M` and to the length's size
-/// rounded up to a power of two, so that its place does not depend on the length's byte order.
-/// Any padding is before `M`. For a sized `T`, nothing is stored.
+/// rounded up to a power of two, so that its place does not depend on the length's byte order (an
+/// [`i32le`](crate::num::i32le) has an alignment of 1). Any padding is before `M`. For a sized
+/// `T`, nothing is stored.
 ///
 /// No value of type `Thin` is made: [`Thin::get`] reads its value.
 ///

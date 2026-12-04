@@ -47,8 +47,8 @@
 //! representation](crate::reference::soundness#the-tag-of-an-enum-of-the-rust-representation):
 //! a direct tag or a niche, and nothing outside it. The bytes of the tag, moved from the sample of
 //! each variant to that of another, make it that variant ([`try_tag`]), while a wrong candidate
-//! changes nothing. The gaps of each variant, filled with zeros and then with ones, leave it that
-//! variant ([`decided_by`]). The tags differ, and are not values of the niche scalar.
+//! changes nothing. The gaps of each variant outside the tag, filled with zeros and then with ones,
+//! leave it that variant ([`decided_by`]). The tags differ, and are not values of the niche scalar.
 //!
 //! ## The variant is read from the tag
 //!
@@ -475,7 +475,8 @@ const fn fill_gaps<E>(buf: &mut Buf<E>, fields: &[Field], skip: usize, len: usiz
 }
 
 /// Returns whether nothing but `offset..offset + len` tells the variant `v`: its gaps outside these
-/// bytes, filled with zeros and then with ones, leave it `v`.
+/// bytes, filled with zeros and then with ones, leave it `v`. A byte that tells `v` has a single
+/// value in `v`, which one of the two fills changes.
 ///
 /// # Safety
 ///
@@ -679,8 +680,14 @@ pub const unsafe fn discover<E, const V: usize>(
 
 /// Returns whether the bytes `offset..offset + len` of `window` are the tag, and fills `desc` if
 /// they are: a niche in the fields of `dataful`, or a direct tag if `dataful` is `V`, with the
-/// values of the niche scalar, if known, as the last element of `window`. A move of the bytes to
-/// another sample does not fail the build, since a byte of a niche moves where it is in no field.
+/// values of the niche scalar, if known, as the last element of `window`. The bytes are the tag if
+/// all of the following hold:
+///
+/// - Moved from the sample of each variant into that of one other variant, they make it that
+///   variant. This does not fail the build, since a byte of a niche moves where it is in no field.
+/// - Nothing else tells a variant from the others ([`decided_by`]).
+/// - Each variant but `dataful` has one value there, all of whose bytes are initialized ([A fresh
+///   value has uninitialized padding](crate::discover#a-fresh-value-has-uninitialized-padding)).
 ///
 /// # Panics
 ///

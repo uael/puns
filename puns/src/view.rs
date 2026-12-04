@@ -11,7 +11,8 @@
 //! records what is decided, so a shared base is decided once. Each variant is a function that the
 //! derive writes, which calls the function of its base, chosen by a `match` on a constant, so once
 //! inlined no state remains at run time. For `from_head`, a base must take the same bytes as the
-//! variant (`same_extent`), whose extent it then gives.
+//! variant (`same_extent`), whose extent it then gives, without trailing padding, which each adds
+//! on its own.
 //!
 //! # Why the answer is that of trying each variant in turn
 //!
@@ -33,7 +34,9 @@
 //!
 //! The bases are found at compile time, skipping the variants that a scalar at the same place tells
 //! apart (`apart`), and one instance of the validation serves a variant for both functions
-//! (`Choice`). What the derive writes grows as the square of the number of variants.
+//! (`Choice`). The function of each variant names the functions of all the variants after it, so
+//! what the derive writes grows as the square of the number of variants, and the `match` on a
+//! constant keeps one of them.
 //! `benches/checks.rs` measures the checks of a view.
 
 use core::marker::PhantomData;
@@ -300,7 +303,7 @@ const fn disjoint(a: &Spec, b: &Spec) -> bool {
 }
 
 /// Returns whether `from_head` takes the same bytes as `a` and `b`, given that every `a` is a `b`
-/// of the same extent: both tell their length, or neither does, and both take as many elements of
+/// of the same extent: both tell their length, or neither does and both take as many elements of
 /// the same size and alignment from a head of the same remainder.
 const fn same_extent(a: &Layout, b: &Layout) -> bool {
   const fn told(layout: &Layout) -> bool {
@@ -390,8 +393,11 @@ where
 }
 
 /// Returns the variant `I` if the bytes are a value of its type, or start with one for `from_head`,
-/// and records the answer in `known`. A variant with a base is not found if its base was not
-/// decided before it.
+/// and records the answer in `known`.
+///
+/// A variant with a base is not found if its base was not decided before it, or if the bytes are
+/// not a value of the base. A variant without a base is checked for everything that bytes do not
+/// prove, as `from_bytes` and `from_head` check it.
 ///
 /// # Compile-time errors
 ///
@@ -485,7 +491,8 @@ where
 
 /// Returns the `D` that `bytes` are, or start with for `from_head`, of the extent `extent` unless
 /// it is `usize::MAX`, and its size, after checking what `C` marks. The pointer is a valid `D` only
-/// if `C` marks what the bytes, or a valid source in them, do not prove of `D`.
+/// if `C` marks what the bytes do not prove of `D`, or what a source does not prove of it where the
+/// first `extent` bytes, or all of them but for `from_head`, are a valid value of that source.
 #[inline(always)]
 const fn take<D: ?Sized + Pun, C: Checks, const HEAD: bool>(
   bytes: &[u8],

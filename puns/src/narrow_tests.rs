@@ -445,7 +445,8 @@ fn evaluate(ops: &[Op], narrowed: bool, bytes: &[u8]) -> Option<u128> {
   run(ops, &Entry::RULE, narrowed, &mut machine, bytes).then(|| machine.result())
 }
 
-/// Returns the bytes of a struct: random, small, zeros or ones, of various lengths.
+/// Returns the bytes of a struct, as long as its fields (`HEAD`) or longer (`BYTES`): zeros, ones,
+/// small values (offsets in the value, walks that end), values at a boundary, or random ones.
 fn bytes(random: &mut Random) -> Vec<u8> {
   let len = if random.below(2) == 0 { HEAD } else { BYTES };
   let kind = random.below(5);

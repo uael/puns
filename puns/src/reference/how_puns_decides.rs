@@ -4,15 +4,15 @@
 //! [`num`]: num
 //! [`pun_ref`]: pun_ref
 //! [`try_pun_ref`]: try_pun_ref
-//! [core::mem::transmute]: core::mem::transmute
 //! [crate]: crate
 //! [num::u16bec]: num::u16bec
 //! [num::u8in]: num::u8in
-//! [properly aligned]: core::ptr#alignment
 //! [aims]: super::aims
 //! [aims#regions]: super::aims#regions
 //! [api#compile-time-errors]: super::api#compile-time-errors
 //! [layouts]: super::layouts
+//! [layouts#padding-and-extent]: super::layouts#padding-and-extent
+//! [layouts#patterns]: super::layouts#patterns
 //! [layouts#unions]: super::layouts#unions
 //! [not_yet]: super::not_yet
 //! [rules]: super::rules
