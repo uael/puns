@@ -38,7 +38,8 @@ that it does not allow.
 A tag is never padding. That of a primitive representation holds the discriminant. That of a
 `repr(C)` enum has the size of a C enum ([The tag of a `repr(C)`
 enum][soundness#the-tag-of-a-reprc-enum]). The derive finds that of an enum of the `Rust`
-representation by experiments ([The padding of a new value][soundness#the-padding-of-a-new-value]).
+representation by experiments ([The tag of an enum of the `Rust`
+representation][soundness#the-tag-of-an-enum-of-the-rust-representation]).
 
 ### Niches
 
@@ -91,13 +92,15 @@ field over another. `puns` accepts only what is sound under all of them:
   proves, and is otherwise checked field by field.
 - As a source, nothing is known of a union, not even that its bytes are initialized, as the
   Reference says of one with a field of size 0, and only the same union proves it. It may hold a
-  value even if none of its fields has one, so it is not uninhabited as a source.
+  value even if none of its fields has one, though safe code cannot make such a value. So neither
+  the union nor a variant or a struct that holds it is uninhabited as a source.
 
 The check stops at the first field that the source proves whatever safe code writes. A field reads
 the bytes that it checks, those that a rule in it reads, and all the bytes of a struct whose rule
-reads by offset. A field proven only by a requirement of the source fails where safe code broke it,
-so the bytes of later fields count too. The pun is refused if the check would read a byte that may
-be padding in the source, or a byte of the same union.
+[reads them by offset][rules#reading-the-bytes-of-the-value]. A field proven only by a requirement
+of the source fails where safe code broke it, so the bytes of later fields count too. The pun is
+refused if the check would read a byte that may be padding in the source, or a byte of the same
+union.
 
 A field of a `packed` union may be unaligned ([`r-layout.repr.c.union.size-align`][c union],
 [`r-layout.repr.alignment.packed-fields`][packed fields]), so `puns` checks its bytes, and makes no
@@ -292,8 +295,8 @@ With the `unstable` feature, `puns` relies on the layout that `rustc` chose, and
 [`layout::UNSTABLE`] is `true`. A pun that compiles without the feature does the same with it, and
 more puns compile. A pun stays sound for the build that compiles it, but may stop compiling, or
 check other bytes, with the next `rustc` or under `-Zrandomize-layout`. Prefer a `repr` where you
-can choose one, and the feature for types that cannot have one, such as an `Option` of a tuple, or
-the types of another crate.
+can choose one, and the feature for types that cannot have one, such as an `Option` of a tuple
+whose niche depends on the order of its fields, or the types of another crate.
 
 ### What a check may read
 
@@ -378,35 +381,40 @@ A `const` compares the computed layout with the one that the derive's experiment
 the alignment, the place and the width of the tag, the value of each variant, and where the fields
 of each variant start. If they differ, the enum fails to compile ([Compile-time errors of the
 derive][macro@Pun#compile-time-errors]). `puns` uses the layout that the experiments found, so a
-wrong assumption, or a false [`Spec::stored_as`], fails to compile and is not unsound. The rule was
-measured on Rust 1.100.0 and `nightly-2026-11-17`, under `-Zrandomize-layout`, on three targets of
-different alignments and byte orders.
+wrong assumption, or a false [`Spec::stored_as`], fails to compile and is not unsound.
+
+The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout` and
+with it under 16 seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
+`s390x-unknown-linux-gnu`. Across the seeds, only the variants of several fields vary: the order of
+their fields, and the width of the tag where their alignments differ, which is why the rule requires
+one alignment. The layouts differ between the targets only where the alignments of their integers
+do, which the rule reads.
 
 ### The same type
 
-Otherwise, a part with an unspecified layout is proven only by the same type at the same place. A
-type has one layout in a program, but two types, however alike, may be arranged differently
-([`offset_of!`, "Layout is subject to change"][offset_of layout], [`r-type.struct.layout`]). For
-`struct Wrapper<A, B> { a: A, b: B, c: u16 }`, `-Zrandomize-layout` on `nightly-2026-11-17` orders
-`Wrapper<u8, u8>` and `Wrapper<u8, i8>` alike under some seeds and differently under others. Stable
-Rust cannot compare types in `const`, where `TypeId` cannot be compared and `type_name` cannot be
-called, so `puns` gives a type an *identity*, a name together with the identities of the types it is
-made of. An identity holds no layout, so that a type that holds itself through a generic type has
-one. It has two uses only: to tell whether two such parts are of the same type, if their layouts are
-the same too, and whether the pointees of two eager aims are ([Checking an
-aim][aims#checking-an-aim]). The analysis reads no layout of a pointee there, so two types must
-never share an identity.
+A part with an unspecified layout that is neither proven field by field nor assumed is proven only
+by the same type at the same place. A type has one layout in a program, but two types, however
+alike, may be arranged differently ([`offset_of!`, "Layout is subject to change"][offset_of layout],
+[`r-type.struct.layout`]). For `struct Wrapper<A, B> { a: A, b: B, c: u16 }`, `-Zrandomize-layout`
+on `nightly-2026-11-17` orders `Wrapper<u8, u8>` and `Wrapper<u8, i8>` alike under some seeds and
+differently under others. Stable Rust cannot compare types in `const`, where `TypeId` cannot be
+compared and `type_name` cannot be called, so `puns` gives a type an *identity*, a name together
+with the identities of the types it is made of. An identity holds no layout, so that a type that
+holds itself through a generic type has one. It has two uses only: to tell whether two such parts
+are of the same type, if their layouts are the same too, and whether the pointees of two eager aims
+are ([Checking an aim][aims#checking-an-aim]). The analysis reads no layout of a pointee there, so
+two types must never share an identity.
 
 A layout that Rust specifies, or that `puns` assumes, is compared by its parts, never by an
 identity. A type whose parts all have the same layout in every build, such as a generic `repr(C)`
-struct of a `u8` and a `PhantomData<T>`, needs no identity. These have one: the
-primitive types, `NonZero`, `Infallible`, `PhantomPinned`, the types of [`num`], arrays, slices,
-tuples, `Option`, `Result`, `MaybeUninit`, `ManuallyDrop`, and the types that derive `Pun`. A
-generic type that derives `Pun` has one only where each type parameter is bounded by `Pun`, in its
-bounds, its `where` clause, `#[pun(bound(..))]` or the bound that the derive adds for a field of
-that type, so a `Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A `PhantomData`, a
-[`Scalar`] implemented by hand, and a type with a parameter that has none, have no identity, and a
-scalar that may be uninitialized is the same type as nothing, itself included. A part that is a
+struct of a `u8` and a `PhantomData<T>`, needs no identity. These have one: the primitive types,
+`NonZero`, `Infallible`, `PhantomPinned`, the types of [`num`], arrays, slices, tuples, `Option`,
+`Result`, `MaybeUninit`, `ManuallyDrop`, and the types that derive `Pun`. A generic type that
+derives `Pun` has one only where each type parameter is bounded by `Pun`, in its bounds, its `where`
+clause, `#[pun(bound(..))]` or the bound that the derive adds for a field of that type, so a
+`Pair<i32>` proves a `Pair<i32>`, and not a `Pair<u32>`. A `PhantomData`, a [`Scalar`] implemented
+by hand, and a type with a parameter that has none, have no identity, and a part that holds a scalar
+that may be uninitialized is the same type as nothing, itself included. A part that is a
 `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives them one layout.
 But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
 `struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
@@ -459,8 +467,9 @@ derive trusts][soundness#what-the-derive-trusts] what it trusts of `rustc` there
 [macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.3/puns/derive.Pun.html#compile-time-errors
 [how_puns_decides#the-analysis]: how_puns_decides.md#the-analysis
 [rules]: rules.md
+[rules#reading-the-bytes-of-the-value]: rules.md#reading-the-bytes-of-the-value
 [soundness#how-rustc-places-fields]: soundness.md#how-rustc-places-fields
-[soundness#the-padding-of-a-new-value]: soundness.md#the-padding-of-a-new-value
+[soundness#the-tag-of-an-enum-of-the-rust-representation]: soundness.md#the-tag-of-an-enum-of-the-rust-representation
 [soundness#the-tag-of-a-reprc-enum]: soundness.md#the-tag-of-a-reprc-enum
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [soundness#what-rust-documents]: soundness.md#what-rust-documents

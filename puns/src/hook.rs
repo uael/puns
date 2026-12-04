@@ -1,7 +1,8 @@
 //! The verdicts of the analysis for the model check of `puns-model`, behind the `verdict` feature,
 //! which only tests enable and which changes nothing else. Each function makes the checks of the
-//! public function of its name. [`frames`] gives the frames of a check in a `const` that the
-//! validation counts, which `tests/frames.rs` compares with what `rustc` counts.
+//! public function of its name, and returns `None` where that one does not compile. [`frames`]
+//! gives the frames of a check in a `const` that the validation counts, which `tests/frames.rs`
+//! compares with what `rustc` counts.
 
 use crate::{
   Error, MESSAGE_LEN, Need, Plan, Pointee, Pun, Root, pun_unchecked,
@@ -32,14 +33,16 @@ pub struct Verdict {
 }
 
 impl Verdict {
-  /// Returns the compile error of `try_pun_ref`, if any, cut to `MESSAGE_LEN` bytes.
+  /// Returns the compile error of `try_pun_ref` cut to `MESSAGE_LEN` bytes, `""` if it compiles,
+  /// or `"(not UTF-8)"` if the cut is not UTF-8.
   #[must_use]
   pub fn why(&self) -> &str {
     core::str::from_utf8(self.why.0.split_at(self.why.1).0).unwrap_or("(not UTF-8)")
   }
 
   /// Returns whether the compile error of `try_pun_ref` is that of an unspecified layout, which
-  /// comes before the other faults of the relation.
+  /// comes before the other faults of the relation. By design, this happens only without the
+  /// `unstable` feature.
   #[must_use]
   pub fn unspecified(&self) -> bool {
     self.why().contains(crate::UNSPECIFIED)

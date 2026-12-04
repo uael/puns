@@ -71,6 +71,7 @@
 //! [rust_version_and_targets#limits-of-rust]: reference::rust_version_and_targets#limits-of-rust
 //! [rust_version_and_targets#targets]: reference::rust_version_and_targets#targets
 //! [not-yet]: reference::not_yet
+//! [bounds]: reference::how_puns_decides#bounds-of-the-analysis
 //! [rust]: reference::soundness#what-puns-relies-on
 //! [unstable]: reference::layouts#the-unstable-feature
 //! [assumed]: reference::layouts#what-puns-assumes
@@ -160,7 +161,8 @@ pub use layout::{crc32, sum16};
 /// done yet](crate::reference::not_yet)).
 ///
 /// The derive finds the tag and the fields of a variant on its *sample*: its least value, which
-/// holds the least value of each field. It compiles an enum with fields only if:
+/// holds the least value of each field. The least value of an enum is that of its first variant
+/// that has values. The derive compiles an enum with fields only if:
 ///
 /// - With the `Rust` representation, `rustc` tells the variant by a tag of 1, 2, 4, 8 or 16 bytes
 ///   before the fields of every variant, or by a niche in a scalar of one variant.
@@ -187,8 +189,8 @@ pub use layout::{crc32, sum16};
 ///   as a whole.
 ///
 /// Both return [`Error::Validity`] at 0 if no variant fits, even for bytes too short or misaligned
-/// for every variant, without saying why. A view has no
-/// `from_tail`, since its variants may be unsized.
+/// for every variant, without saying why. A view has no `from_tail`, since its variants may be
+/// unsized.
 ///
 /// A format that gives its byte order in its bytes, as ELF and TIFF do, has one type for each byte
 /// order, and a view chooses between them:
@@ -425,9 +427,9 @@ pub use layout::{crc32, sum16};
 /// view, or of a union: the field has one of these values ([the example of `len`](#len)), its bits
 /// read as an unsigned integer in its byte order, so `0xff` is `-1i8`. Each item is a value or a
 /// range of unsigned integer literals or constants. A range may omit either bound, which is then 0
-/// or the greatest unsigned integer of the field's size. Like a rule,
-/// `valid` is a [requirement](crate::reference::how_puns_decides#requirements): safe code can write
-/// any value to the field. The derive compiles `valid` only if:
+/// or the greatest unsigned integer of the field's size. Like a rule, `valid` is a
+/// [requirement](crate::reference::how_puns_decides#requirements): safe code can write any value
+/// to the field. The derive compiles `valid` only if:
 ///
 /// - No range is empty or goes past the greatest unsigned integer of the field's size ("empty
 ///   range", "scalar range is empty or out of bounds").
@@ -608,7 +610,8 @@ pub use layout::{crc32, sum16};
 ///
 /// The other conditions are checked when the type's layout is evaluated (E0080): by `cargo check`
 /// for a type without generic parameters, and otherwise only by `cargo build`, for each used
-/// instance. Those of a generated method are checked where it is used. [Compile-time
+/// instance. Those of a generated method are checked only where `cargo build` generates its code,
+/// so `cargo check` never reports them. [Compile-time
 /// errors](crate::reference::api#compile-time-errors) says how to read these errors. What some of
 /// these messages mean, and what to do:
 ///
@@ -743,7 +746,7 @@ use validate::{All, Checks, Input, validate};
 ///   uninitialized ones included.
 /// - Every value that `SPEC` accepts is a [valid] `Self` that meets every invariant that the code
 ///   of `Self` relies on.
-/// - No byte of `Self` is inside an [`UnsafeCell`](core::cell::UnsafeCell).
+/// - No byte of `Self` is inside an [`UnsafeCell`].
 ///
 /// Unsafe code may therefore assume that `T::SPEC` describes the values of any `T: Scalar` exactly.
 ///
@@ -793,6 +796,7 @@ use validate::{All, Checks, Input, validate};
 /// assert_eq!(puns::pun::<Percent, u8>(Percent::new(7).unwrap()), 7);
 /// ```
 ///
+/// [`UnsafeCell`]: https://doc.rust-lang.org/1.99.0/core/cell/struct.UnsafeCell.html
 /// [valid]: https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity
 pub unsafe trait Scalar {
   /// The size, the byte order and the valid values of `Self`.
@@ -814,9 +818,9 @@ pub unsafe trait Scalar {
 ///
 /// Every function of this crate takes `Pun` types. `puns` implements `Pun` for every [`Scalar`],
 /// arrays, slices, `str`, `Option` and `Result` of `Pun` types, `MaybeUninit`, `ManuallyDrop`,
-/// `Infallible`, and tuples of up to 12 elements, the arity up to which `core` implements its own
-/// traits for [tuples][core tuples]. [`#[derive(Pun)]`](macro@Pun) implements it for structs, enums
-/// and unions.
+/// `Infallible`, and tuples of up to 12 elements. This limit is arbitrary and could be higher: it is
+/// the arity up to which `core` implements its own traits for [tuples][core tuples].
+/// [`#[derive(Pun)]`](macro@Pun) implements `Pun` for structs, enums and unions.
 ///
 /// # Safety
 ///
@@ -836,7 +840,7 @@ pub unsafe trait Scalar {
 ///   then be anything. The list of the rules names the type of the pointee of each aim. The checks
 ///   compare the rules and the place of each field with the layout, and trust the rest.
 /// - `Metadata` is `()` exactly when the layout is sized, and `usize` otherwise.
-/// - No byte of `Self` is inside an [`UnsafeCell`](core::cell::UnsafeCell).
+/// - No byte of `Self` is inside an [`UnsafeCell`].
 /// - If `Self` is unsized, `PROBE` is `slice_from_raw_parts(null(), PROBE_LEN)` cast to
 ///   `*const Self` with `as` casts only. Nothing reads the `PROBE` of a sized `Self`.
 /// - If the layout has an eager [aim](crate::reference::aims), a reference to a value of `Self`
@@ -870,6 +874,7 @@ pub unsafe trait Scalar {
 /// ```
 ///
 /// [core tuples]: https://doc.rust-lang.org/1.99.0/core/primitive.tuple.html#trait-implementations-1
+/// [`UnsafeCell`]: https://doc.rust-lang.org/1.99.0/core/cell/struct.UnsafeCell.html
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `Pun` type: `puns` does not know its layout and its valid values",
   label = "not a `Pun` type",
@@ -1199,9 +1204,9 @@ impl<L: Rules, K: Item<L::Next>> Item<L> for After<K> {
 
 /// An eager [aim](crate::reference::aims) of the struct `S`, by its name, for [`aim_mut`].
 ///
-/// A struct that derives [`Pun`](macro@Pun) with named eager aims has a constant `AIMS`, hidden
-/// from its documentation, with an `AimOf` for each in a field of the aim's name, as visible as the
-/// aim's field. `K` is the aim's place among the rules of `S`.
+/// A struct that derives [`Pun`](macro@Pun) with named eager aims has a constant `AIMS`, as visible
+/// as the struct and hidden from its documentation, with an `AimOf` for each in a field of the
+/// aim's name, as visible as the aim's field. `K` is the aim's place among the rules of `S`.
 ///
 /// # Examples
 ///
@@ -2493,7 +2498,7 @@ impl Message {
 /// Reinterprets a value of type `S` as a value of type `D`.
 ///
 /// The result has the bytes of `value`, but its padding may differ, as with
-/// [`core::mem::transmute`]. Nothing is checked at run time.
+/// [`core::mem::transmute`][transmute]. Nothing is checked at run time.
 ///
 /// # Compile-time errors
 ///
@@ -2524,6 +2529,7 @@ impl Message {
 /// [layout independence]: crate::reference::layouts#layout-independence
 /// [check message]: crate::reference::api#proven-target
 /// [no eager aim]: crate::reference::api#no-eager-aim
+/// [transmute]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 #[inline(always)]
 pub const fn pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
   const { Plan::<S, D>::BY_VALUE };
@@ -3215,9 +3221,9 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 
 /// Returns a value of type `T` whose fields and elements are all zero bytes.
 ///
-/// Unlike [`core::mem::zeroed`], it is safe: a `T` that zero bytes do not make does not compile. As
-/// with `core::mem::zeroed`, the padding of the result is not guaranteed to be zero. The [rules] of
-/// `T` are not checked, so the result may break them.
+/// Unlike [`core::mem::zeroed`][mem zeroed], it is safe: a `T` that zero bytes do not make does not
+/// compile. As with `core::mem::zeroed`, the padding of the result is not guaranteed to be zero.
+/// The [rules] of `T` are not checked, so the result may break them.
 ///
 /// # Compile-time errors
 ///
@@ -3227,31 +3233,9 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 ///   a valid value of this type").
 /// - Without the `unstable` feature, the zero bytes make no enum of the `Rust` representation,
 ///   `Option` or `Result` whose layout `puns` does not assume ([layout independence]): "zero is a
-///   value of this type only by the tags that `rustc` chose". Give such an
-///   enum a primitive representation, such as `#[repr(u8)]`, or enable the `unstable` feature.
+///   value of this type only by the tags that `rustc` chose". Give such an enum a primitive
+///   representation, such as `#[repr(u8)]`, or enable the `unstable` feature.
 /// - `T` holds no eager [aim] ([no eager aim]).
-///
-/// Zero bytes are no `NonZero`, though they are a `None` of an `Option` of one, as in the examples
-/// below:
-///
-/// ```compile_fail,E0080
-/// let _ = puns::zeroed::<core::num::NonZero<u8>>();
-/// ```
-///
-/// An enum whose variant holds fields of different alignments is not assumed:
-///
-/// ```compile_fail,E0080
-/// // This example is about the default build, without the `unstable` feature.
-/// const _: () = assert!(!puns::layout::UNSTABLE);
-///
-/// #[derive(puns::Pun, Clone, Copy)]
-/// enum Pair {
-///   Both(u8, u16),
-///   Neither,
-/// }
-///
-/// let _ = puns::zeroed::<Pair>();
-/// ```
 ///
 /// # Examples
 ///
@@ -3259,7 +3243,13 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 /// assert_eq!(puns::zeroed::<(u32, [bool; 2])>(), (0, [false; 2]));
 /// ```
 ///
-/// Counters that start at zero, with an `Option` of a `NonZero` that zero bytes make `None`:
+/// Zero bytes are no `NonZero`:
+///
+/// ```compile_fail,E0080
+/// let _ = puns::zeroed::<core::num::NonZero<u8>>();
+/// ```
+///
+/// They are a `None` of an `Option` of one, as in counters that start at zero:
 ///
 /// ```
 /// use core::num::NonZero;
@@ -3276,7 +3266,23 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 /// assert_eq!((counters.packets, counters.errors, counters.first_error), (0, 0, None));
 /// ```
 ///
-/// Where `puns` assumes the layout of an enum, zero bytes are a value:
+/// An enum of the `Rust` representation whose variant holds fields of different alignments is not
+/// assumed:
+///
+/// ```compile_fail,E0080
+/// // This example is about the default build, without the `unstable` feature.
+/// const _: () = assert!(!puns::layout::UNSTABLE);
+///
+/// #[derive(puns::Pun, Clone, Copy)]
+/// enum Pair {
+///   Both(u8, u16),
+///   Neither,
+/// }
+///
+/// let _ = puns::zeroed::<Pair>();
+/// ```
+///
+/// Where `puns` assumes the layout of an enum, as of one without fields, zero bytes are a value:
 ///
 /// ```
 /// #[derive(puns::Pun, Clone, Copy, Debug, PartialEq)]
@@ -3294,6 +3300,7 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
 /// [layout independence]: crate::reference::layouts#layout-independence
 /// [no eager aim]: crate::reference::api#no-eager-aim
 /// [aim]: crate::reference::aims
+/// [mem zeroed]: https://doc.rust-lang.org/1.99.0/core/mem/fn.zeroed.html
 #[inline(always)]
 #[must_use]
 pub const fn zeroed<T: Pun + Copy>() -> T {

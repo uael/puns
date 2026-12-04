@@ -21,11 +21,11 @@
 //! makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
 //! type that the functions of `Layout` take or return, and does not compile.
 //!
-//! With a primitive or `C` representation, the derive computes the layout that RFC 2195 specifies
-//! from the sizes and alignments of the fields, and checks it against the size and alignment of the
-//! enum. It finds the offsets of a variant's fields on its sample, by matching on it with
-//! `byte_offset_from`, a pointer method that no path names. A variant without a sample has the
-//! offsets that RFC 2195 specifies.
+//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195]
+//! specifies from the sizes and alignments of the fields, and checks it against the size and
+//! alignment of the enum. It finds the offsets of a variant's fields on its sample, by matching on
+//! it with `byte_offset_from`, a pointer method that no path names. A variant without a sample has
+//! the offsets that RFC 2195 specifies.
 //!
 //! The tags are those of an enum without fields that the derive declares next to its
 //! implementation, with the same representation and discriminants, `Self` replaced with the enum.
@@ -164,9 +164,9 @@
 //! layout of the type as compiled, or fails the build. It also checks the tag width of an enum with
 //! a primitive or `C` representation: in a copy of each sample, the byte after the tag that the
 //! derive read is set to 0, then to 255, and the variant of the copy, which const evaluation reads
-//! from the tag alone, must stay the same. So a wider tag fails the build. A narrower one leaves a
-//! byte of padding or of a field where the derive reads its tag, so the comparison with the samples
-//! or the size of the enum fails the build.
+//! from the tag alone ([The variant read from the tag]), must stay the same. So a wider tag fails
+//! the build. A narrower one leaves a byte of padding or of a field where the derive reads its tag,
+//! so the comparison with the samples or the size of the enum fails the build.
 //!
 //! A field that such a macro adds to a union is sound: the layout does not accept the field's
 //! values in a target union, and guarantees nothing of a source union.
@@ -180,7 +180,10 @@
   "[experiments]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
   "/puns/reference/soundness/index.html#the-tag-of-an-enum-of-the-rust-representation\n",
   "[identity]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
-  "/puns/reference/layouts/index.html#the-same-type",
+  "/puns/reference/layouts/index.html#the-same-type\n",
+  "[The variant read from the tag]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "/puns/reference/soundness/index.html#the-variant-read-from-the-tag\n",
+  "[RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html",
 )]
 
 use std::{

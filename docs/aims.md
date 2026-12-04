@@ -47,9 +47,8 @@ of evaluation by default, and a check stays within them whatever the depth of th
 - the value at the top is no deeper than such a value.
 
 Otherwise it nests values in place, up to [`AIM_PARTS`] parts, which may need a higher
-[`recursion_limit`]. A pointee
-at the cursor is within its struct and shares no byte with the other pointees there, so regions
-nest as deep as the parts allow.
+[`recursion_limit`]. A pointee at the cursor is within its struct and shares no byte with the other
+pointees there, so regions nest as deep as the parts allow.
 
 ## The order of the pointees
 
@@ -59,11 +58,11 @@ come first, in field order, then those of its own aims, in the order of their fi
 fields are checked before the rules that read them. What a pointee stores before its value is
 checked first, so the pointee of an aim held there comes before the pointee that stores it.
 
-Each pointee starts at or after the end of every one before it, and of the value that the check
-reads (after it, or before it for [`from_tail`]), with any bytes between. So these pointees share no
-byte, and a cycle fails with [`Error::Validity`]. They form a tree, which [`aim_mut`] relies on: in
-bytes that one check accepted, a pointee is reached through its aim only, unless what a shared aim
-reaches overlaps it.
+Each pointee, with what it stores before its value, starts at or after the end of every one before
+it, and of the value that the check reads (after it, or before it for [`from_tail`]), with any bytes
+between. So these pointees share no byte, and a cycle fails with [`Error::Validity`]. They form a
+tree, which [`aim_mut`] relies on: in bytes that one check accepted, a pointee is reached through
+its aim only, unless what a shared aim reaches overlaps it.
 
 An aim declared `shared` may lead anywhere in the bytes, to a pointee that other aims reach. What it
 reaches is checked once for each path, in a check of its own, since telling a second path from a

@@ -9,7 +9,6 @@ The library: `#![no_std]`, no dependency but the derive.
   where its links name items.
 - The derive page, on `pub use puns_derive::Pun` in [`src/lib.rs`](src/lib.rs), states each
   attribute, and [The language of rules](../docs/rules.md) what a rule means and reads.
-  [`puns-derive/CLAUDE.md`](../puns-derive/CLAUDE.md) says where what the derive trusts is written.
 - `Scalar`, in [`src/lib.rs`](src/lib.rs), states the contract of a scalar declared by hand, and
   [Aims](../docs/aims.md) what `puns` guarantees a type that holds an eager aim, such as a
   self-relative pointer, which derives `Pun` with `#[pun(pointer(..))]`.

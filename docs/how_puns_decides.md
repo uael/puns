@@ -98,7 +98,8 @@ A proven part is still read where it *shares a check* with a part that is not pr
   order, up to one that the source proves whatever safe code writes ([Unions][layouts#unions]).
 - The parts past the first 1,024 that a check may test share one check ([Bounds of the
   analysis](#bounds-of-the-analysis)).
-- Every part of the target is checked where the source ends with a `str` and the target does not.
+- Every part of the target is checked where the source ends with a [pattern][layouts#patterns],
+  unless the target ends there with a pattern, or with bytes of any value outside an enum.
 
 So a pun is refused if such a shared check would read a byte that may be padding in the source,
 though the part that holds the byte is proven ([Not done yet][not_yet]).
@@ -116,8 +117,8 @@ A `#[pun(valid(..))]` of the target is proven by any source whose values it acce
 proves `#[pun(valid(0..=1))]`. A rule is proven only by the same rule of the source at the same
 place. The two structs must have the same sized part and trailing slice, and without the `unstable`
 feature, be of the same type or have layouts that Rust specifies. The other rules of the two structs
-and the names of their fields do not matter, but the aims at the [cursor][aims] before the rule must
-be the same, since they decide where it is.
+and the names of their fields do not matter, except for an aim at the [cursor][aims]: the aims at
+the cursor before it must be the same in both, since they decide where it is.
 
 ```rust
 use puns::Pun;
@@ -201,6 +202,7 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 [api#compile-time-errors]: api.md#compile-time-errors
 [layouts]: layouts.md
 [layouts#padding-and-extent]: layouts.md#padding-and-extent
+[layouts#patterns]: layouts.md#patterns
 [layouts#unions]: layouts.md#unions
 [not_yet]: not_yet.md
 [rules]: rules.md

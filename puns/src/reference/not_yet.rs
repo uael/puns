@@ -1,7 +1,5 @@
 // The chapter is docs/not_yet.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
-//! [`Atomic`]: core::sync::atomic::Atomic
-//! [`UnsafeCell`]: core::cell::UnsafeCell#memory-layout
 //! [`from_head`]: from_head
 //! [`from_tail`]: from_tail
 //! [`head`]: head

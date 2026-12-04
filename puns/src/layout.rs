@@ -230,7 +230,8 @@ impl Spec {
   /// Returns the same scalar, whose values are those of `ranges`.
   ///
   /// The ranges are inclusive, sorted, disjoint and not adjacent. The scalar accepts them and is
-  /// known to hold them, since the type guarantees them. To require more of a field, use
+  /// known to hold them, since the type guarantees them. A single range of every value accepts any
+  /// initialized bytes, as [`Spec::any`] does. To require more of a field, use
   /// [`valid`](macro@crate::Pun#valid).
   ///
   /// # Panics
@@ -302,6 +303,7 @@ impl Spec {
   ///   const SPEC: Spec = Spec::ranges::<u8>(Endian::NATIVE, &[(0, 0)]).maybe_uninit();
   /// }
   ///
+  /// // As a target, a `Zero` requires the byte 0.
   /// assert!(puns::from_bytes::<Zero>(&[0]).is_ok() && puns::from_bytes::<Zero>(&[3]).is_err());
   /// ```
   #[must_use]
@@ -381,8 +383,10 @@ impl Spec {
   /// Declare it for a struct around a type with a niche, such as a `NonZero`. The scalar's niche is
   /// then that of `T`, in the bytes and byte order of `T`, whatever the scalar accepts, so `puns`
   /// [assumes](crate::reference::layouts#what-puns-assumes) the layout of an `Option` of it, which
-  /// is otherwise unspecified without the `unstable` feature. Only the niche is read from `T`, not
-  /// its alignment, so a `repr(C, packed)` struct around a `NonZero<i32>` declares `NonZero<i32>`.
+  /// is otherwise unspecified without the `unstable` feature. A struct around a `u8` whose
+  /// constructor keeps it from 1 to 5 is a `u8`, which has no niche, so its `Option` has a tag.
+  /// Only the niche is read from `T`, not its alignment: the enum is laid out with the scalar's, so
+  /// a `repr(C, packed)` struct around a `NonZero<i32>` declares `NonZero<i32>`.
   /// A false declaration fails to compile, so it is not a condition of the `# Safety` of
   /// [`Scalar`](crate::Scalar).
   ///
@@ -1032,7 +1036,8 @@ impl Enum {
 #[derive(Copy, Clone, Debug)]
 #[doc(hidden)]
 pub struct Variant {
-  /// The value of the tag for this variant, if `ranges` is `None`.
+  /// The value of the tag for this variant, if `ranges` is `None`. Otherwise, the index of the
+  /// variant ([`Layout::variant_tag`]).
   pub(crate) tag: u128,
   /// The values of the tag for this variant, as sorted inclusive ranges, if they are not `tag`
   /// alone.
@@ -1149,6 +1154,17 @@ impl Variant {
 
   /// Returns the tags of the variants of `E`, an enum with fields and a primitive or `C`
   /// representation, as unsigned integers in the target's byte order.
+  ///
+  /// `tags` are the variants of `T`, the enum without fields that the derive declares with the
+  /// discriminants of `E`. A name in a discriminant may mean another item there, so each tag is
+  /// compared with that of `E`. If `samples[i]` is a value of the variant `i`, it starts with its
+  /// tag ([RFC 2195]), which must be the bytes of `tags[i]`. Otherwise, `declared[i]` tells whether
+  /// the tag is known: `Some(true)` for an expression without a macro or an attribute that the
+  /// derive parsed whole, `Some(false)` for another, and `None` for no discriminant, known if the
+  /// tag before it is (the first is 0). A variant of which a value may exist (`exists`) needs a
+  /// known tag.
+  ///
+  /// [RFC 2195]: https://rust-lang.github.io/rfcs/2195-really-tagged-unions.html
   ///
   /// # Panics
   ///
@@ -1351,7 +1367,9 @@ pub(crate) const fn round_up(value: usize, align: usize) -> Option<usize> {
   }
 }
 
-/// Returns the offset of a field of a `repr(C)` struct, as the representation specifies it.
+/// Returns the offset of a field of a `repr(C)` struct, as the representation specifies it: `end`,
+/// where the previous field ends (0 for the first), rounded up to `align`, the alignment of the
+/// field type, a power of two.
 ///
 /// # Panics
 ///
@@ -1488,12 +1506,15 @@ impl Layout {
     unsafe { crate::discover::discover(samples, fields) }
   }
 
-  /// Returns the same layout of the enum `E` of the `Rust` representation, which the experiments
-  /// found as `desc` from variants of the `fields`.
+  /// Returns the layout of the enum `E` of the `Rust` representation, which the experiments found
+  /// as `desc` from variants of the `fields`: `self` where `puns` assumes it (`assume`), and
+  /// otherwise, and always with the `unstable` feature, `self` marked as one that Rust leaves to
+  /// the compiler ([`Layout::unspecified`]).
   ///
   /// # Panics
   ///
-  /// Panics if the assumption applies and `rustc` laid the enum out otherwise.
+  /// Panics if, without the `unstable` feature, the assumption applies and `rustc` laid the enum
+  /// out otherwise.
   #[doc(hidden)]
   #[must_use]
   pub const fn assumed<E, const V: usize>(self, desc: &Desc<V>, fields: &[&[Field]; V]) -> Self {
@@ -1636,7 +1657,8 @@ impl Layout {
   }
 
   /// Returns the offsets of `fields` in a `repr(C)` struct, and the size and alignment of the
-  /// struct.
+  /// struct. Each field is its size and alignment, and they follow `start`, the end and the
+  /// alignment of what comes before them, such as the tag of a variant.
   ///
   /// # Panics
   ///
@@ -3426,6 +3448,10 @@ impl Layout {
       && tail.array == other_tail.array
   }
 
+  /// Returns whether the struct `self` has the rule `r` of the struct `other`, of the same extent
+  /// ([`Layout::same_extent`]), as the same function of its bytes: the same rule
+  /// ([`Rule::equals`]), and, for an aim at the cursor, after the same aims at the cursor, which
+  /// place it. A rule of any other kind does not depend on the other rules.
   pub(crate) const fn has_rule(&self, other: &Layout, r: usize) -> bool {
     let (mine, theirs) = (self.rules(), other.rules());
     let mut i = 0;

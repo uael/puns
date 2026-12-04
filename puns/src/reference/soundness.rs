@@ -29,16 +29,6 @@
 //! [`Pun`]: trait@Pun
 //! [`zeroed`]: zeroed
 //! [sample]: macro@Pun#enums-with-fields
-//! [`core`]: core
-//! [transmute]: core::mem::transmute#transmutation-between-pointers-and-integers
-//! [nonzero layout]: core::num::NonZero#layout-1
-//! [option representation]: core::option#representation
-//! [result representation]: core::result#representation
-//! [`ManuallyDrop`]: core::mem::ManuallyDrop
-//! [maybe-uninit layout]: core::mem::MaybeUninit#layout-1
-//! [maybe-uninit validity]: core::mem::MaybeUninit#validity
-//! [phantom layout]: core::marker::PhantomData#layout-1
-//! [`Discriminant`]: core::mem::Discriminant
 #![doc = include_str!("../../docs/soundness.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

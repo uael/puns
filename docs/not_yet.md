@@ -30,10 +30,10 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   reads its padding may. Planned: checking only the parts that are not proven, and in a target
   union, only the fields that require no such byte initialized.
 - **Atomics, `Cell` and `UnsafeCell`.** They allow writes through a `&`, which the functions that
-  return a `&` rule out for a [`Pun`] type. An atomic's alignment is "always equal to its size, even
-  on targets where `T` has alignment less than its size" ([`Atomic`]), and `Cell<T>` and
-  `UnsafeCell<T>` have "the same in-memory representation as" `T` ([`UnsafeCell`]).
-  Planned: supporting them by value and through `&mut`.
+  return a `&` rule out for a [`Pun`] type. An atomic integer has the size and the bit validity of
+  its integer, and an alignment "always equal to its size, even on targets where `T` has alignment
+  less than its size" ([`Atomic`]). `Cell<T>` and `UnsafeCell<T>` have "the same in-memory
+  representation as" `T` ([`UnsafeCell`]). Planned: supporting them by value and through `&mut`.
 - **More enums of the `Rust` representation assumed.** An enum with a variant whose fields have
   different alignments, where the width of the tag follows the field that `rustc` puts first, one
   whose niche ties with another, where `rustc` chooses by where the niches are, and one whose niche

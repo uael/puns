@@ -28,13 +28,13 @@
 //! the width of its result ([`fit`]), which tells the optimizer its range. The plan of an
 //! expression is a constant of its type ([`Planned::PLAN`]).
 //!
-//! Nothing is computed narrower than a register ([`REGISTER`]): on 64 bits, 32 bits did not reduce
-//! the instructions. `40 + payload_length` in 32 bits may wrap, so it is not known to be the size
-//! that the `size` rule compared in 64 bits, and the bounds of what it reads were tested again, 217
-//! instructions against 209 for the UDP packet behind 3 headers,
-//! and a remainder in 32 bits after a sum in 64 bits took 243 against 241 for IPv4. These counts
-//! are of `valgrind --tool=callgrind` on `benches/checks.rs`, at commit a1090c5 (2026-11-18), on a
-//! machine that was not recorded.
+//! Nothing is computed narrower than a register ([`REGISTER`]). On 64 bits, computing in 32 bits
+//! whatever fits there did not reduce the instructions, and added some in one case.
+//! `40 + payload_length` in 32 bits may wrap, so it is not known to be the size that the `size`
+//! rule compared in 64 bits, and the bounds of what it reads were tested again: 217 instructions
+//! against 209 for the UDP packet behind 3 headers. A remainder in 32 bits after a sum in 64 bits
+//! took 243 instructions against 241 for IPv4. These counts are of `valgrind --tool=callgrind` on
+//! `benches/checks.rs`, at commit a1090c5 (2026-11-18), on a machine that was not recorded.
 //!
 //! # Tests
 //!
@@ -267,9 +267,10 @@ const fn wide(op: Op, how: How, a: u128, b: u128) -> Option<u128> {
   }
 }
 
-/// Defines `fn name(op, fails, a, b)` for each `name: T`, a binary operation on `T`. A sum, a
-/// product or a shift does not overflow `T`, a difference, a quotient or a remainder fails as on
-/// `u128`, and any other operation fails.
+/// Defines `fn name(op, fails, a, b)` for each `name: T`, a binary operation computed on `T`. The
+/// operands and the result fit `T`, and a shift is by less than its width, so a sum, a product or
+/// a shift does not overflow `T`. A difference, a quotient or a remainder fails where it would on
+/// `u128`. A bitwise operation or a comparison never fails, and any other operation fails.
 macro_rules! narrow {
   ($($name:ident: $t:ty)+) => {$(
     #[inline(always)]

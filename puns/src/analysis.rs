@@ -95,8 +95,8 @@
 //!   ([`sizes_kept`]).
 //! - The check of the pointee of an eager aim compiles only if no opaque part of it has something
 //!   to check ([`Layout::checks_kept`]).
-//! - [`zeroed`](crate::zeroed) refuses zeros that make an opaque part other than a struct or a
-//!   tuple (`Stable::specified`).
+//! - [`zeroed`](crate::zeroed) refuses zeros that make a part, other than a struct or a tuple,
+//!   whose representation Rust does not specify and `puns` does not assume (`Stable::specified`).
 
 use crate::layout::{
   Dfa, Endian, Kind, Layout, Op, Rule, Spec, Tags, UNSTABLE, Uniform, Valid, max_value,
@@ -1264,10 +1264,12 @@ const fn relate_enums(
   true
 }
 
-/// Relates what the source `a` holds at `pos` with the enum `b`, which no source enum proved: each
-/// variant whose tags the source may hold ([`tag_values`]) knowing its tag, which proves its niche.
-/// `b` is marked unless each such tag is that of a proven variant with values, and a tag that may
-/// be padding is recorded. Returns `false`, having done nothing, if `b` is a union.
+/// Relates what the source `a` holds at `pos` with the enum `b`, which no source enum proved. Each
+/// variant whose tags the source may hold ([`tag_values`]) is related knowing that its tag is one
+/// of these, which proves its niche. `b` is marked unless each such tag is that of a proven variant
+/// with values. A byte that such a variant requires initialized and that the source may leave
+/// uninitialized is recorded, as is a tag that may be padding. Returns `false`, having done
+/// nothing, if `b` is a union.
 const fn relate_enum_from(
   a: &Cursor,
   b: &'static Layout,
