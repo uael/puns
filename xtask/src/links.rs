@@ -191,8 +191,8 @@ fn generated(root: &Path, faults: &mut Vec<String>) -> Result<()> {
     continued = next;
   }
   for (at, line) in &lines {
-    let links = line.split("{DOCS}").skip(1).chain(line.split("\"/puns/").skip(1));
-    for part in links {
+    let parts = line.split("{DOCS}").skip(1).chain(line.split("\"/puns/").skip(1));
+    for part in parts {
       let link: String =
         part.chars().take_while(|c| !matches!(c, ')' | ' ' | '\\' | '"')).collect();
       // The base URL itself, as `DOCS` defines it, names no page.
