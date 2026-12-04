@@ -393,9 +393,11 @@ where
 }
 
 /// Returns the variant `I` if the bytes are a value of its type, or start with one for `from_head`,
-/// and records the answer in `known`. A variant with a base is not found if its base was not
-/// decided before it, or if the bytes are not a value of the base. A variant without a base is
-/// checked for everything that bytes do not prove, as `from_bytes` and `from_head` check it.
+/// and records the answer in `known`.
+///
+/// A variant with a base is not found if its base was not decided before it, or if the bytes are
+/// not a value of the base. A variant without a base is checked for everything that bytes do not
+/// prove, as `from_bytes` and `from_head` check it.
 ///
 /// # Compile-time errors
 ///
