@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.4](https://github.com/uael/puns/compare/v0.3.0-beta.3...v0.3.0-beta.4) - 2026-12-04
+
+### Other
+
+- restore each refusal with its fix, and correct sentences against the code ([#93](https://github.com/uael/puns/pull/93))
+
 ## [0.3.0-beta.3](https://github.com/uael/puns/compare/v0.3.0-beta.2...v0.3.0-beta.3) - 2026-12-03
 
 ### Other

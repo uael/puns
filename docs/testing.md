@@ -91,11 +91,11 @@ MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-strict-provenance" cargo +nightly-2026-11-
 ```
 
 [Miri]: https://github.com/rust-lang/miri
-[aims-tests]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns/tests/aims.rs
-[compile-fail]: https://github.com/uael/puns/tree/v0.3.0-beta.3/puns/tests
-[model]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns-model/src/lib.rs
-[sample]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns-model/tests/miri_sample.rs
-[seeds]: https://github.com/uael/puns/blob/v0.3.0-beta.3/puns/tests/seeds.rs
+[aims-tests]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/tests/aims.rs
+[compile-fail]: https://github.com/uael/puns/tree/v0.3.0-beta.4/puns/tests
+[model]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns-model/src/lib.rs
+[sample]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns-model/tests/miri_sample.rs
+[seeds]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/tests/seeds.rs
 
 [aims]: aims.md
 [layouts]: layouts.md
