@@ -1655,7 +1655,9 @@ impl<T: ?Sized + Pun, L: Rules> AimOf<T, L> {
 /// The refusal of a pointee that does not store its length where its extent is what it stores.
 const STORES_LENGTH: &str = "the pointee of an aim whose extent is what it stores is sized, a \
                              `Thin`, or stores its length in its sized fields: a `size` or `len` \
-                             rule that reads no byte by offset";
+                             rule that reads no byte by offset.\nGive a region its size in bytes, \
+                             as in `name: Type = EXPR`, and the pointee of a `pointer` its length, \
+                             as in `name: Type, len = EXPR`";
 
 /// Where the pointee of an aim at the cursor is ([`cursor_step`]).
 #[derive(Copy, Clone)]

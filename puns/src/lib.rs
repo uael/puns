@@ -208,6 +208,11 @@ pub use layout::{crc32, sum16};
 /// for every variant, without saying why. A view has no `from_tail`, since its variants may be
 /// unsized.
 ///
+/// A variant that accepts any bytes, such as the `Other` of the examples below, also takes those
+/// that an earlier variant refuses, so a `Ping` that is cut short is an `Other`. To refuse them,
+/// give `Other` a type with a rule that excludes the kinds that are known, such as
+/// `#[pun(assert(be(0, 1) > 2))]`.
+///
 /// A format that gives its byte order in its bytes, as ELF and TIFF do, has one type for each byte
 /// order, and a view chooses between them:
 ///
@@ -724,6 +729,8 @@ pub use layout::{crc32, sum16};
 ///   Ok(Message::Text(text)) if &text.text == b"hi"
 /// ));
 /// assert!(matches!(Message::from_bytes(&[3]), Ok(Message::Other(_))));
+/// // A ping without its sequence is no `Ping`, so it is an `Other`.
+/// assert!(matches!(Message::from_bytes(&[1]), Ok(Message::Other(_))));
 /// // A ping, then what follows it.
 /// assert!(matches!(Message::from_head(&[1, 7, 9]), Ok((Message::Ping(_), &[9]))));
 /// ```
@@ -922,7 +929,8 @@ pub unsafe trait Scalar {
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `Pun` type: `puns` does not know its layout and its valid values",
   label = "not a `Pun` type",
-  note = "a struct, an enum or a union is one with `#[derive(Pun)]`, a scalar with `Scalar`"
+  note = "a struct, an enum or a union is one with `#[derive(Pun)]`, a scalar with `Scalar`",
+  note = "in place of a type of another crate, declare its bytes, such as `[u8; 4]` for an `Ipv4Addr`"
 )]
 pub unsafe trait Pun {
   /// Type of the elements of an array or of a slice, `()` otherwise.
@@ -1083,7 +1091,8 @@ impl<T: ?Sized + core::fmt::Debug> core::fmt::Debug for InPlace<T> {
   message = "the field of an eager aim is an `InPlace<T>`, not `{Self}`",
   label = "not an `InPlace<T>`",
   note = "an `InPlace<T>` is a `T` that no safe code makes, so that no safe code makes a value of \
-          a struct whose pointee `puns` did not check"
+          a struct whose pointee `puns` did not check. The field of eager `regions` is an \
+          `InPlace<[u8]>`"
 )]
 pub trait InPlaceOf: sealed::InPlace {
   /// The `T`.
@@ -2026,6 +2035,10 @@ pub enum Error {
   Alignment,
   /// The size of the value is not one that the target can have, or there are fewer bytes than the
   /// target needs.
+  ///
+  /// [`from_head`] also gives it where a `size` or `len` rule says more bytes than there are. A
+  /// function that checks a whole value, such as [`from_bytes`], compares the size of the value with
+  /// the rule, and gives [`Error::Validity`] where they differ.
   Size,
   /// The bytes are not a [valid] target, or do not meet its [requirements]: a value that the target
   /// does not accept, a rule that does not hold or cannot be computed, or the pointee of an aim
@@ -2040,8 +2053,9 @@ pub enum Error {
     /// that the check found not valid: a scalar, a pattern such as a `str`, an enum whose tag is no
     /// variant's, a union none of whose fields fits, a struct with a rule that does not hold or an
     /// aim that leads to no pointee that fits there, or a pointee whose own pointees end past the
-    /// start of what follows it in the order of a copy. A `size` or `len` rule read by `from_head`
-    /// is at 0, and so is the error of a [view](macro@Pun#views). The check visits a deep pointee
+    /// start of what follows it in the order of a copy. The offset of a struct stands for each of
+    /// its rules, and does not say which one failed. A `size` or `len` rule read by `from_head` is
+    /// at 0, and so is the error of a [view](macro@Pun#views). The check visits a deep pointee
     /// after the ones that follow it, so the first part it finds is not always the lowest. It
     /// checks the fields of a struct in the order of their declaration, so for a struct of the
     /// `Rust` representation this offset may differ from one build to another.
