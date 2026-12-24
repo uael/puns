@@ -8,8 +8,8 @@
 //! The derive takes sizes and alignments from the compiler, and measures the offset of each field
 //! on the type as compiled, except in a variant without a sample (below). Instead of `offset_of!`,
 //! a macro named by a path, it projects a pointer (`&raw const (*p).field`) and subtracts with
-//! `byte_offset_from`, in const evaluation only. For a struct of the `Rust` representation and for
-//! a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
+//! `byte_offset_from_unsigned`, in const evaluation only. For a struct of the `Rust` representation
+//! and for a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
 //! `repr(transparent)` struct may be unsized, so the pointer is into uninitialized bytes that hold
 //! it with a trailing slice of no element: the smallest power of two from 4096 bytes up, a local of
 //! const evaluation. A struct of any size is measured, or, if const evaluation cannot allocate
@@ -21,10 +21,10 @@
 //! makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
 //! type that the functions of `Layout` take or return, and does not compile.
 //!
-//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195]
-//! specifies from the sizes and alignments of the fields, and checks it against the size and
-//! alignment of the enum. It finds the offsets of a variant's fields on its sample, by matching on
-//! it with `byte_offset_from`, a pointer method that no path names. A variant without a sample has
+//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195] specifies
+//! from the sizes and alignments of the fields, and checks it against the size and alignment of the
+//! enum. It finds the offsets of a variant's fields on its sample, by matching on it with
+//! `byte_offset_from_unsigned`, a pointer method that no path names. A variant without a sample has
 //! the offsets that RFC 2195 specifies.
 //!
 //! The tags are those of an enum without fields that the derive declares next to its
@@ -128,6 +128,8 @@
 //! - It cannot read them: where rust-analyzer expands the derive, on another system (illumos and
 //!   Solaris without such a `/proc`, Haiku, AIX), or where `/proc/self/cmdline` may be cut (a
 //!   length that is a multiple of 4096 bytes, as before Linux 4.2).
+//! - `rustc` may keep what the derive wrote in an earlier build (`-Z cache-proc-macros`), where
+//!   another type may have had the same number.
 //! - They are not what `rustc` reads: not exactly one `--crate-name`, an argument that is not
 //!   UTF-8, an `@file` that cannot be read, an `@shell:` file after `-Z shell-argfiles`, or an
 //!   option that no `rustc` from 1.99 to 1.100 has, such as one of a later version.
@@ -140,9 +142,9 @@
 //!
 //! The derive names no other item of `::core` than these:
 //!
-//! - `Option` with `Some` and `None`, `MaybeUninit`, and the integers `u8`, `u128` and `usize`, as
-//!   types only, checked by the types of the traits that it implements and of the functions of
-//!   `puns` that it calls.
+//! - `Option` with `Some` and `None`, `MaybeUninit`, `bool`, and the integers `u8`, `u128` and
+//!   `usize`, as types only, checked by the types of the traits that it implements and of the
+//!   functions of `puns` that it calls.
 //! - `PhantomData`, only as the field of the types that the derive declares as markers, whose bytes
 //!   nothing reads.
 //! - `Result`, only in the signatures of safe functions, the methods that read the pointees of aims
@@ -152,10 +154,8 @@
 //! - `ptr::null()`, the probe of a sized type, which nothing reads, and `panic!`, written only next
 //!   to a compile error of the derive.
 //!
-//! It also names `bool`, `u128` and `usize` without a path, where an item of the deriving crate may
-//! have one of these names, and the types check them as they check the integers above. It derives
-//! `Clone` and `Copy`, by these names, for the enum of tags that it declares next to the
-//! implementation, of which no function of `puns` requires either trait.
+//! Each of these names is a whole path in what the derive writes, so an item of the deriving crate
+//! of the same name, such as a type `usize`, changes nothing.
 //!
 //! # Attribute macros below the derive
 //!
@@ -355,7 +355,9 @@ fn find_reserved(tokens: TokenStream) -> Option<Ident> {
 /// parameters do not count, since `rustc` lays out a type whatever its lifetimes.
 fn identity(input: &DeriveInput, generics: &syn::Generics, root: &TokenStream) -> TokenStream {
   // One crate is expanded by one process, in which each call takes the next number of its copy, so
-  // no two types of a crate have the same one. A derive of an enum with fields calls this twice.
+  // no two types of a crate have the same one. Under `-Z cache-proc-macros`, `rustc` keeps the
+  // output of earlier processes, so the crate has no name (`crate_of`). A derive of an enum with
+  // fields calls this twice.
   static DERIVES: AtomicUsize = AtomicUsize::new(0);
   let Some(krate) = compiled_crate() else {
     return quote!(#root::layout::Id::NONE);
@@ -482,7 +484,9 @@ const CRATE_TYPES: &[(&str, bool)] = &[
 /// `--crate-name`, an argument that is not UTF-8 (which `rustc` refuses), an `@file` that cannot be
 /// read, an `@shell:` file after `-Z shell-argfiles`, an option of no list above, or, for a crate
 /// without `--crate-type` nor `--test`, a root file whose attributes cannot be read
-/// (`attributed_types`) or `-Z crate-attr`, which adds attributes.
+/// (`attributed_types`) or `-Z crate-attr`, which adds attributes. Also returns `None` with
+/// `-Z cache-proc-macros`, where the numbers of the types come from more than one process
+/// (`identity`).
 fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Option<String> {
   // As `rustc_driver_impl::args::Expander`, which sees `-Z shell-argfiles` as it expands.
   let mut expanded = vec![];
@@ -548,7 +552,12 @@ fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Opt
         metadata
           .extend(value.strip_prefix("metadata=").into_iter().flat_map(str::split_whitespace));
       }
-      "Z" => crate_attr |= value.starts_with("crate-attr"),
+      // `rustc` takes `_` and `-` for one another in the name.
+      "Z" => match value.split('=').next().unwrap_or_default().replace('_', "-").as_str() {
+        "crate-attr" => crate_attr = true,
+        "cache-proc-macros" => return None,
+        _ => {}
+      },
       _ => {}
     }
   }
@@ -1485,7 +1494,7 @@ fn compile(
         return Err(Error::new_spanned(size, READ_SIZE));
       }
       let endian = quote!(#root::layout::Endian::#endian);
-      ops.push(located(quote!(#op::at((#size) as usize, #endian)), size.span()));
+      ops.push(located(quote!(#op::at((#size) as ::core::primitive::usize, #endian)), size.span()));
       Ty::Int
     }
     // `matches(DFA, start, end)`: whether an automaton accepts the bytes.
@@ -1708,10 +1717,12 @@ fn literal(lit: &Lit) -> Result<TokenStream> {
         let value = int.base10_parse::<u128>()?;
         Ok(quote!(#value))
       }
-      "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => Ok(quote!((#int as u128))),
+      "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => {
+        Ok(quote!((#int as ::core::primitive::u128)))
+      }
       suffix => Err(Error::new(lit.span(), format!("{unsigned}: `{suffix}` is not one"))),
     },
-    Lit::Byte(byte) => Ok(quote!((#byte as u128))),
+    Lit::Byte(byte) => Ok(quote!((#byte as ::core::primitive::u128))),
     Lit::Float(_) => Err(Error::new(
       lit.span(),
       format!("{unsigned}: a floating-point number is not one (scale both sides instead)"),
@@ -2060,7 +2071,6 @@ fn valid_ranges(
       }
     })
   };
-  let count = ranges.len();
   let ranges = ranges
     .iter()
     .map(|range| {
@@ -2078,8 +2088,7 @@ fn valid_ranges(
     })
     .collect::<Result<Vec<_>>>()?;
   Ok(quote!({
-    let merged: &'static ([(u128, u128); #count], usize) =
-      const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
+    let merged = const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
     merged.0.split_at(merged.1).0
   }))
 }
@@ -2249,7 +2258,7 @@ fn homes(input: &DeriveInput, fields: &[(Ident, &Type)], check: &TokenStream) ->
   quote! {
     // As visible as the type, so that the implementations of the lists can name its types.
     #vis trait __PunTypes {
-      #(type #names: ?Sized;)*
+      #(type #names: ?::core::marker::Sized;)*
       fn item(p: *mut Self);
     }
 
@@ -2626,8 +2635,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // implementation requires it), so `(*start).#member` is a place in its allocation. `&raw
         // const` makes a pointer to it without reading it, which needs neither initialized
         // bytes nor alignment. That pointer and `start` are derived from the same allocation, and
-        // the bytes between them are in it, as `byte_offset_from` requires [1]. The distance is
-        // the offset of the field, which is not negative, so `as usize` keeps it.
+        // the bytes between them are in it, as `byte_offset_from_unsigned` requires [1]. The
+        // distance is the offset of the field, which is not negative, as it requires too.
         //
         // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
         //
@@ -2636,7 +2645,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*start).#member).byte_offset_from(start) as usize }
+        unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
       }),
     };
   }
@@ -2667,8 +2676,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // allocation (`Layout::measure_base`). `(*base).#member` is a place there, and `&raw const`
         // makes a pointer to it without reading it, which needs neither initialized bytes nor
         // alignment. That pointer and `base` are derived from the same allocation, and the bytes
-        // between them are in it, as `byte_offset_from` requires [1]. The distance is the offset
-        // of the field, which is not negative, so `as usize` keeps it.
+        // between them are in it, as `byte_offset_from_unsigned` requires [1]. The distance is the
+        // offset of the field, which is not negative, as it requires too.
         //
         // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
         //
@@ -2677,7 +2686,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*base).#member).byte_offset_from(base) as ::core::primitive::usize }
+        unsafe { (&raw const (*base).#member).byte_offset_from_unsigned(base) }
       }
     });
     // The impl of `Offsets` for memory of any size.
@@ -2891,12 +2900,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
 
       // SAFETY: `FIELD` is the field of the layout of the struct whose declaration index is `#i`:
-      // `layouts` holds the fields in the order of their declarations, each with the layout of
-      // its type or a restriction of it, and `Layout::sort_fields` gives each its index. Its type
-      // is `#ty`, the `T` of the `InPlace<T>` of an eager aim. `Next` is the field declared after
-      // it, or `()` after the last, and `Last` is the last. So the list from the first marker is
-      // the fields of the layout, in the order of their declarations, as the `# Safety` of
-      // `Fields` requires.
+      // `layouts` holds the fields in the order of their declarations, each with the layout of its
+      // type or a restriction of it, and `Layout::sort_fields` gives each its index, as does
+      // `Layout::sort_rust_fields`. Its type is `#ty`, the `T` of the `InPlace<T>` of an eager aim.
+      // `Next` is the field declared after it, or `()` after the last, and `Last` is the last. So
+      // the list from the first marker is the fields of the layout, in the order of their
+      // declarations, as the `# Safety` of `Fields` requires.
       unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
         type Type = #ty;
         type Next = #next;
@@ -2936,17 +2945,22 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   // The `Rust` representation: what every order of the fields has (`Layout::rust`).
   // Without a packing, `usize::MAX` is written `!0usize`: `::core::primitive::usize::MAX` is a
   // path, which `extern crate other as core;` can make another value of type `usize`.
-  let rust = (!(repr.c || repr.transparent)).then(|| {
+  let (sorted, rust) = if repr.c || repr.transparent {
+    (quote!(sort_fields), None)
+  } else {
     let pack = repr.packed.clone().unwrap_or_else(|| quote!(!0usize));
-    quote!(.rust(#pack))
-  });
+    (quote!(sort_rust_fields::<Self, _>), Some(quote!(.rust(#pack))))
+  };
   let id = identity(input, &generics, &root);
   // A `repr(transparent)` struct around a type that `core` lays out in `Option` without a tag has
   // that guarantee too ("Representation" of `core::option`). Its other fields have size 0 and
   // alignment 1, which no such type has.
   let null_optimized = repr.transparent.then(|| {
     let types = fields.iter().map(|field| &field.home);
-    quote!(const NULL_OPTIMIZED: bool = false #(|| <#types as #root::Pun>::NULL_OPTIMIZED)*;)
+    quote! {
+      const NULL_OPTIMIZED: ::core::primitive::bool =
+        false #(|| <#types as #root::Pun>::NULL_OPTIMIZED)*;
+    }
   });
 
   // The home of the type of each field, and of the `T` of the `InPlace<T>` of an eager aim, and
@@ -3006,7 +3020,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   evaluation and used at run time, as by the loads of rules. For the `Rust` representation,
       //   that the layout is the same in both is not established: `puns` relies on `rustc`
       //   computing both with the same code (`docs/soundness.md`, "The layout in const
-      //   evaluation").
+      //   evaluation"). There, a field of size 0 without rules is given at the end of the struct
+      //   (`Layout::sort_rust_fields`), where it has no byte either.
       // - The type of each field is its home in `__PunTypes`, which `item` requires to be the type
       //   of the field of that name in the struct as compiled, and the struct to have no other
       //   field. Each field has the layout of its type (`Pun`, section Safety), or a restriction of
@@ -3060,7 +3075,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         const LAYOUT: #root::layout::Layout = unsafe {
           #root::layout::Layout::structure::<Self>(
             Self::PROBE,
-            const { &#root::layout::Layout::sort_fields([#(#layouts),*]) },
+            const { &#root::layout::Layout::#sorted([#(#layouts),*]) },
             const { &[#(#rules),*] },
           )
         }
@@ -3206,7 +3221,9 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       quote! {
         #[doc(hidden)]
         #[inline(always)]
-        const fn #name<const HEAD: bool>(known: &mut #known) -> #option<&#lifetime #ty> {
+        const fn #name<const HEAD: ::core::primitive::bool>(
+          known: &mut #known,
+        ) -> #option<&#lifetime #ty> {
           #base
           #root::view::decide::<Self, #at, #count, HEAD>(known)
         }
@@ -3295,7 +3312,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     variants.push(quote!(unsafe { #root::layout::Spec::bits_of(Self::#variant) }));
     discriminants.push(quote!(Self::#variant as ::core::primitive::i128));
   }
-  let count = variants.len();
   let repr = parse_repr(&input.attrs)?;
   // With the `Rust` representation, Rust does not specify how a variant is stored, nor its size:
   // `puns` assumes it, and checks it against the bytes of each variant.
@@ -3336,12 +3352,11 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     //     that discriminant must be valid at their respective type.
     unsafe impl #impl_generics #root::Scalar for #ident #ty_generics #where_clause {
       const ID: #root::layout::Id = #id;
-      const SPECIFIED: bool = #specified;
+      const SPECIFIED: ::core::primitive::bool = #specified;
       const SPEC: #root::layout::Spec = if #root::layout::Spec::is_zero_sized::<Self>() {
         #root::layout::Spec::any::<Self>()
       } else {
-        let merged: &'static ([(u128, u128); #count], usize) =
-          const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
+        let merged = const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
         #root::layout::Spec::native_ranges::<Self>(merged.0.split_at(merged.1).0)
       };
     }
@@ -3611,9 +3626,10 @@ fn derive_tagged(
             Self::#name { #(#members: #bindings),* } => [#(
               // SAFETY (of the generated code): Each binding is a reference to a field of the
               // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as `byte_offset_from`
-              // requires. The distance is the offset of the field, not negative.
-              unsafe { (#bindings as *const #types).byte_offset_from(base) } as #usize
+              // allocation, and the bytes between them are in it, as
+              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
+              // not negative, as it requires too.
+              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
             ),*],
             // Not the variant: a sample is made as its variant, so this is not reached.
             #[allow(unreachable_patterns)]
@@ -3704,7 +3720,6 @@ fn derive_tagged(
       #homes
 
       #[repr(#tag_repr)]
-      #[derive(Clone, Copy)]
       #[allow(dead_code, non_camel_case_types, clippy::enum_variant_names)]
       enum #tag { #(#tags),* }
 
@@ -3713,7 +3728,7 @@ fn derive_tagged(
       // variants, which are its valid values, and it holds no `UnsafeCell`.
       unsafe impl #root::Scalar for #tag {
         const SPEC: #root::layout::Spec = {
-          let merged: &'static ([(u128, u128); #count], usize) = const {
+          let merged = const {
             // SAFETY: `bits_of` requires every byte of a value of `#tag` to be initialized. As for
             // `TAGS` below, this holds with a primitive representation, and is not established
             // with `repr(C)` alone, where the error of const evaluation is relied on.
@@ -3981,9 +3996,10 @@ fn derive_discovered(
             Self::#name { #(#members: #bindings),* } => [#(
               // SAFETY (of the generated code): Each binding is a reference to a field of the
               // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as `byte_offset_from`
-              // requires. The distance is the offset of the field, not negative.
-              unsafe { (#bindings as *const #types).byte_offset_from(base) } as #usize
+              // allocation, and the bytes between them are in it, as
+              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
+              // not negative, as it requires too.
+              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
             ),*],
             // Not the variant: `Layout::discover` finds that the sample is not.
             #[allow(unreachable_patterns)]
@@ -4026,7 +4042,7 @@ fn derive_discovered(
         &#layout::rust_variant::<Self>({
           let fields: &'static [#root::layout::Field] =
             if <Self as __PunDiscover>::DESC.inhabited(#i) {
-              const { &#layout::sort_fields([#(#fields),*]) }
+              const { &#layout::sort_rust_fields::<Self, _>([#(#fields),*]) }
             } else {
               &[]
             };
@@ -4047,10 +4063,11 @@ fn derive_discovered(
         #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
 
         // SAFETY: If the variant `#i` has values, `FIELD` is its field `#j` in the layout of the
-        // enum, of type `#ty`, at the offset observed on its sample, and `Next` is the field
-        // after it. Otherwise the layout of the variant has no field, and `FIELD` is `None`,
-        // which ends the list. Either way the list is the fields of the variant in the layout,
-        // in order, as the `# Safety` of `Fields` requires.
+        // enum, of type `#ty`, at the offset observed on its sample (at the end of the enum if it
+        // has no byte and no rules, `Layout::sort_rust_fields`), and `Next` is the field after it.
+        // Otherwise the layout of the variant has no field, and `FIELD` is `None`, which ends the
+        // list. Either way the list is the fields of the variant in the layout, in order, as the
+        // `# Safety` of `Fields` requires.
         unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
           type Type = #ty;
           type Next = #next;
@@ -4136,18 +4153,19 @@ fn derive_discovered(
       }
 
       // SAFETY: The layout is the one that `rustc` gave the enum, found by the experiments of
-      // `Layout::discover`. These fail to compile rather than find a wrong layout, under the
-      // facts of the compiler that the module documentation of `discover` lists. Each variant
-      // holds its fields at the offsets observed on its sample, each with the layout of its type,
-      // its home in `__PunTypes`, which `item` requires to be the type of that field in the enum
-      // as compiled, and the enum to have no other variant and no other field. The layout
-      // accepts a value whose tag is that of a variant whose fields are valid. The derive relies
-      // on such a value being valid, which no documentation states
-      // (`docs/soundness.md`, "A value whose fields are valid").
-      // `Variants` lists the variants in order, each with its fields. The other lists are `()`.
-      // Each field is `Pun`, so no byte is in an `UnsafeCell`. The enum is sized, and its parts are
-      // the fields of its variants, so `Metadata`, `PROBE` and the eager aims meet the conditions
-      // common to every implementation (`puns/src/lib.rs`, above the implementation for scalars).
+      // `Layout::discover`. These fail to compile rather than find a wrong layout, under the facts
+      // of the compiler that the module documentation of `discover` lists. Each variant holds its
+      // fields at the offsets observed on its sample, or at the end of the enum if they have no
+      // byte and no rules (`Layout::sort_rust_fields`), each with the layout of its type, its home
+      // in `__PunTypes`, which `item` requires to be the type of that field in the enum as
+      // compiled, and the enum to have no other variant and no other field. The layout accepts a
+      // value whose tag is that of a variant whose fields are valid. The derive relies on such a
+      // value being valid, which no documentation states (`docs/soundness.md`, "A value whose
+      // fields are valid"). `Variants` lists the variants in order, each with its fields. The other
+      // lists are `()`. Each field is `Pun`, so no byte is in an `UnsafeCell`. The enum is sized,
+      // and its parts are the fields of its variants, so `Metadata`, `PROBE` and the eager aims
+      // meet the conditions common to every implementation (`puns/src/lib.rs`, above the
+      // implementation for scalars).
       unsafe impl #impl_generics #root::Pun for #this #where_clause {
         type Elem = ();
         type Fields = ();
@@ -4218,8 +4236,8 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       // union is, so `(*start).#member` is a place in its allocation. `&raw const` makes a pointer
       // to it without reading it, which needs neither initialized bytes nor alignment. That
       // pointer and `start` are derived from the same allocation, and the bytes between them are
-      // in it, as `byte_offset_from` requires [1]. The distance is the offset of the field, which
-      // is not negative, so `as usize` keeps it.
+      // in it, as `byte_offset_from_unsigned` requires [1]. The distance is the offset of the
+      // field, which is not negative, as it requires too.
       //
       // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
       //
@@ -4228,7 +4246,7 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       //     - point to the same address, or
       //     - both be derived from a pointer to the same allocation, and the memory range
       //       between the two pointers must be in bounds of that object.
-      unsafe { (&raw const (*start).#member).byte_offset_from(start) as ::core::primitive::usize }
+      unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
     });
     let layout = match &options.valid {
       None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
@@ -4463,13 +4481,23 @@ mod tests {
     assert_eq!(compiled_root("#![crate_type]", &args), None);
     assert_eq!(compiled_root("#! /* a comment */ [crate_type = \"lib\"]", &args), None);
     assert_eq!(compiled_root("#![crate_type = \"lib\"", &args), None);
-    let added =
-      compiled_root("fn main() {}", &["--crate-name", "x", "-Zcrate-attr=crate_type=\"lib\""]);
-    assert_eq!(added, None);
+    // `rustc` reads both spellings of the name of an option.
+    for added in ["-Zcrate-attr=crate_type=\"lib\"", "-Zcrate_attr=crate_type=\"lib\""] {
+      assert_eq!(compiled_root("fn main() {}", &["--crate-name", "x", added]), None, "{added}");
+    }
     // Two files, such as the path of `rustc` that a driver is given, then the root file.
     assert_eq!(compiled_root("fn main() {}", &["rustc", "--crate-name", "x"]), None);
     assert_eq!(compiled(&["--crate-name", "x", "-"]), None);
     assert_eq!(compiled(&["--crate-name", "x", "/nonexistent/main.rs"]), None);
+  }
+
+  #[test]
+  fn a_crate_whose_derives_rustc_caches_is_none() {
+    let typed = ["--crate-name", "x", "--crate-type", "lib", "-Z"];
+    for cached in ["cache-proc-macros", "cache-proc-macros=yes", "cache_proc_macros=yes"] {
+      assert_eq!(compiled(&[&typed[..], &[cached]].concat()), None, "{cached}");
+    }
+    assert!(compiled(&[&typed[..], &["threads=8"]].concat()).is_some());
   }
 
   #[test]

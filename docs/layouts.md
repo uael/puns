@@ -328,6 +328,9 @@ of these:
   field's alignment, and the fields with a size are all bytes of any value without rules, as in
   `(u8, [u8; 3])`, or all of the same layout, fixed at any depth, as in `(bool, bool)`.
 
+A field of size 0 has no byte, so its place does not count, unless it has a rule: the struct is then
+proven only by itself.
+
 Otherwise, less is known of the struct:
 
 - As a source, it holds initialized bytes if it does in every order.

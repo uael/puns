@@ -256,11 +256,19 @@ included. Only what is about the feature runs with it: the targets of
 (`.github/tests.sh` lists both), and the cases of `compile-fail-unstable`. A test that does not
 compile without the feature is one of these, or relies on an unspecified layout. A change of the
 analysis that changes a verdict of `tests/seeds.txt` is written again with `PUNS_BLESS=1` and read,
-since the record must be the same under every seed (CI runs three).
+since the record must be the same under every seed (CI runs three). A type has one layout in a
+build, so to look for a verdict that the choice of `rustc` decides, declare the same types in a
+dozen modules: one build under a seed then has as many layouts of each.
 
 The trybuild test has passing cases (`tests/compile-pass/` and `tests/compile-pass-kept/`), so that
-trybuild builds instead of checking. Miri ignores it. Generate its `.stderr` files with the pinned
-stable.
+trybuild builds instead of checking. A filter by case (`-- trybuild=<case>`) leaves them out, so a
+refusal that a constant makes is then not seen: write `.stderr` files with a whole run. The one of
+`rust_enum_absent_fields` names an allocation of `rustc` by a number, which any change of the
+analysis may change. Miri ignores it. Generate its `.stderr` files with the pinned
+stable, or copy each from the log of its CI job, where `ACTUAL OUTPUT` is the new file. `gh api
+repos/uael/puns/actions/jobs/<job>/logs` gives that log while other jobs of the run go on, which
+`gh run view --log` does not. A program that `puns` must accept, and refused once, is a passing case
+of its own: in another test file, a refusal keeps the whole file from building, and names no test.
 
 Each Miri run of the tests is ten jobs in CI. Without the feature, there are eight parts: seven
 name their files, of which `tests/aims.rs` is four, by the names of its tests, and the eighth takes

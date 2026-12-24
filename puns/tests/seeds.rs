@@ -166,8 +166,8 @@ const BYTES: [u8; 5] = [0, 1, 2, 0x7f, 0xff];
 #[repr(align(16))]
 struct Aligned([u8; 16]);
 
-/// Returns the line of the record with the verdict of every function on a pun from `S` to `D`.
-fn line<S: Pun, D: Pun>() -> String {
+/// Returns whether each function on a pun from `S` to `D` compiles, a `+` or a `-` each.
+fn flags<S: Pun, D: Pun>() -> String {
   let v = hook::verdict::<S, D>();
   let p = hook::parts::<S, D>();
   let flags = [
@@ -185,19 +185,19 @@ fn line<S: Pun, D: Pun>() -> String {
     p.tail_ref,
     p.tail_mut,
   ];
-  let flags: String = flags.iter().map(|&ok| if ok { '+' } else { '-' }).collect();
-  format!("{} -> {}: {flags}\n", type_name::<S>(), type_name::<D>())
+  flags.iter().map(|&ok| if ok { '+' } else { '-' }).collect()
 }
 
-/// Returns the line of the record that tells which byte patterns of the size of `D` it accepts
-/// from bytes (`try_pun_ref`).
-///
-/// The line holds how many patterns `D` accepts and a hash of which. If `puns` refuses to read a
-/// `D` from bytes, the line says so.
-fn accepts<D: Pun>() -> String {
-  let name = type_name::<D>();
+/// Returns the line of the record with the verdict of every function on a pun from `S` to `D`.
+fn line<S: Pun, D: Pun>() -> String {
+  format!("{} -> {}: {}\n", type_name::<S>(), type_name::<D>(), flags::<S, D>())
+}
+
+/// Returns which byte patterns of the size of `D` it accepts from bytes (`try_pun_ref`): how many,
+/// and a hash of which. If `puns` refuses to read a `D` from bytes, it says so.
+fn accepted<D: Pun>() -> String {
   if !hook::verdict::<[u8], D>().try_pun_ref {
-    return format!("[u8] -> {name}: refused\n");
+    return "refused".to_owned();
   }
   let size = size_of::<D>();
   let total = BYTES.len().pow(u32::try_from(size).expect("a small type"));
@@ -216,7 +216,7 @@ fn accepts<D: Pun>() -> String {
       hash = (hash ^ index as u64).wrapping_mul(0x0000_0100_0000_01b3);
     }
   }
-  format!("[u8] -> {name}: {count} of {total} ({hash:016x})\n")
+  format!("{count} of {total} ({hash:016x})")
 }
 
 /// Returns the record: a line for every ordered pair of the types, then a line for what each type
@@ -225,7 +225,7 @@ macro_rules! record {
   ($($t:ty),* $(,)?) => {{
     let mut out = String::new();
     record!(@rows out [$($t),*] $($t),*);
-    $(out.push_str(&accepts::<$t>());)*
+    $(writeln!(out, "[u8] -> {}: {}", type_name::<$t>(), accepted::<$t>()).unwrap();)*
     out
   }};
   (@rows $out:ident $all:tt $($s:ty),*) => {
@@ -292,4 +292,126 @@ fn the_same_whatever_the_layout() {
       .unwrap();
   }
   assert!(diff.is_empty(), "the verdicts are not the ones of `seeds.txt`:\n{diff}");
+}
+
+/// Declares the same types in each module, and lists what `puns` says of those of each.
+///
+/// A type has one layout in a build, so several declarations of one show more of the layouts that
+/// `rustc` may choose.
+macro_rules! declarations {
+  ($($name:ident)+) => {
+    $(mod $name {
+      use super::{accepted, flags};
+      use puns::{Pun, num::u32le};
+
+      /// An integer, aligned by a field of size 0.
+      #[derive(Pun)]
+      #[repr(C)]
+      struct Aligned {
+        by: [u32; 0],
+        value: u32le,
+      }
+
+      /// The restriction of a field keeps the alignment that its type has.
+      #[derive(Pun)]
+      struct Restricted {
+        #[pun(valid(0..=3))]
+        aligned: Aligned,
+        a: u8,
+        b: u8,
+        c: u8,
+        d: u8,
+      }
+
+      /// Two structs with a field of size 0, whose place is a choice of `rustc`.
+      #[derive(Pun, Clone, Copy)]
+      struct Empty(u8, ());
+      #[derive(Pun, Clone, Copy)]
+      struct OtherEmpty(u8, ());
+
+      /// Two structs of any bytes, whose fields may be in another order.
+      #[derive(Pun, Clone, Copy)]
+      struct Bytes(u8, [u8; 3]);
+      #[derive(Pun, Clone, Copy)]
+      struct OtherBytes(u8, [u8; 3]);
+
+      /// Two unions are proven field by field.
+      #[derive(Pun, Clone, Copy)]
+      #[repr(C)]
+      union Fields {
+        empty: Empty,
+        bytes: Bytes,
+      }
+      #[derive(Pun, Clone, Copy)]
+      #[repr(C)]
+      union OtherFields {
+        empty: OtherEmpty,
+        bytes: OtherBytes,
+      }
+
+      /// A rule that reads the size of the struct.
+      #[derive(Pun)]
+      #[pun(assert(size_of_val(self) == 1))]
+      struct Measured(u8, ());
+      #[derive(Pun)]
+      #[pun(assert(size_of_val(self) == 1))]
+      struct OtherMeasured(u8, ());
+
+      /// A region at a field of size 0, whose address the check tests.
+      #[derive(Pun)]
+      #[expect(clippy::trailing_empty_array, reason = "no field may follow the region")]
+      struct Region {
+        a: u8,
+        #[pun(regions(words: [u16]))]
+        end: [u8; 0],
+      }
+
+      /// The same region in a field of size 0.
+      #[derive(Pun)]
+      #[expect(clippy::trailing_empty_array, reason = "no field may follow the region")]
+      struct OnlyRegion {
+        #[pun(regions(words: [u16]))]
+        end: [u8; 0],
+      }
+      #[derive(Pun)]
+      struct HoldsRegion(u8, OnlyRegion);
+
+      /// Two enums with a field of size 0 beside one with a niche.
+      #[derive(Pun)]
+      enum Choice {
+        Held(bool, ()),
+        Nothing,
+      }
+      #[derive(Pun)]
+      enum OtherChoice {
+        Held(bool, ()),
+        Nothing,
+      }
+
+      pub fn verdicts() -> Vec<String> {
+        vec![
+          flags::<Restricted, [u8; 8]>(),
+          flags::<Fields, OtherFields>(),
+          flags::<Measured, OtherMeasured>(),
+          flags::<Choice, OtherChoice>(),
+          accepted::<Region>(),
+          accepted::<HoldsRegion>(),
+          accepted::<Choice>(),
+        ]
+      }
+    })+
+
+    /// What `puns` says of the types of each module, by the name of the module.
+    const DECLARATIONS: &[(&str, fn() -> Vec<String>)] = &[$((stringify!($name), $name::verdicts)),+];
+  };
+}
+
+declarations!(a b c d e f g h i j k l);
+
+#[test]
+fn the_same_for_every_declaration() {
+  let (_, first) = DECLARATIONS[0];
+  for (name, verdicts) in DECLARATIONS {
+    assert_eq!(verdicts(), first(), "the types of `{name}` and those of `a`");
+  }
 }

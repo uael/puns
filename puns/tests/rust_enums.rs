@@ -638,6 +638,48 @@ fn a_niche_in_an_array_is_in_its_first_element() {
   assert_eq!(nested.map(|rows| rows.map(|row| row.map(NonZero::get))), Some([[1, 2], [3, 4]]));
 }
 
+/// Four scalars, each with a niche of its own.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Flags(bool, bool, bool, bool);
+
+/// The largest niche is in the 17th scalar.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Late(Flags, Flags, Flags, Flags, char);
+
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Digit(#[pun(valid(1..=5))] NonZero<u8>);
+
+/// Checks that the niche of an `Option` is found wherever `rustc` puts it: after any number of
+/// scalars that have a smaller one, in a field that `valid(..)` restricts, and in the one variant
+/// of an enum that has values.
+#[test]
+fn a_niche_is_found_wherever_it_is() {
+  let late = |letter: [u8; 4]| {
+    let mut bytes = [0; 20];
+    bytes[16..].copy_from_slice(&letter);
+    puns::try_pun::<_, Option<Late>>(bytes)
+  };
+  let off = Flags(false, false, false, false);
+  assert_eq!(late([0; 4]), Ok(Some(Late(off, off, off, off, '\0'))));
+  // `rustc` takes the same value of the `char` for `None` as in `Option<char>`.
+  assert_eq!(late(puns::pun(None::<char>)), Ok(None));
+
+  let digit = |byte: u8| puns::try_pun::<_, Option<Digit>>(byte);
+  assert_eq!(digit(0), Ok(None));
+  assert_eq!(digit(5), Ok(Some(Digit(NonZero::new(5).unwrap()))));
+  assert!(matches!(digit(6), Err(Error::Validity { .. })));
+
+  let one = |byte: u8| puns::try_pun::<_, Option<Result<bool, Infallible>>>(byte);
+  let none: u8 = puns::pun(None::<Result<bool, Infallible>>);
+  assert!(none > 1);
+  assert_eq!(one(none), Ok(None));
+  assert_eq!(one(1), Ok(Some(Ok(true))));
+  assert!(matches!(one(none ^ 4), Err(Error::Validity { .. })));
+}
+
 /// A struct whose field requires one value and whose rule no value meets.
 ///
 /// Safe code can make values of it all the same, because `valid(..)` and rules are requirements,
