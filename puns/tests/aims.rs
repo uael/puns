@@ -736,6 +736,42 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
   assert_eq!((first.off1.get(), second.off2.get()), (2, 3));
 }
 
+/// What an enum of no byte holds is checked where the enum is, though the enum has no byte that
+/// leads there.
+#[test]
+fn an_aim_in_an_enum_of_no_byte_is_checked() {
+  /// The byte that starts where it is.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Here {
+    #[pun(pointer(byte: u8 = 0))]
+    at: InPlace<()>,
+  }
+
+  #[derive(Pun)]
+  enum One {
+    A(Here),
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct After {
+    first: u8,
+    one: One,
+  }
+
+  let at = |at| Err(Error::Validity { at });
+  assert_eq!(puns::from_bytes::<One>(&[]).map(|_| ()), at(0));
+  assert_eq!(puns::from_bytes::<After>(&[7]).map(|_| ()), at(1));
+  let (One::A(here), _) = puns::from_head::<One>(&[7]).unwrap();
+  assert_eq!(here.byte(), &7);
+  let (After { first: 7, one: One::A(here) }, _) = puns::from_head::<After>(&[7, 9]).unwrap()
+  else {
+    panic!()
+  };
+  assert_eq!(here.byte(), &9);
+}
+
 /// Two shared pointers to one list, whose prefix holds a pointer that is not shared.
 #[derive(Pun)]
 #[repr(C)]

@@ -398,3 +398,39 @@ const _: () = {
   assert!(puns::try_pun::<[u8; 4], Shape>([1, 7, 2, 0]).is_err());
   assert!(matches!(puns::pun::<Bit, Raw>(Bit::One(7)), Raw(_, 7)));
 };
+
+/// A struct of no byte whose rule no value meets.
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+#[pun(assert(1 == 2))]
+struct Unmet;
+
+#[derive(Pun, Clone, Copy)]
+enum HoldsUnmet {
+  A(Unmet),
+}
+
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+union UnionUnmet {
+  a: Unmet,
+}
+
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+struct After<T> {
+  byte: u8,
+  then: T,
+}
+
+#[test]
+fn what_an_enum_of_no_byte_requires_is_checked() {
+  // The analysis goes through the bytes, and meets none of these.
+  let at = |at| Err(Error::Validity { at });
+  assert_eq!(puns::from_bytes::<HoldsUnmet>(&[]).map(|_| ()), at(0));
+  assert_eq!(puns::from_bytes::<UnionUnmet>(&[]).map(|_| ()), at(0));
+  assert_eq!(puns::from_bytes::<[HoldsUnmet; 2]>(&[]).map(|_| ()), at(0));
+  assert_eq!(puns::from_bytes::<Result<core::convert::Infallible, Unmet>>(&[]).map(|_| ()), at(0));
+  assert_eq!(puns::from_bytes::<After<HoldsUnmet>>(&[7]).map(|_| ()), at(1));
+  assert_eq!(puns::try_pun_ref::<[u8; 1], After<UnionUnmet>>(&[7]).map(|_| ()), at(1));
+}
