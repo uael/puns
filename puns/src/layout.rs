@@ -1741,7 +1741,7 @@ impl Layout {
         )
       };
       let Self { align, id, stable, .. } = *self;
-      return Self { align, id, stable, ..number.restricted(ranges) };
+      return Self { align, stable, id, ..number.restricted(ranges) };
     }
     let Kind::Scalar(spec) = self.kind else { panic!("only scalars can be restricted") };
     assert!(!matches!(spec.valid, Valid::Uninit), "only initialized scalars can be restricted");
