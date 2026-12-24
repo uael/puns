@@ -1,12 +1,15 @@
 //! `#[pun(crate = ..)]` cannot lead to other types than the ones of the crate: here a module
 //! `Op` whose `load` would read the padding byte of the struct, where its field is.
-#[expect(unused_imports, reason = "what the derive used to name through the path: it no longer does")]
+#[expect(
+  unused_imports,
+  reason = "what the derive used to name through the path: it no longer does"
+)]
 mod fake {
   pub use puns::{At, Fields, Path, Pun, RuleAt, steps};
   pub mod layout {
     pub use puns::layout::{
       Checksum, Crc, Endian, Enum, Field, Id, Layout, Offsets, Rule, Spec, Variant, Varint,
-      merge_ranges, range, tail_offset,
+      tail_offset,
     };
     #[expect(non_snake_case, reason = "a module that stands for the type `Op`")]
     pub mod Op {

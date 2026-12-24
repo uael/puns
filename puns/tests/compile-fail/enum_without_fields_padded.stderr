@@ -1,22 +1,17 @@
-error[E0080]: reading memory at alloc31[0x0..0x10], but memory is uninitialized at [0x1..0x4], and this operation requires initialized memory
+error[E0080]: reading memory at alloc29[0x0..0x10], but memory is uninitialized at [0x1..0x4], and this operation requires initialized memory
  --> tests/compile-fail/enum_without_fields_padded.rs:5:10
   |
 5 | #[derive(Pun, Clone, Copy)]
   |          ^^^ evaluation of `<Padded as puns::Scalar>::SPEC::{constant#0}` failed inside this call
   |
   = note: the raw bytes of the constant (size: 16, align: 16) {
-                 00 __ __ __ 00 00 00 00 00 00 00 00 00 00 00 00 │ .░░░............
-             }
+                00 __ __ __ 00 00 00 00 00 00 00 00 00 00 00 00 │ .░░░............
+            }
 note: inside `Spec::bits_of::<Padded>`
  --> src/layout.rs
   |
-  |     unsafe { bits_of(value) }
-  |              ^^^^^^^^^^^^^^
-note: inside `puns::layout::bits_of::<Padded>`
- --> src/layout.rs
-  |
-  |   unsafe { load((&raw const value).cast(), size_of::<T>(), Endian::NATIVE) }
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     unsafe { load((&raw const value).cast(), size_of::<T>(), Endian::NATIVE) }
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `layout::load`
  --> src/layout.rs
   |

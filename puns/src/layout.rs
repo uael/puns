@@ -424,14 +424,52 @@ impl Spec {
     Self::ranges::<T>(Endian::NATIVE, ranges).not_a_number().validity()
   }
 
-  /// Returns `sorted_ranges` of `values`.
+  /// Returns the inclusive ranges of `values`, as [`Spec::merge_ranges`] does.
   #[doc(hidden)]
   #[must_use]
   pub const fn sorted_ranges<const N: usize>(values: [u128; N]) -> ([(u128, u128); N], usize) {
-    sorted_ranges(values)
+    let (mut ranges, mut i) = ([(0, 0); N], 0);
+    while i < N {
+      ranges[i] = (values[i], values[i]);
+      i += 1;
+    }
+    Self::merge_ranges(ranges)
   }
 
-  /// Returns [`range`] of these bounds.
+  /// Returns inclusive `ranges` sorted, with the ranges that overlap or are adjacent merged, and
+  /// their count: they are the first elements of the array, and the others are `(0, 0)`. Each range
+  /// must have its low bound at most its high bound.
+  #[doc(hidden)]
+  #[must_use]
+  pub const fn merge_ranges<const N: usize>(
+    mut ranges: [(u128, u128); N],
+  ) -> ([(u128, u128); N], usize) {
+    let mut i = 1;
+    while i < N {
+      let mut j = i;
+      while j > 0 && ranges[j - 1].0 > ranges[j].0 {
+        ranges.swap(j - 1, j);
+        j -= 1;
+      }
+      i += 1;
+    }
+    let (mut merged, mut len, mut i) = ([(0, 0); N], 0, 0);
+    while i < N {
+      if len > 0 && (ranges[i].0 <= merged[len - 1].1 || ranges[i].0 - merged[len - 1].1 == 1) {
+        if ranges[i].1 > merged[len - 1].1 {
+          merged[len - 1].1 = ranges[i].1;
+        }
+      } else {
+        merged[len] = ranges[i];
+        len += 1;
+      }
+      i += 1;
+    }
+    (merged, len)
+  }
+
+  /// Returns the inclusive bounds of a range of `#[pun(valid(..))]`, of a field of type `T`. Without
+  /// `start`, it starts at 0, and without `end`, it ends at the greatest value of the size of `T`.
   ///
   /// # Panics
   ///
@@ -439,19 +477,24 @@ impl Spec {
   #[doc(hidden)]
   #[must_use]
   pub const fn range<T>(start: Option<u128>, end: Option<u128>, inclusive: bool) -> (u128, u128) {
-    range::<T>(start, end, inclusive)
+    let start = match start {
+      Some(start) => start,
+      None => 0,
+    };
+    let end = match end {
+      Some(end) if inclusive => end,
+      Some(end) => {
+        assert!(end > start, "empty range");
+        end - 1
+      }
+      None => max_value(size_of::<T>()),
+    };
+    assert!(start <= end, "empty range");
+    (start, end)
   }
 
-  /// Returns [`merge_ranges`] of `ranges`.
-  #[doc(hidden)]
-  #[must_use]
-  pub const fn merge_ranges<const N: usize>(
-    ranges: [(u128, u128); N],
-  ) -> ([(u128, u128); N], usize) {
-    merge_ranges(ranges)
-  }
-
-  /// Returns [`bits_of`] of `value`.
+  /// Returns the bytes of `value`, of at most 16 bytes, as an unsigned integer in the target's byte
+  /// order.
   ///
   /// # Panics
   ///
@@ -465,9 +508,19 @@ impl Spec {
   #[doc(hidden)]
   #[must_use]
   pub const unsafe fn bits_of<T>(value: T) -> u128 {
-    // SAFETY: Every byte of `value` is initialized, by contract on the caller. This is the
-    // requirement of `bits_of`.
-    unsafe { bits_of(value) }
+    assert!(size_of::<T>() <= 16, "an enum without fields cannot be larger than 16 bytes");
+    // Not dropped: a `const fn` cannot drop a value of a generic type.
+    let value = core::mem::ManuallyDrop::new(value);
+    // SAFETY: `size_of::<T>() <= 16`, which is asserted above. `value` is a local of this function,
+    // a `ManuallyDrop<T>`, which has the layout of a `T` [1]. So it is valid for reads of
+    // `size_of::<T>()` bytes, and no other code writes it. These bytes are initialized, by contract
+    // on the caller. These are the requirements of `load`.
+    //
+    // [1] Per https://doc.rust-lang.org/1.99.0/core/mem/struct.ManuallyDrop.html:
+    //
+    //     `ManuallyDrop<T>` is guaranteed to have the same layout and bit validity as `T`, and is
+    //     subject to the same layout optimizations as `T`.
+    unsafe { load((&raw const value).cast(), size_of::<T>(), Endian::NATIVE) }
   }
 
   /// Returns whether the scalar requires more than its type guarantees (`#[pun(valid(..))]`), so
@@ -657,35 +710,6 @@ pub(crate) const fn sign_extend(value: u128, size: usize) -> u128 {
   }
   let shift = 128 - 8 * size as u32;
   ((value << shift).cast_signed() >> shift).cast_unsigned()
-}
-
-/// Returns the inclusive ranges of `values`, sorted, disjoint and not adjacent, and their count:
-/// they are the first elements of the array, and the others are `(0, 0)`.
-#[must_use]
-#[doc(hidden)]
-pub const fn sorted_ranges<const N: usize>(mut values: [u128; N]) -> ([(u128, u128); N], usize) {
-  // Insertion sort.
-  let mut i = 1;
-  while i < N {
-    let mut j = i;
-    while j > 0 && values[j - 1] > values[j] {
-      values.swap(j - 1, j);
-      j -= 1;
-    }
-    i += 1;
-  }
-  // Merge duplicates and neighbors.
-  let (mut ranges, mut len, mut i) = ([(0, 0); N], 0, 0);
-  while i < N {
-    if len > 0 && values[i] - ranges[len - 1].1 <= 1 {
-      ranges[len - 1].1 = values[i];
-    } else {
-      ranges[len] = (values[i], values[i]);
-      len += 1;
-    }
-    i += 1;
-  }
-  (ranges, len)
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -5668,92 +5692,6 @@ const fn fold(mut sum: u64) -> u16 {
     sum = (sum & 0xffff) + (sum >> 16);
   }
   sum as u16
-}
-
-/// Returns the inclusive bounds of a range of `#[pun(valid(..))]`, of a field of type `T`. Without
-/// `start`, it starts at 0, and without `end`, it ends at the greatest value of the size of `T`.
-///
-/// # Panics
-///
-/// Panics if the range is empty.
-#[doc(hidden)]
-#[must_use]
-pub const fn range<T>(start: Option<u128>, end: Option<u128>, inclusive: bool) -> (u128, u128) {
-  let start = match start {
-    Some(start) => start,
-    None => 0,
-  };
-  let end = match end {
-    Some(end) if inclusive => end,
-    Some(end) => {
-      assert!(end > start, "empty range");
-      end - 1
-    }
-    None => max_value(size_of::<T>()),
-  };
-  assert!(start <= end, "empty range");
-  (start, end)
-}
-
-/// Returns inclusive `ranges` sorted, with the ranges that overlap or are adjacent merged, and
-/// their count, as [`sorted_ranges`] does. Each range must have its low bound at most its high
-/// bound.
-#[doc(hidden)]
-#[must_use]
-pub const fn merge_ranges<const N: usize>(
-  mut ranges: [(u128, u128); N],
-) -> ([(u128, u128); N], usize) {
-  let mut i = 1;
-  while i < N {
-    let mut j = i;
-    while j > 0 && ranges[j - 1].0 > ranges[j].0 {
-      ranges.swap(j - 1, j);
-      j -= 1;
-    }
-    i += 1;
-  }
-  let (mut merged, mut len, mut i) = ([(0, 0); N], 0, 0);
-  while i < N {
-    if len > 0 && (ranges[i].0 <= merged[len - 1].1 || ranges[i].0 - merged[len - 1].1 == 1) {
-      if ranges[i].1 > merged[len - 1].1 {
-        merged[len - 1].1 = ranges[i].1;
-      }
-    } else {
-      merged[len] = ranges[i];
-      len += 1;
-    }
-    i += 1;
-  }
-  (merged, len)
-}
-
-/// Returns the bytes of `value`, of at most 16 bytes, as an unsigned integer in the target's byte
-/// order.
-///
-/// # Panics
-///
-/// Panics if `T` is larger than 16 bytes.
-///
-/// # Safety
-///
-/// The caller must ensure that:
-///
-/// - Every byte of `value` is initialized.
-#[doc(hidden)]
-pub const unsafe fn bits_of<T>(value: T) -> u128 {
-  assert!(size_of::<T>() <= 16, "an enum without fields cannot be larger than 16 bytes");
-  // Not dropped: a `const fn` cannot drop a value of a generic type.
-  let value = core::mem::ManuallyDrop::new(value);
-  // SAFETY: `size_of::<T>() <= 16`, which is asserted above. `value` is a local of this function,
-  // a `ManuallyDrop<T>`, which has the layout of a `T` [1]. So it is valid for reads of
-  // `size_of::<T>()` bytes, and no other code writes it. These bytes are initialized, by contract
-  // on the caller. These are the requirements of `load`.
-  //
-  // [1] Per https://doc.rust-lang.org/1.99.0/core/mem/struct.ManuallyDrop.html:
-  //
-  //     `ManuallyDrop<T>` is guaranteed to have the same layout and bit validity as `T`, and is
-  //     subject to the same layout optimizations as `T`.
-  unsafe { load((&raw const value).cast(), size_of::<T>(), Endian::NATIVE) }
 }
 
 /// A value of each of the `N` variants of an enum `E` whose fields have samples, on which the
