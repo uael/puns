@@ -502,3 +502,46 @@ fn an_enum_whose_values_cover_its_bytes_is_plain() {
   assert!(!plain(&[None, Some([true, false])]));
   assert!(!plain(&[None, NonZero::new(1u32).map(|word| (word, 1u32))]));
 }
+
+/// A struct with a rule, one with the same field and none, and enums of each.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+#[pun(assert(level != 3))]
+struct Ruled {
+  level: u8,
+}
+
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+struct Free {
+  level: u8,
+}
+
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(u8)]
+enum HoldsRuled {
+  Level(Ruled),
+  Nothing(u8),
+}
+
+#[derive(Pun, Clone, Copy)]
+#[repr(u8)]
+enum HoldsFree {
+  Level(Free),
+  Nothing(u8),
+}
+
+#[test]
+fn a_write_may_break_a_rule_in_an_enum_as_in_a_struct() {
+  let mut ruled = Ruled { level: 1 };
+  puns::pun_mut::<Ruled, Free>(&mut ruled).level = 3;
+  assert_eq!(ruled, Ruled { level: 3 });
+  let mut ruled = HoldsRuled::Level(Ruled { level: 1 });
+  *puns::pun_mut::<HoldsRuled, HoldsFree>(&mut ruled) = HoldsFree::Level(Free { level: 3 });
+  assert_eq!(ruled, HoldsRuled::Level(Ruled { level: 3 }));
+  *puns::pun_mut::<HoldsRuled, HoldsFree>(&mut ruled) = HoldsFree::Nothing(3);
+  assert_eq!(ruled, HoldsRuled::Nothing(3));
+  // The rule of the target is checked all the same.
+  let mut free = HoldsFree::Level(Free { level: 3 });
+  assert!(puns::try_pun_mut::<HoldsFree, HoldsRuled>(&mut free).is_err());
+}
