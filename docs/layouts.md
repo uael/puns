@@ -397,8 +397,11 @@ The assumption applies to an enum that meets all of these conditions:
 - That niche is at the same place in every layout that Rust allows. A largest variant of several
   fields, one of which has a niche, is not assumed.
 - Of several scalars of a struct with the most free values, `rustc` takes the first in memory. It
-  may take the last one instead, which is not assumed, if the first is not at the start of the
-  struct, and the last is farther from the start than the first is from the end.
+  takes the last one instead if the first is not at the start of the struct, and the last is farther
+  from the start than the first is from the end. It still takes the first if the last field of the
+  type may be unsized, as in `struct S<T: ?Sized>(u8, bool, T)`. `puns` does not know which of the
+  two types it has, so it takes the one of both that the experiments find. A struct is not assumed
+  if one of several such scalars is in a field that itself has two.
 - Each variant without values is absent.
 
 `puns` does not trust the assumption. A `const` compares the computed layout with the one that the
