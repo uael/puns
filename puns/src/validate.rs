@@ -2174,14 +2174,10 @@ const fn elements<D: ?Sized + Pun>(value: usize) -> Option<usize> {
   }
 }
 
-/// Returns whether `L` lists the rules of `T` with an expression or an aim, from the `from`th on,
-/// with their operations and pointees ([`covers`]).
-const fn listed<T: ?Sized + Pun, L: Rules>(from: usize) -> bool {
+/// Returns whether `L` lists the rules of `T` from the `i`th on, with their operations and pointees
+/// ([`covers`]).
+const fn listed<T: ?Sized + Pun, L: Rules>(i: usize) -> bool {
   let rules = T::LAYOUT.rules();
-  let mut i = from;
-  while i < rules.len() && !rules[i].listed() {
-    i += 1;
-  }
   if L::RULE == usize::MAX {
     return i >= rules.len();
   }

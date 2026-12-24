@@ -4955,10 +4955,6 @@ impl Rule {
     }
   }
 
-  pub(crate) const fn listed(&self) -> bool {
-    matches!(self, Rule::Aim(_)) || self.ops().is_some()
-  }
-
   pub(crate) const fn at_cursor(&self) -> bool {
     matches!(self, Rule::Aim(Aim { start: Start::Next(_), .. }))
   }
@@ -5565,61 +5561,13 @@ pub const fn crc32(bytes: &[u8]) -> u32 {
 
 #[inline(always)]
 const fn crc32_inline(bytes: &[u8]) -> u32 {
-  // Slicing by 16, as `Crc`, with tables of `u32`s (16 KiB, built at compile time). Without
-  // carry-less multiplication, which a `const fn` cannot reach on stable Rust, it is the fastest.
-  const TABLES: [[u32; 256]; 16] = {
-    let mut tables = [[0u32; 256]; 16];
-    let mut i = 0;
-    while i < 256 {
-      let (mut value, mut bit) = (i as u32, 0);
-      while bit < 8 {
-        value = if value & 1 != 0 { (value >> 1) ^ 0xedb8_8320 } else { value >> 1 };
-        bit += 1;
-      }
-      tables[0][i] = value;
-      i += 1;
-    }
-    let mut k = 1;
-    while k < 16 {
-      let mut i = 0;
-      while i < 256 {
-        let value = tables[k - 1][i];
-        tables[k][i] = tables[0][(value & 0xff) as usize] ^ (value >> 8);
-        i += 1;
-      }
-      k += 1;
-    }
-    tables
+  // The tables alone: a reference to `Crc::CRC32` would put all of it into the program, with the
+  // room of tables of `u64`s.
+  const TABLES: [[u32; 256]; CRC_TABLES] = match Crc::CRC32.tables {
+    Tables::Narrow(tables) => tables,
+    Tables::Wide(_) => panic!("a CRC of 32 bits has tables of `u32`s"),
   };
-  let (blocks, rest) = bytes.as_chunks::<16>();
-  let (t, mut crc, mut i) = (&TABLES, !0u32, 0);
-  while i < blocks.len() {
-    let b = &blocks[i];
-    let x = (crc ^ u32::from_le_bytes([b[0], b[1], b[2], b[3]])).to_le_bytes();
-    crc = t[15][x[0] as usize]
-      ^ t[14][x[1] as usize]
-      ^ t[13][x[2] as usize]
-      ^ t[12][x[3] as usize]
-      ^ t[11][b[4] as usize]
-      ^ t[10][b[5] as usize]
-      ^ t[9][b[6] as usize]
-      ^ t[8][b[7] as usize]
-      ^ t[7][b[8] as usize]
-      ^ t[6][b[9] as usize]
-      ^ t[5][b[10] as usize]
-      ^ t[4][b[11] as usize]
-      ^ t[3][b[12] as usize]
-      ^ t[2][b[13] as usize]
-      ^ t[1][b[14] as usize]
-      ^ t[0][b[15] as usize];
-    i += 1;
-  }
-  let mut i = 0;
-  while i < rest.len() {
-    crc = t[0][((crc ^ rest[i] as u32) & 0xff) as usize] ^ (crc >> 8);
-    i += 1;
-  }
-  !crc
+  !Crc::update_narrow(&TABLES, true, !0, bytes)
 }
 
 /// Returns the ones' complement sum of the big-endian 16-bit words of `bytes`.
