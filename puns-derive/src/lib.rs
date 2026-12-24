@@ -4463,13 +4463,23 @@ mod tests {
     assert_eq!(compiled_root("#![crate_type]", &args), None);
     assert_eq!(compiled_root("#! /* a comment */ [crate_type = \"lib\"]", &args), None);
     assert_eq!(compiled_root("#![crate_type = \"lib\"", &args), None);
-    let added =
-      compiled_root("fn main() {}", &["--crate-name", "x", "-Zcrate-attr=crate_type=\"lib\""]);
-    assert_eq!(added, None);
+    // `rustc` reads both spellings of the name of an option.
+    for added in ["-Zcrate-attr=crate_type=\"lib\"", "-Zcrate_attr=crate_type=\"lib\""] {
+      assert_eq!(compiled_root("fn main() {}", &["--crate-name", "x", added]), None, "{added}");
+    }
     // Two files, such as the path of `rustc` that a driver is given, then the root file.
     assert_eq!(compiled_root("fn main() {}", &["rustc", "--crate-name", "x"]), None);
     assert_eq!(compiled(&["--crate-name", "x", "-"]), None);
     assert_eq!(compiled(&["--crate-name", "x", "/nonexistent/main.rs"]), None);
+  }
+
+  #[test]
+  fn a_crate_whose_derives_rustc_caches_is_none() {
+    let typed = ["--crate-name", "x", "--crate-type", "lib", "-Z"];
+    for cached in ["cache-proc-macros", "cache-proc-macros=yes", "cache_proc_macros=yes"] {
+      assert_eq!(compiled(&[&typed[..], &[cached]].concat()), None, "{cached}");
+    }
+    assert!(compiled(&[&typed[..], &["threads=8"]].concat()).is_some());
   }
 
   #[test]
