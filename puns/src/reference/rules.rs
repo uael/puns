@@ -18,6 +18,7 @@
 //! [macro@Pun#size]: macro@Pun#size
 //! [not_yet]: super::not_yet
 //! [rust_version_and_targets#limits-of-rust]: super::rust_version_and_targets#limits-of-rust
+//! [soundness#eager-aims]: super::soundness#eager-aims
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
 #![doc = include_str!("../../docs/rules.md")]
 
