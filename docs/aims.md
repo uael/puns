@@ -170,10 +170,12 @@ alignment, or the same type where the region stores its size.
 Safe code may write the fields after the check. A lazy region that no longer fits is then truncated,
 and one whose expression fails takes the rest of the field.
 
-A struct may hold both regions and pointers, and so may the pointee of a region. The pointees of a
-region's eager aims are looked for within the struct, after the region unless the aim is shared.
-Each read is a check of its own, so the pointers of two regions may lead to one pointee, and a
-pointer of a region into a later region.
+A struct may hold both regions and pointers, and so may the pointee of a region. An eager region is
+checked with the struct, so the pointees of its eager aims follow [the order of the
+pointees](#the-order-of-the-pointees): they are after the value that the check reads, or before it
+for [`from_tail`]. Those of a lazy region are looked for within the struct, after the region unless
+the aim is shared. Each read of it is a check of its own, so the pointers of two lazy regions may
+lead to one pointee, and a pointer of a lazy region into a later region.
 
 ## Reading a pointee
 

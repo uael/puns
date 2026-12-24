@@ -3021,4 +3021,34 @@ mod reads {
     let to = puns::from_head::<To>(puns::as_bytes(&words)).unwrap().0;
     assert_eq!((to.off.get(), to.checked().len()), (4, u32::MAX as usize));
   }
+
+  /// Elements of no byte that hold an eager aim each claim what the first one claims.
+  #[test]
+  fn elements_of_no_byte_with_an_aim_are_checked_twice_at_most() {
+    #[derive(Pun)]
+    #[repr(C)]
+    struct AimsAt<T> {
+      #[pun(pointer(to: T = 0))]
+      at: InPlace<()>,
+      _to: PhantomData<T>,
+    }
+    #[derive(Pun)]
+    #[repr(C)]
+    struct Many<T> {
+      #[pun(pointer(many: [AimsAt<T>] = 4, len = count))]
+      at: InPlace<()>,
+      count: u32,
+      _to: PhantomData<T>,
+    }
+    let count = |words: &[u32]| {
+      let many = puns::from_head::<Many<()>>(puns::as_bytes(words)).unwrap().0;
+      many.many().len()
+    };
+    assert_eq!(count(&[1]), 1);
+    assert_eq!(count(&[u32::MAX]), u32::MAX as usize);
+    // The second one claims the byte of the first again.
+    let is_ok = |words: &[u32]| puns::from_head::<Many<u8>>(puns::as_bytes(words)).is_ok();
+    assert!(is_ok(&[1, 7]));
+    assert!(!is_ok(&[2, 7]) && !is_ok(&[u32::MAX, 7]));
+  }
 }
