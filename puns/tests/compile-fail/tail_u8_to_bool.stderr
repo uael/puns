@@ -1,6 +1,6 @@
 error[E0080]: evaluation panicked:
               cannot pun: some values of the source are not valid for the target, or do not prove one of its rules.
-              Use a `try_*` function to check them at run time.
+              Use `from_head` or `from_tail` on the bytes of the source to check them at run time.
               This is at byte 0 of the target.
 
     --> src/lib.rs

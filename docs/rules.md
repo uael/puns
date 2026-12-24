@@ -110,7 +110,8 @@ Besides its fields, a rule is made of:
   or walk, and Rust computes it as written: `MAX_LEN`, `size_of::<Header>()`,
   `offset_of!(Self, field)`, a const parameter `N`, a cast of a constant (`-1i8 as u8`,
   `'a' as u32`), or `self::f(3)` for a `const fn f`. Name such a function by its path, since `f(3)`
-  is taken for a [function of rules](#functions), and refused if it is not one.
+  is taken for a [function of rules](#functions), and refused if it is not one. Cast a `bool`, as in
+  `STRICT as u8 != 0`.
 - **Operators**: `+ - * / % & | ^ << >> == != < <= > >= && || !`. On an integer, `!` is a bitwise
   not (`!3` is `0xffff..fffc`), and on a `bool` a logical not.
 - **Casts**: `as u8`, `as u16`, `as u32`, `as u64` and `as usize` keep the low bits, with the width

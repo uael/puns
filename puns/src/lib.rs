@@ -2137,7 +2137,8 @@ const EAGER_BY_VALUE: &str = "the target holds an eager aim, whose pointee is ch
 /// A `&mut` to or from a value that holds an eager aim, which no function makes.
 const EAGER_MUT: &str = "the source or the target holds an eager aim, whose pointee is checked \
   with it and read without a check: a write through a `&mut` could move it away from that \
-  pointee";
+  pointee.\nWrite the bytes and check them again with `from_bytes` or `from_head`, or write only \
+  the pointee, in `unsafe` code, with `aim_mut`";
 
 /// A check of an eager aim whose pointee could be in bytes that are not initialized.
 const EAGER_UNINIT: &str = "the target holds an eager aim, whose check reads its pointee in the \
@@ -2199,9 +2200,13 @@ const fn unmet(
   }
   if let (Some(offset), false) = (relation.partial, need.fallible) {
     let message = Message::new(
-      "some values of the source are not valid for the target, or do not prove one of its \
-       rules.\nUse a `try_*` function to check them at run time",
+      "some values of the source are not valid for the target, or do not prove one of its rules",
     )
+    .str(if need.part {
+      ".\nUse `from_head` or `from_tail` on the bytes of the source to check them at run time"
+    } else {
+      ".\nUse a `try_*` function to check them at run time"
+    })
     .at(offset.saturating_sub(shift));
     // Looked for only here, so that no pun that compiles pays for it.
     if source.holds_eager(true) || target.holds_eager(true) {

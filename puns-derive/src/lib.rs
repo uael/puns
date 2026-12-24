@@ -1229,6 +1229,11 @@ impl<'a> Compiler<'a> {
     }
     let hint = match ty {
       Ty::Int => "`EXPR as u8` is `0` or `1`",
+      // The type of a constant is not known here, so it may be a `bool`.
+      Ty::Bool if matches!(expr, Expr::Path(_)) && !self.mentions(expr.to_token_stream()) => {
+        "a rule reads a constant as an integer: write `EXPR != 0`, or `EXPR as u8 != 0` if it is a \
+         `bool`"
+      }
       Ty::Bool => "Rust does not convert an integer to a `bool`: write `EXPR != 0`",
     };
     Err(Error::new_spanned(
@@ -1596,8 +1601,8 @@ impl<'a> Compiler<'a> {
 
   /// Checks that `expr`, which is not something that a rule computes, is a constant.
   ///
-  /// Rust computes a constant, which must be an unsigned integer. A macro (`offset_of!(Self,
-  /// field)`) is one.
+  /// Rust computes a constant, which must be an unsigned integer. `offset_of!(Self, field)` is one,
+  /// which names a field without reading it.
   ///
   /// # Errors
   ///
@@ -1609,7 +1614,11 @@ impl<'a> Compiler<'a> {
     let bytes = "read its bytes with `le(offset, size)` or `be(offset, size)`";
     let computes = format!("it computes with operators, `if`, `let`, and {FUNCTIONS}");
     match expr {
-      Expr::Macro(_) => Ok(()),
+      Expr::Macro(expr)
+        if expr.mac.path.segments.last().is_some_and(|name| name.ident == "offset_of") =>
+      {
+        Ok(())
+      }
       Expr::Call(call) if is_crc(call) => error(
         "`crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>` takes 2 arguments, or 4 (the last two a range \
          taken as zeros)"
@@ -1637,7 +1646,15 @@ impl<'a> Compiler<'a> {
       Expr::Field(_) => error(format!(
         "a rule reads the integer fields of its struct, not the fields of a field: {bytes}"
       )),
+      Expr::MethodCall(call)
+        if call.method == "get"
+          && let Some((field, _)) = self.field(&call.receiver) =>
+      {
+        let name = field.member.to_token_stream();
+        error(format!("a rule reads the value of a field by its name alone: write `{name}`"))
+      }
       Expr::MethodCall(_) => error(format!("a rule cannot call methods: {computes}")),
+      Expr::Macro(_) => error(format!("a rule cannot give a field to a macro: {computes}")),
       Expr::Call(_) => error(format!("a rule cannot call this function: {computes}")),
       _ => error(format!("not something that a rule computes: {computes}")),
     }
@@ -3224,6 +3241,17 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
 fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
   let references = data.variants.iter().map(reference).collect::<Option<Vec<_>>>();
+  // A reference is not `Pun`, so an enum that holds one is a view.
+  if references.is_none()
+    && data.variants.iter().any(|variant| reference(variant).is_some())
+    && let Some(other) = data.variants.iter().find(|variant| reference(variant).is_none())
+  {
+    return Err(Error::new_spanned(
+      other,
+      "each variant of a view holds one shared reference, as `Name(&'a T)` does. For the bytes that \
+       no other variant takes, write a last variant that holds a `&'a [u8]`",
+    ));
+  }
   let fieldless = data.variants.iter().all(|variant| matches!(variant.fields, Fields::Unit));
   let place = match &references {
     _ if data.variants.is_empty() => "an enum without variants",
