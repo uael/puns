@@ -732,7 +732,8 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
   let (from, _) = puns::from_head::<Ab>(&[2, 3, 7, 8]).unwrap();
   let (whole, first, second): (&Ab, &Once, &OnlyB) =
     (puns::pun_ref(from), puns::pun_ref(from), puns::pun_ref(from));
-  assert_eq!((*whole.a(), *whole.b(), *first.a(), *second.b()), (7, 8, 7, 8));
+  assert_eq!((whole.off1.get(), whole.off2.get()), (2, 3));
+  assert_eq!((first.off1.get(), second.off2.get()), (2, 3));
 }
 
 /// Two shared pointers to one list, whose prefix holds a pointer that is not shared.
