@@ -28,11 +28,12 @@ fn verdict<S: ?Sized + Pun, D: ?Sized + Pun>() -> String {
     () if a.relation.infallible() => "infallible".to_string(),
     () => format!("fallible at {}", a.relation.partial.unwrap()),
   };
-  let mutable = if const { mutable(&S::LAYOUT, &D::LAYOUT, &analyze(&S::LAYOUT, &D::LAYOUT).fit) } {
-    ", mutable"
-  } else {
-    ""
-  };
+  let mutable =
+    if const { mutable(&S::LAYOUT, &D::LAYOUT, &analyze(&S::LAYOUT, &D::LAYOUT).fit).is_none() } {
+      ", mutable"
+    } else {
+      ""
+    };
   format!("{relation}{mutable}{fit}")
 }
 
