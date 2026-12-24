@@ -19,9 +19,9 @@
 //! | INTEGERs and OIDs of the shortest forms   | `assert(..)`, `assert(walk(..) == ..)`         |
 //! | digits                                    | `[u8in<b'0', b'9'>; 14]`                       |
 //! | a Protocol Buffers key and wire type      | `assert(key & 7 == 2 && key >= 8)`             |
-//! | varints and lengths of 1 or 2 bytes       | a struct per form, an enum of references       |
+//! | varints and lengths of 1 or 2 bytes       | a struct per form, a view                      |
 //! | ZigZag                                    | `get(zigzag: i64 = ((v0 >> 1) as i64) ^ ..)`   |
-//! | MessagePack and CBOR heads of a few forms | `u8in<0xa0, 0xbf>`, an enum of references      |
+//! | MessagePack and CBOR heads of a few forms | `u8in<0xa0, 0xbf>`, a view                     |
 //! | a string whose length is in its head      | `size = (head & 0x1f) + 1` on a `str`          |
 //! | big-endian floats                         | `get(value: f64 = f64::from_bits(..))`         |
 //! | UTF-8 of a counted length                 | `len = length` on a `str`                      |
@@ -37,12 +37,12 @@
 //! - The values of a Protocol Buffers message are read only where a varint or a length takes 1 or 2
 //!   bytes, and nested messages are left as bytes. A [`Message`] is checked whole, by a walk over
 //!   fields of any form. But a getter reads fields, not bytes, so each form of a field is a struct
-//!   whose getters decode it, and an enum of references ([`Field`]) tells the forms apart.
+//!   whose getters decode it, and a view ([`Field`]), which is an enum of references, tells the
+//!   forms apart.
 //! - The items of the arrays and maps of MessagePack and CBOR are not declared, only the head of
-//!   each item. A head has one of a few forms. Each form is a struct, and an enum of references
-//!   tells them apart. Arrays and maps are counts of nested items of their own sizes, and declaring
-//!   them would need recursion and a count. An enum of references does not implement `Pun`, so it
-//!   cannot be the type of a field.
+//!   each item. A head has one of a few forms. Each form is a struct, and a view tells them apart.
+//!   Arrays and maps are counts of nested items of their own sizes, and declaring them would need
+//!   recursion and a count. A view does not implement `Pun`, so it cannot be the type of a field.
 //! - This file declares text only as `str`. A struct can require a pattern of other text with a
 //!   rule: `matches(Dfa::ASCII, ..)` for ASCII, or `matches(Dfa::UTF8_NO_NUL, ..)` for UTF-8
 //!   without U+0000 (MQTT). The crate has no automaton for printable ASCII (`0x20` to `0x7e`),
@@ -190,9 +190,8 @@ pub type MessageType = Der<u8c<0xa2>, Der<u8c<0x02>, u8c<10>>>;
 /// A Protocol Buffers varint field (wire type 0) of a field number from 1 to 15, whose value
 /// takes 1 byte.
 ///
-/// A varint is 1 to 10 bytes of 7 bits each. Each length is a struct, and an enum of references
-/// ([`Field`]) tells the forms apart. This file declares two lengths, and the others would be
-/// declared the same way.
+/// A varint is 1 to 10 bytes of 7 bits each. Each length is a struct, and a view ([`Field`]) tells
+/// the forms apart. This file declares two lengths, and the others would be declared the same way.
 #[derive(Pun, Debug, Clone, Copy)]
 #[repr(C)]
 #[pun(assert(key & 7 == 0 && key >= 8))]

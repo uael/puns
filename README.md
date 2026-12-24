@@ -122,7 +122,8 @@ compile. If you give `Switch` a third variant with the value 2, some `Switch`es 
 the `pun_ref` call above stops with this error:
 
 ```text
-cannot pun: some values of the source are not valid for the target, or do not prove one of its rules.
+cannot pun: some values of the source are not valid
+for the target, or do not prove one of its rules.
 Use a `try_*` function to check them at run time.
 This is at byte 0 of the target.
 ```
@@ -186,13 +187,13 @@ packet.ttl -= 1;
 assert_eq!(buffer[1], 63);
 ```
 
-Rules can also compute other checksums, read variable-length integers and `walk` a chain of
-headers ([The language of rules][rules]), and the [derive's documentation][derive] lists the other
+Rules can also compute other checksums, read variable-length integers and `walk` a chain of headers
+([The language of rules][rules]), and the [derive's documentation][derive] lists the other
 attributes. A rule is checked when `puns` reads the bytes, but the fields stay writable, so `puns`
 doesn't rely on it for memory safety ([requirements]). A struct can also point at another place of
-the bytes it was read from, as the self-relative pointers of `nearest` do, and `puns` checks the
-value there with the struct ([Aims][aims]). No safe code can write such a pointer, so it's the one
-rule that `puns` relies on ([Soundness][soundness]).
+the bytes it was read from, as the self-relative pointers of [`nearest`][nearest] do, and `puns`
+checks the value there with the struct ([Aims][aims]). No safe code can write such a pointer, so
+it's the one rule that `puns` relies on ([Soundness][soundness]).
 
 ### Reading one of several types
 
@@ -244,9 +245,9 @@ doesn't match. [`link.rs`][link] reads Bluetooth HCI packets this way.
 
 ### Reading an old version of a format
 
-Here, every value of the old version of a format is a valid value of the new one, and `puns`
-proves it, so you can reinterpret old data as the new version without a check. Nothing is moved or
-converted, so what the two versions share must keep its layout:
+When every value of the old version of a format is a valid value of the new one, `puns` proves it,
+so you can reinterpret old data as the new version without a check. Nothing is moved or converted,
+so what the two versions share must keep its layout:
 
 ```rust
 use core::num::NonZero;
@@ -290,14 +291,13 @@ potion would read as a key.
 
 ### Going further
 
-In this table of the functions of `puns`, a row says what is reinterpreted, a typed value or
-bytes, and whether it's checked at run time, and a column how much: the whole, the front, or the
-back.
+Choose a function by what you have, a typed value or bytes, by whether it needs a check at run time,
+and by how much of it you take: the whole, the front or the back.
 
 |                                  | Whole                              | Front                          | Back                           |
 |----------------------------------|------------------------------------|--------------------------------|--------------------------------|
 | a typed value, checking nothing  | [`pun`][pun], [`pun_ref`][pun_ref], [`pun_mut`][pun_mut], [`as_bytes`][as_bytes] | [`head`][head], [`head_ref`][head_ref], [`head_mut`][head_mut] | [`tail`][tail], [`tail_ref`][tail_ref], [`tail_mut`][tail_mut] |
-| a typed value, checking          | [`try_pun`][try_pun], [`try_pun_ref`][try_pun_ref], [`try_pun_mut`][try_pun_mut] | | |
+| a typed value, checking          | [`try_pun`][try_pun], [`try_pun_ref`][try_pun_ref], [`try_pun_mut`][try_pun_mut] | [not yet][not-yet] | [not yet][not-yet] |
 | bytes, checking                  | [`from_bytes`][from_bytes], [`from_bytes_mut`][from_bytes_mut] | [`from_head`][from_head], [`from_head_mut`][from_head_mut] | [`from_tail`][from_tail], [`from_tail_mut`][from_tail_mut] |
 
 Four functions make no pun. [`zeroed`][zeroed] returns a value whose fields and elements are all
@@ -340,9 +340,8 @@ better fit, and the first two also encode it.
 
 `puns` takes many ideas and implementation details from [`zerocopy`][zerocopy] and
 [`bytemuck`][bytemuck]. Their traits describe what each type accepts on its own, while `puns`
-compares the two types of each conversion. Read on 2026-11-23, with `zerocopy` 0.8.64 and
-`bytemuck` 1.25.2, except the machine code of the first row, which was compiled with `zerocopy`
-0.8.63:
+compares the two types of each conversion. This table follows the documentation of `zerocopy` 0.8.64
+and `bytemuck` 1.25.2, read on 2026-11-23:
 
 | | `puns` | `zerocopy` and `bytemuck` |
 |---|---|---|
@@ -499,6 +498,7 @@ additional terms or conditions.
 [bytemuck]: https://crates.io/crates/bytemuck
 [binrw]: https://crates.io/crates/binrw
 [deku]: https://crates.io/crates/deku
+[nearest]: https://crates.io/crates/nearest
 [nom]: https://crates.io/crates/nom
 [typic]: https://github.com/jswrenn/typic
 [typenum]: https://github.com/paholg/typenum

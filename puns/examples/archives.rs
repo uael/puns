@@ -24,8 +24,8 @@
 //!
 //! The following are not covered:
 //!
-//! - Decompressing data (deflate) makes a copy, not a view of the bytes. The CRC-32 and the size at
-//!   the end of a gzip member are those of the uncompressed data, and so are the ones of a
+//! - Decompressing data (deflate) makes a copy, not a reference to the bytes. The CRC-32 and the
+//!   size at the end of a gzip member are those of the uncompressed data, and so are the ones of a
 //!   compressed ZIP entry. They are not checked. The CRC-32 of a stored ZIP entry is checked.
 //! - A ZIP entry with a data descriptor (bit 3 of its flags) has its sizes after its data, not in
 //!   its header. [`LocalHeader`] does not accept such an entry. Code that reads one must take

@@ -12,10 +12,10 @@ functions, and how it was measured.
 
 `zerocopy` and `bytemuck` decide from each type on its own, and a `bool` does not accept every byte,
 so with them `&[Switch]` as `&[bool]` is checked, though every `Switch` is 0 or 1. `puns` proves it
-from the two types. On 2026-11-21, these functions were compiled with `zerocopy` 0.8.63, `bytemuck`
-1.25.2 and `rustc` 1.100.0, for `aarch64-apple-darwin`, in a crate of their own with `lto = true`
-and `codegen-units = 1`, by `cargo rustc --release --lib -- --emit asm`. The revision of `puns` is
-not recorded, and the assembly is not in the repository:
+from the two types. These functions were compiled on 2026-12-24 with `puns` at the commit `1613608`,
+`zerocopy` 0.8.64, `bytemuck` 1.25.2 and `rustc` 1.100.0, for `aarch64-apple-darwin`, in a crate of
+their own with `lto = true` and `codegen-units = 1`, by
+`cargo rustc --release --lib --target aarch64-apple-darwin -- --emit asm`:
 
 ```rust,ignore
 #[derive(puns::Pun, zerocopy::IntoBytes, zerocopy::Immutable, bytemuck::NoUninit, Clone, Copy)]
@@ -42,9 +42,29 @@ pub fn puns_slice(s: &[Switch]) -> &[bool] {
 }
 ```
 
-`zc_slice` compiles to a loop of 9 instructions, and `bm_slice` to one of 10, each comparing every
-byte with 2. `puns_slice` compiles to `ret`. By value, a `Switch` as a `bool` compiles to `ret` with
-all three, since the optimizer knows that a `Switch` is 0 or 1.
+`zc_slice` compares every byte with 2, while `puns_slice` returns its argument:
+
+```asm
+_zc_slice:
+        mov     x8, #0
+LBB4_1:
+        cmp     x1, x8
+        b.eq    LBB4_4
+        ldrb    w9, [x0, x8]
+        add     x8, x8, #1
+        cmp     w9, #2
+        b.lo    LBB4_1
+        mov     x0, #0
+LBB4_4:
+        ret
+
+_puns_slice:
+        ret
+```
+
+`bm_slice` compiles to the same loop as `zc_slice`, and to one more instruction after it. By value,
+a `Switch` as a `bool` compiles to `ret` with all three, since the optimizer knows that a `Switch`
+is 0 or 1.
 
 ## Time
 

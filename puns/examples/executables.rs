@@ -11,7 +11,7 @@
 //!
 //! | Specific to these formats                      | Declared with                            |
 //! |------------------------------------------------|------------------------------------------|
-//! | the ELF class and byte order change all fields | type parameters, an enum of references   |
+//! | the ELF class and byte order change all fields | type parameters, a view                  |
 //! | ELF headers, at the offset and size it gives   | `regions(program_headers: [P] = .., ..)` |
 //! | ELF entry sizes are the sizes of the types     | `assert(e_phentsize == size_of::<P>())`  |
 //! | an alignment that is a power of two            | `assert(p_align & (p_align - 1) == 0)`   |
@@ -30,10 +30,10 @@
 //!
 //! - The fields of the ELF header are fields of the file, not of a header struct inside it. An
 //!   expression reads only the integer fields of its own struct, so it cannot name
-//!   `header.e_phoff`. The program headers, then the section headers, must follow the header as
-//!   consecutive regions. Other layouts are valid ELF, but these types reject them. Code that
-//!   uses the types must follow the offsets to the segments and the sections. `main` reads only
-//!   the regions.
+//!   `header.e_phoff`. The program headers must come before the section headers, with any bytes
+//!   between them, since the regions of a struct are in one order. A file with another order is
+//!   valid ELF, but these types reject it. Code that uses the types must follow the offsets to the
+//!   segments and the sections. `main` reads only the regions.
 //! - The checksum of a PE image and its import and export tables cannot be read from the bytes as
 //!   they are. The tables hold addresses relative to where the sections are loaded, not to the
 //!   file.
@@ -69,10 +69,10 @@ use puns::{
 /// - `H`, `W` and `A` are the integers of a half, a word and an address.
 /// - `P` and `S` are the program header and the section header.
 ///
-/// The class and the byte order change the size and the byte order of every field after them.
-/// The class also changes the order of the fields of a program header. A field cannot choose its
-/// type from another field. So each of the four combinations is an instance of this struct
-/// ([`Elf64Le`] and the others), and an enum of references ([`AnyElf`]) chooses among them.
+/// The class and the byte order change the size and the byte order of every field after them. The
+/// class also changes the order of the fields of a program header. A field cannot choose its type
+/// from another field. So each of the four combinations is an instance of this struct ([`Elf64Le`]
+/// and the others), and a view ([`AnyElf`]), which is an enum of references, chooses among them.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(assert(e_version == 1))]
