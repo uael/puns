@@ -1485,7 +1485,7 @@ fn compile(
         return Err(Error::new_spanned(size, READ_SIZE));
       }
       let endian = quote!(#root::layout::Endian::#endian);
-      ops.push(located(quote!(#op::at((#size) as usize, #endian)), size.span()));
+      ops.push(located(quote!(#op::at((#size) as ::core::primitive::usize, #endian)), size.span()));
       Ty::Int
     }
     // `matches(DFA, start, end)`: whether an automaton accepts the bytes.
@@ -1708,10 +1708,12 @@ fn literal(lit: &Lit) -> Result<TokenStream> {
         let value = int.base10_parse::<u128>()?;
         Ok(quote!(#value))
       }
-      "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => Ok(quote!((#int as u128))),
+      "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => {
+        Ok(quote!((#int as ::core::primitive::u128)))
+      }
       suffix => Err(Error::new(lit.span(), format!("{unsigned}: `{suffix}` is not one"))),
     },
-    Lit::Byte(byte) => Ok(quote!((#byte as u128))),
+    Lit::Byte(byte) => Ok(quote!((#byte as ::core::primitive::u128))),
     Lit::Float(_) => Err(Error::new(
       lit.span(),
       format!("{unsigned}: a floating-point number is not one (scale both sides instead)"),
@@ -2060,7 +2062,6 @@ fn valid_ranges(
       }
     })
   };
-  let count = ranges.len();
   let ranges = ranges
     .iter()
     .map(|range| {
@@ -2078,8 +2079,7 @@ fn valid_ranges(
     })
     .collect::<Result<Vec<_>>>()?;
   Ok(quote!({
-    let merged: &'static ([(u128, u128); #count], usize) =
-      const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
+    let merged = const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
     merged.0.split_at(merged.1).0
   }))
 }
@@ -2249,7 +2249,7 @@ fn homes(input: &DeriveInput, fields: &[(Ident, &Type)], check: &TokenStream) ->
   quote! {
     // As visible as the type, so that the implementations of the lists can name its types.
     #vis trait __PunTypes {
-      #(type #names: ?Sized;)*
+      #(type #names: ?::core::marker::Sized;)*
       fn item(p: *mut Self);
     }
 
@@ -2636,7 +2636,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*start).#member).byte_offset_from(start) as usize }
+        unsafe { (&raw const (*start).#member).byte_offset_from(start) as ::core::primitive::usize }
       }),
     };
   }
@@ -2946,7 +2946,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   // alignment 1, which no such type has.
   let null_optimized = repr.transparent.then(|| {
     let types = fields.iter().map(|field| &field.home);
-    quote!(const NULL_OPTIMIZED: bool = false #(|| <#types as #root::Pun>::NULL_OPTIMIZED)*;)
+    quote! {
+      const NULL_OPTIMIZED: ::core::primitive::bool =
+        false #(|| <#types as #root::Pun>::NULL_OPTIMIZED)*;
+    }
   });
 
   // The home of the type of each field, and of the `T` of the `InPlace<T>` of an eager aim, and
@@ -3206,7 +3209,9 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       quote! {
         #[doc(hidden)]
         #[inline(always)]
-        const fn #name<const HEAD: bool>(known: &mut #known) -> #option<&#lifetime #ty> {
+        const fn #name<const HEAD: ::core::primitive::bool>(
+          known: &mut #known,
+        ) -> #option<&#lifetime #ty> {
           #base
           #root::view::decide::<Self, #at, #count, HEAD>(known)
         }
@@ -3295,7 +3300,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     variants.push(quote!(unsafe { #root::layout::Spec::bits_of(Self::#variant) }));
     discriminants.push(quote!(Self::#variant as ::core::primitive::i128));
   }
-  let count = variants.len();
   let repr = parse_repr(&input.attrs)?;
   // With the `Rust` representation, Rust does not specify how a variant is stored, nor its size:
   // `puns` assumes it, and checks it against the bytes of each variant.
@@ -3336,12 +3340,11 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     //     that discriminant must be valid at their respective type.
     unsafe impl #impl_generics #root::Scalar for #ident #ty_generics #where_clause {
       const ID: #root::layout::Id = #id;
-      const SPECIFIED: bool = #specified;
+      const SPECIFIED: ::core::primitive::bool = #specified;
       const SPEC: #root::layout::Spec = if #root::layout::Spec::is_zero_sized::<Self>() {
         #root::layout::Spec::any::<Self>()
       } else {
-        let merged: &'static ([(u128, u128); #count], usize) =
-          const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
+        let merged = const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
         #root::layout::Spec::native_ranges::<Self>(merged.0.split_at(merged.1).0)
       };
     }
@@ -3704,7 +3707,6 @@ fn derive_tagged(
       #homes
 
       #[repr(#tag_repr)]
-      #[derive(Clone, Copy)]
       #[allow(dead_code, non_camel_case_types, clippy::enum_variant_names)]
       enum #tag { #(#tags),* }
 
@@ -3713,7 +3715,7 @@ fn derive_tagged(
       // variants, which are its valid values, and it holds no `UnsafeCell`.
       unsafe impl #root::Scalar for #tag {
         const SPEC: #root::layout::Spec = {
-          let merged: &'static ([(u128, u128); #count], usize) = const {
+          let merged = const {
             // SAFETY: `bits_of` requires every byte of a value of `#tag` to be initialized. As for
             // `TAGS` below, this holds with a primitive representation, and is not established
             // with `repr(C)` alone, where the error of const evaluation is relied on.

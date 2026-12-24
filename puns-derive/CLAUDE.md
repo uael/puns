@@ -15,3 +15,8 @@ with musl. The rest of the derive is tested from the other crates: by the tests 
 compile-fail cases of `puns`, by the model check, and against a `core` whose items give wrong
 answers and an attribute that changes the item after the derive has read it
 ([`puns-model/CLAUDE.md`](../puns-model/CLAUDE.md)).
+
+The code that the derive writes names each item that is not its own by its whole path, such as
+`::core::primitive::usize`, since a name means what the module of the type gives it. The case
+`names_shadowed` in `puns/tests/compile-pass/` derives each kind of type where no short name means
+what it usually does.
