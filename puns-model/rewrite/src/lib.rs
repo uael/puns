@@ -1,6 +1,6 @@
 //! Attributes that rewrite the item they are on, for the tests of `puns` about the item that
-//! `rustc` compiles: the compile-fail case `derive_item_rewritten`, and the offsets measured in
-//! `tests/soundness.rs`.
+//! `rustc` compiles: the compile-fail cases `derive_item_rewritten`, `derive_item_replaced` and
+//! `derive_enum_tag_rewritten`, and `tests/soundness.rs`.
 //!
 //! Written below `#[derive(Pun)]`, such an attribute is expanded after the derive has read the
 //! item, so the item that `rustc` compiles is not the one that the derive read. The derive must
@@ -125,4 +125,10 @@ pub fn repr(attr: TokenStream, item: TokenStream) -> TokenStream {
   }
   out.extend(kept);
   out
+}
+
+/// Puts the items of its arguments in place of the item: `#[rewrite::replace_with(struct S;)]`.
+#[proc_macro_attribute]
+pub fn replace_with(attr: TokenStream, _item: TokenStream) -> TokenStream {
+  attr
 }

@@ -1,0 +1,35 @@
+error: union patterns should have exactly one field
+ --> tests/compile-fail/derive_item_replaced.rs:7:10
+  |
+7 | #[derive(Pun)]
+  |          ^^^
+  |
+  = note: this error originates in the derive macro `Pun` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `..` cannot be used in union patterns
+ --> tests/compile-fail/derive_item_replaced.rs:7:10
+  |
+7 | #[derive(Pun)]
+  |          ^^^
+  |
+  = note: this error originates in the derive macro `Pun` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: pattern requires `..` due to inaccessible fields
+  --> tests/compile-fail/derive_item_replaced.rs:21:10
+   |
+21 | #[derive(Pun)]
+   |          ^^^
+   |
+   = note: this error originates in the derive macro `Pun` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0220]: associated type `OFF` not found for `Self`
+  --> tests/compile-fail/derive_item_replaced.rs:49:3
+   |
+49 |   OFF = 0,
+   |   ^^^ associated type `OFF` not found
+
+error[E0220]: associated type `ON` not found for `Self`
+  --> tests/compile-fail/derive_item_replaced.rs:50:3
+   |
+50 |   ON = 1,
+   |   ^^ there is a similarly named associated type `Of` in the trait `puns::Item`

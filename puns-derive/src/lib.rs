@@ -168,8 +168,14 @@
 //! the build. A narrower one leaves a byte of padding or of a field where the derive reads its tag,
 //! so the comparison with the samples or the size of the enum fails the build.
 //!
+//! An item of another kind in place of the one that the derive read fails the build. The derive
+//! matches a struct with a second pattern, `Self { .. }`, which a union refuses. It matches a union
+//! with a pattern of one field, which a struct of several fields refuses. It names the variants of
+//! an enum, which no other item has.
+//!
 //! A field that such a macro adds to a union is sound: the layout does not accept the field's
-//! values in a target union, and guarantees nothing of a source union.
+//! values in a target union, and guarantees nothing of a source union. So is a struct of one field
+//! in place of a union of that field, since the union accepts only the valid values of the field.
 //!
 // The definitions of the links above, which name the version of `puns`, which is this crate's.
 #![doc = concat!(
@@ -3095,11 +3101,14 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     });
     quote!(#same #in_place)
   });
+  // An attribute below the derive may put a union in place of the struct. The pattern of a union
+  // refuses the `..`.
   let homes = homes(
     input,
     &named,
     &quote! {
       let Self { #(#members: _),* } = *p;
+      let Self { .. } = *p;
       #(#same)*
     },
   );
@@ -4118,7 +4127,10 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
     let name = format_ident!("F{}", i);
     let ty = home(this, &name, &field.ty);
     let member = &field.ident;
-    same.push(same_type(&quote!((*p).#member), &ty, &field.ty));
+    // An attribute below the derive may put a struct in place of the union. The pattern of a struct
+    // names each of its fields, so this one refuses a struct of several.
+    let same_field = same_type(&quote!((*p).#member), &ty, &field.ty);
+    same.push(quote!(let Self { #member: _ } = *p; #same_field));
     named.push((name, &field.ty));
     let options = parse_options(&field.attrs, "a field of a union", &["valid"])?;
     // Measured on the union as compiled, as for a struct of the `Rust` representation: 0 if the
