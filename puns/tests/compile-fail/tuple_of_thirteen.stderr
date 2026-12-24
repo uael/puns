@@ -6,6 +6,7 @@ error[E0277]: `(u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8)` is not a `P
   |
   = help: the trait `Scalar` is not implemented for `(u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8)`
   = note: a struct, an enum or a union is one with `#[derive(Pun)]`, a scalar with `Scalar`
+  = note: in place of a type of another crate, declare its bytes, such as `[u8; 4]` for an `Ipv4Addr`
 help: the trait `Scalar` is implemented for `()`
  --> src/lib.rs
   |

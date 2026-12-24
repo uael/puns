@@ -162,7 +162,7 @@ use puns::{
 #[repr(C)]
 #[pun(assert(hp <= level * 10))]
 struct Save {
-  magic: u32bec<0x5341_5645>,
+  magic: u32bec<{ u32::from_be_bytes(*b"SAVE") }>,
   version: u8,
   #[pun(valid(1..=99))]
   level: u8,
@@ -186,7 +186,7 @@ use puns::{Pun, num::{u16le, u32bec}};
 #[repr(C)]
 #[pun(assert(hp <= level * 10))]
 struct Save {
-  magic: u32bec<0x5341_5645>,
+  magic: u32bec<{ u32::from_be_bytes(*b"SAVE") }>,
   version: u8,
   #[pun(valid(1..=99))]
   level: u8,

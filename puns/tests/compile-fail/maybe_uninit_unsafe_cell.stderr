@@ -6,6 +6,7 @@ error[E0277]: `MaybeUninit<Cell<u8>>` is not a `Pun` type: `puns` does not know 
   |
   = help: the trait `Pun` is not implemented for `MaybeUninit<Cell<u8>>`
   = note: a struct, an enum or a union is one with `#[derive(Pun)]`, a scalar with `Scalar`
+  = note: in place of a type of another crate, declare its bytes, such as `[u8; 4]` for an `Ipv4Addr`
 help: the trait `Pun` is conditionally implemented for `MaybeUninit<T>`
  --> src/lib.rs
   |

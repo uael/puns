@@ -42,6 +42,10 @@ An aim says three things about its pointee:
   is read. An aim at a stored place is always eager, because its pointee may lie outside the struct,
   and a reference to the struct does not say which bytes around it may be read.
 
+An offset from the start of a file is an aim only in a struct that starts there. Elsewhere, as in an
+entry of a table, store it as a number, and read what it leads to with [`from_head`] on the bytes
+from that offset on.
+
 The derive declares aims with `pointer(..)` on a field and `regions(..)` on the last field
 ([Aims][macro@Pun#aims]). The field of an eager aim is an [`InPlace<T>`][`InPlace`], which no safe
 code can make. The type of a pointee is a [`Pointee`]: a [`Pun`][trait-pun] type, or a
@@ -133,11 +137,13 @@ first, with the elements of a list in order:
 
 - In a struct, the pointees of the aims within its fields come first, in field order. Those of its
   own aims follow, in the order of their fields, since the fields are checked before the rules that
-  read them.
+  read them. So where an entry has a `key` that points at a text, and a `value` that holds a pointer
+  of its own, what `value` points at comes before the text of `key`.
 - What a pointee stores before its value is checked first. So the pointee of an aim held there comes
   before the pointee that stores it.
-- All of them come after the value that the check reads, or before it for [`from_tail`]. Other bytes
-  may lie between any two.
+- All of them come after the whole value that the check reads, its trailing slice included, or before
+  it for [`from_tail`]. Other bytes may lie between any two. For pointees within the struct, see
+  [Regions](#regions).
 
 So these pointees share no byte, and a cycle fails with [`Error::Validity`], since it leads back to
 bytes that come earlier. They form a tree, which [`aim_mut`] relies on: in bytes that one check
@@ -190,11 +196,45 @@ for [`from_tail`]. Those of a lazy region are looked for within the struct, afte
 the aim is shared. Each read of it is a check of its own, so the pointers of two lazy regions may
 lead to one pointee, and a pointer of a lazy region into a later region.
 
+So a table and the texts that its entries point at are one struct, whose table is a lazy region:
+
+```rust
+use puns::{InPlace, Pun};
+
+/// How long a text is, and where it is, from the start of the entry.
+#[derive(Pun)]
+#[repr(C)]
+struct Entry {
+  length: u8,
+  #[pun(pointer(text: str, len = length))]
+  start: InPlace<u8>,
+}
+
+/// A number of entries of 2 bytes, the entries, then their texts.
+#[derive(Pun)]
+#[repr(C)]
+struct Table {
+  count: u8,
+  #[pun(regions(entries: [Entry] = count * 2, texts))]
+  data: [u8],
+}
+
+let bytes = [2, 3, 4, 4, 5, b'r', b'e', b'd', b'b', b'l', b'u', b'e'];
+let entries = puns::from_bytes::<Table>(&bytes).unwrap().entries().unwrap();
+assert_eq!((entries[0].text(), entries[1].text()), ("red", "blue"));
+```
+
+No method gives a `&mut` to a region. To change a number in one, take a `&mut` to its bytes in the
+last field with [`from_bytes_mut`], and then write again the checksum that covers them, if any.
+
 ## Reading a pointee
 
 The derive writes a method that reads the pointee of each named aim, and finds it as the check does
 ([Aims][macro@Pun#aims]). Unsafe code that owns the bytes can write a pointee with [`aim_mut`],
 which takes the aim as an [`AimOf`].
+
+No safe code makes a struct that has an eager aim. So a program that produces such a format writes
+its bytes, offsets included, and checks them with [`from_bytes`] before it hands them on.
 
 [`tests/support/aims.rs`][support] declares self-relative pointers to values, slices and strings, as
 `nearest` does.
@@ -210,6 +250,7 @@ which takes the aim as an [`AimOf`].
 [`Error::Limit`]: https://docs.rs/puns/0.3.0-beta.4/puns/enum.Error.html#variant.Limit
 [`Error::Validity`]: https://docs.rs/puns/0.3.0-beta.4/puns/enum.Error.html#variant.Validity
 [`from_bytes`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.from_bytes.html
+[`from_bytes_mut`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.from_bytes_mut.html
 [`from_head`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.from_head.html
 [`from_tail`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.from_tail.html
 [`InPlace`]: https://docs.rs/puns/0.3.0-beta.4/puns/struct.InPlace.html

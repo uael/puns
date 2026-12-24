@@ -336,7 +336,7 @@ Use `puns` to read binary formats in place, or to reinterpret plain data as anot
 want the compiler to prove what it can. Use [`zerocopy`][zerocopy] or [`bytemuck`][bytemuck] for
 what `puns` doesn't do, for an older Rust, or when you need a crate that has been reviewed for
 years. To decode data into owned values, [`binrw`][binrw], [`deku`][deku] or [`nom`][nom] are a
-better fit.
+better fit, and the first two also encode it.
 
 `puns` takes many ideas and implementation details from [`zerocopy`][zerocopy] and
 [`bytemuck`][bytemuck]. Their traits describe what each type accepts on its own, while `puns`

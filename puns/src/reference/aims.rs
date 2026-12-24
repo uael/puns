@@ -6,6 +6,7 @@
 //! [`Error::Limit`]: Error::Limit
 //! [`Error::Validity`]: Error::Validity
 //! [`from_bytes`]: from_bytes
+//! [`from_bytes_mut`]: from_bytes_mut
 //! [`from_head`]: from_head
 //! [`from_tail`]: from_tail
 //! [`InPlace`]: InPlace
