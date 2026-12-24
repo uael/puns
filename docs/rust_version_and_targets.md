@@ -52,15 +52,16 @@ evaluated by that version too, and builds the library and its examples on 1.100.
   derive reads it on a value of each variant. It refuses an enum where it cannot make one, as for a
   variant that holds a union none of whose fields has values
   ([conditions][macro@Pun#enums-with-fields]).
-- **The recursion limit.** The check of a struct recurses over its fields, and that of an enum or a
-  union over its variants, four in one instance, so the default [`recursion_limit`] of 128 bounds
-  their number. On Rust 1.100.0, [`from_bytes`] compiles for a `repr(C)` struct of 508 `bool`s, and
-  for a `repr(u16)` enum, or a union, of 512 variants that each hold a `bool`. With one more, it
-  fails ("reached the recursion limit while instantiating"). A struct that holds the struct lowers
-  that number by 4, and by 4 more for each four fields before it. The check of types that point at
-  one another nests 3 or 4 instances for each type of pointee that leads to the next, so it reaches
-  the limit at about 35 of them: `T` and `[T]` are two. For a larger type, or more of them, set a
-  higher `#![recursion_limit]` in the crate that calls the function.
+- **The recursion limit.** The check of a struct recurses over its fields, that of an enum over its
+  variants, and that of a union over its fields, four in one instance, so the default
+  [`recursion_limit`] of 128 bounds their number. On Rust 1.100.0, [`from_bytes`] compiles for a
+  `repr(C)` struct of 508 `bool`s, for a `repr(u16)` enum of 512 variants that each hold a `bool`,
+  and for a union of 512 `bool`s. With one more, it fails ("reached the recursion limit while
+  instantiating"). A struct that holds the struct lowers that number by 4, and by 4 more for each
+  four fields before it. The check of types that point at one another nests 3 or 4 instances for each
+  type of pointee that leads to the next, so it reaches the limit at about 35 of them: `T` and `[T]`
+  are two. For a larger type, or more of them, set a higher `#![recursion_limit]` in the crate that
+  calls the function.
 
 ## Targets
 

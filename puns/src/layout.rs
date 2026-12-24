@@ -365,7 +365,10 @@ impl Spec {
   /// constructor keeps it from 1 to 5 is a `u8`, which has no niche, so its `Option` has a tag.
   /// Only the niche is read from `T`, not its alignment: the enum is laid out with the scalar's, so
   /// a `repr(C, packed)` struct around a `NonZero<i32>` declares `NonZero<i32>`.
-  /// A false declaration fails to compile, so it is not a condition of the `# Safety` of
+  ///
+  /// `puns` never uses the layout that a declaration gives an enum: it compares that layout with the
+  /// one that `rustc` chose. So an enum for which a false declaration gives another layout fails to
+  /// compile, and the declaration is not a condition of the `# Safety` of
   /// [`Scalar`](crate::Scalar).
   ///
   /// # Panics

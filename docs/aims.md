@@ -82,7 +82,9 @@ the check looks at, which are 32.
 A loop holds 32 pointees that wait for others. Where more wait, as the terms of a long sum do while
 the check goes down its first operand, the check takes one of few bytes at once, in a loop of its
 own. These loops nest as deep as the logarithm of the bytes, and each takes the stack that
-[`AIM_PARTS`] gives. The check fails at the bounds that [`Error::Limit`] states.
+[`AIM_PARTS`] gives. The check fails at the bounds that [`Error::Limit`] states. `rustc` nests the
+functions of these loops too, so many types that lead to one another need a higher
+[`recursion_limit`] ([Limits of Rust][rust_version_and_targets#limits-of-rust]).
 
 In a `const`, Rust allows 128 frames of evaluation by default. A check stays within them, whatever
 the depth of the data, if:
@@ -214,4 +216,5 @@ which takes the aim as an [`AimOf`].
 [macro@Pun#aims]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#aims
 [macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#regions
 [rules]: rules.md
+[rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
 [soundness#eager-aims]: soundness.md#eager-aims

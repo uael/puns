@@ -217,7 +217,7 @@ had 16,848 functions, and has 677. `tests/cycle.rs` builds such types.
 - `rustc` refuses instances that nest too deep in one another (`recursion_limit`), and counts them
   for each function apart. So `validate_fields` checks four fields in one instance. `validate` nests
   3 or 4 times for each type of pointee on a path: its value, its field, the `Option` and the
-  pointer. So about 40 types of pointees that lead to one another need a higher limit ([Limits of
+  pointer. So a long path of types of pointees needs a higher limit ([Limits of
   Rust](../docs/rust_version_and_targets.md#limits-of-rust)).
 
 ### The stack of a check
@@ -286,6 +286,10 @@ To know whether safe code can hold a value, take it from each way that makes one
 `from_bytes`, a `try_` function, the pointee of an aim and a lazy region. A value that `from_head`
 refused by a fault of its own, a slice of 5 elements of size 0 with `len = 5`, came from the pointee
 of an aim, and `pun_ref` then broke its rule.
+
+`rustc` run by hand on a program that derives `Pun` needs `--crate-name` and
+`-C metadata=<16 hex digits>`, as Cargo passes them. Without them no type has an identity, so every
+pointee nests in place, and `Error::Limit` comes early with no other sign.
 
 What `unsafe` code assumes of the target is run under Miri on a target where the assumption does
 not hold ([Miri](../docs/testing.md#miri)). A new `unsafe` block that reads a type at an address
