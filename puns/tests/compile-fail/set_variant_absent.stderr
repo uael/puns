@@ -1,35 +1,4 @@
-error[E0080]: evaluation panicked: no value of the enum is this variant
- --> src/lib.rs
-  |
-  |   let (offset, size, bytes) = const { &T::LAYOUT.variant_bytes(V) };
-  |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `puns::set_variant::<std::result::Result<u32, std::convert::Infallible>, 1>::{constant#0}` failed inside this call
-  |
-note: inside `puns::layout::Layout::variant_bytes`
- --> $RUST/core/src/panic.rs
-  |
-  = note: the failure occurred here
-  |
- ::: src/layout.rs
-  |
-  | /     assert!(
-  | |       variant < layout.variants.len() && layout.variants[variant].is_present(),
-  | |       "no value of the enum is this variant"
-  | |     );
-  | |_____- in this macro invocation
-
-note: erroneous constant encountered
- --> src/lib.rs
-  |
-  |   let (offset, size, bytes) = const { &T::LAYOUT.variant_bytes(V) };
-  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: the above error was encountered while instantiating `fn puns::set_variant::<Result<u32, Infallible>, 1>`
- --> tests/compile-fail/set_variant_absent.rs:7:12
-  |
-7 |   unsafe { puns::set_variant::<_, 1>(value.as_mut_ptr()) };
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-error[E0080]: evaluation panicked: no value of the enum is this variant
+error[E0080]: evaluation panicked: the enum has no such variant
  --> src/lib.rs
   |
   |   let (offset, size, bytes) = const { &T::LAYOUT.variant_bytes(V) };
@@ -42,17 +11,20 @@ note: inside `puns::layout::Layout::variant_bytes`
   |
  ::: src/layout.rs
   |
-  | /     assert!(
-  | |       variant < layout.variants.len() && layout.variants[variant].is_present(),
-  | |       "no value of the enum is this variant"
-  | |     );
-  | |_____- in this macro invocation
+  |     assert!(variant < layout.variants.len(), "the enum has no such variant");
+  |     ------------------------------------------------------------------------ in this macro invocation
+
+note: erroneous constant encountered
+ --> src/lib.rs
+  |
+  |   let (offset, size, bytes) = const { &T::LAYOUT.variant_bytes(V) };
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn puns::set_variant::<Option<bool>, 2>`
-  --> tests/compile-fail/set_variant_absent.rs:10:12
-   |
-10 |   unsafe { puns::set_variant::<_, 2>(value.as_mut_ptr()) };
-   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ --> tests/compile-fail/set_variant_absent.rs:7:12
+  |
+7 |   unsafe { puns::set_variant::<_, 2>(value.as_mut_ptr()) };
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error[E0080]: evaluation panicked: not an enum
  --> src/lib.rs
@@ -71,7 +43,7 @@ note: inside `puns::layout::Layout::variant_bytes`
   |                                               --------------------- in this macro invocation
 
 note: the above error was encountered while instantiating `fn puns::set_variant::<u32, 0>`
-  --> tests/compile-fail/set_variant_absent.rs:13:12
+  --> tests/compile-fail/set_variant_absent.rs:10:12
    |
-13 |   unsafe { puns::set_variant::<_, 0>(value.as_mut_ptr()) };
+10 |   unsafe { puns::set_variant::<_, 0>(value.as_mut_ptr()) };
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

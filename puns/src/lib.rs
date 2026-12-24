@@ -4036,13 +4036,14 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
 /// Writes the tag that makes the enum at `at` its `V`th variant, and no other byte.
 ///
 /// Nothing is written where that variant holds the tag in a niche of its fields, or where `T` has no
-/// tag. `V` counts the variants in the order of their declaration, from 0, so `None` is 0 and `Some`
-/// is 1. With [`Layout::variant_field`], a crate builds an enum in memory whose padding it keeps as
-/// it is.
+/// tag. Nor is it where no value is that variant, as the `Err` of a `Result<u32, Infallible>`, which
+/// an arm of a `match` in generic code names all the same. `V` counts the variants in the order of
+/// their declaration, from 0, so `None` is 0 and `Some` is 1. With [`Layout::variant_field`], a crate
+/// builds an enum in memory whose padding it keeps as it is.
 ///
 /// # Compile-time errors
 ///
-/// If `T` is not an enum, or is one without fields, which is a scalar, or if no value is its `V`th
+/// If `T` is not an enum, or is one without fields, which is a scalar, or if it has no `V`th
 /// variant.
 ///
 /// # Safety
