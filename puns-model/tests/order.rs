@@ -4,22 +4,20 @@
 //! images whose pointees are in the order of a copy, as the oracle tells: a walk that follows each
 //! pointer where it finds it, and claims its pointee at or after the end of the one before.
 //!
-//! The check of `puns` does not follow a pointer where it finds it once its loops run: a pointee
-//! waits for the loop of its type, which may be a loop below the one that found it, and its own
-//! pointees are claimed later, within a window. Which loop runs where depends on what the check
-//! took in place before, so the trees are under chains of several lengths. `cargo test` takes the
-//! trees of up to 3 values; the `full` feature, those of up to 6: a pointee that a loop hands to
-//! the loop below, which hands one of its own to the loop below it, takes 5.
+//! The check of `puns` does not follow a pointer where it finds it: a pointee waits for the loop of
+//! its type, which may be a loop below the one that found it, and its own pointees are claimed
+//! later, within a window. The value at the top is in no loop, so the trees are also under chains,
+//! where a loop checks the root of the tree too. `cargo test` takes the trees of up to 3 values; the
+//! `full` feature, those of up to 6: a pointee that a loop hands to the loop below, which hands one
+//! of its own to the loop below it, takes 5.
 //!
 //! Each tree of a `Red` is also under a root that leads to it twice: through a pointer, and through
 //! a shared one, whose pointee and what it reaches are checked in a check of their own that claims
 //! nothing. Its oracle is a walk that follows each pointer as often as it is reached, as long as
 //! the budget of bytes of a check lasts, and that refuses a pointee that does not fit.
 //!
-//! The types are of two families: one of alignment 4, and one of alignment 1, whose values a check
-//! takes in place only while their loops would still fit in the frames of evaluation of a `const`
-//! (`puns::hook::frames`), which starts their loops at another depth. The chains of the second
-//! family go from none to past that depth one value at a time.
+//! The types are of two families: one of alignment 4, and one of alignment 1, whose pointees may
+//! overlap by any number of bytes.
 //!
 //! This file is not built under Miri: it checks verdicts over every image, whose unsafe paths the
 //! tests of `puns` on aims (`puns/tests/aims.rs`) reach under Miri.
@@ -358,19 +356,20 @@ fn compare_shared(tree: &Tree, chain: usize, align: usize, words: &mut Vec<u64>)
   }
 }
 
-#[test]
-fn every_small_tree_is_checked_as_the_oracle_walks_it() {
-  // No chain: the check takes the tree in place. Then chains past what it takes in place, so
-  // that the loop of the kind of the root runs where it reaches the tree.
-  let (values, chains): (usize, &[usize]) =
-    if cfg!(feature = "full") { (6, &[0, 1, 2, 3, 4, 6, 12, 40]) } else { (3, &[0, 3, 12]) };
+/// The lengths of the chains above a tree: its root is the value at the top, then the first pointee
+/// of a loop, then a later one.
+const CHAINS: [usize; 3] = [0, 1, 2];
+
+/// Compares the check with the oracles on every small tree of the family of alignment `align`.
+fn every_small_tree(align: usize) {
+  let values = if cfg!(feature = "full") { 6 } else { 3 };
   let (mut words, mut ordered) = (vec![], 0);
   for kind in [Kind::Red, Kind::Green, Kind::Blue] {
     for tree in (1..=values).flat_map(|values| trees(kind, values)) {
-      for &chain in chains {
-        ordered += compare(&tree, chain, 4, &mut words);
+      for chain in CHAINS {
+        ordered += compare(&tree, chain, align, &mut words);
         if kind == Kind::Red {
-          compare_shared(&tree, chain, 4, &mut words);
+          compare_shared(&tree, chain, align, &mut words);
         }
       }
     }
@@ -379,26 +378,11 @@ fn every_small_tree_is_checked_as_the_oracle_walks_it() {
 }
 
 #[test]
+fn every_small_tree_is_checked_as_the_oracle_walks_it() {
+  every_small_tree(4);
+}
+
+#[test]
 fn every_small_tree_of_alignment_1_is_checked_as_the_oracle_walks_it() {
-  // Chains of each length from none to past the depth where a check takes its first loop.
-  for nested in [
-    puns::hook::frames::<Thin<narrow::Red, i32>>().nested,
-    puns::hook::frames::<Thin<narrow::Green, i32>>().nested,
-    puns::hook::frames::<Thin<narrow::Blue, i32>>().nested,
-  ] {
-    assert!(nested < 6, "{nested} values in place");
-  }
-  let values = if cfg!(feature = "full") { 6 } else { 3 };
-  let (mut words, mut ordered) = (vec![], 0);
-  for kind in [Kind::Red, Kind::Green, Kind::Blue] {
-    for tree in (1..=values).flat_map(|values| trees(kind, values)) {
-      for chain in 0..=6 {
-        ordered += compare(&tree, chain, 1, &mut words);
-        if kind == Kind::Red {
-          compare_shared(&tree, chain, 1, &mut words);
-        }
-      }
-    }
-  }
-  assert!(ordered > 1000, "{ordered} images in order");
+  every_small_tree(1);
 }

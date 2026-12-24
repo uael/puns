@@ -95,8 +95,8 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |         if !fault.is_null() || const { !rules_marked::<C, P, T>() } {
-  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if const { rules_marked::<C, P, T>() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs

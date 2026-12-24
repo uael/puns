@@ -761,7 +761,9 @@ pub use layout::{crc32, sum16};
 pub use puns_derive::Pun;
 pub use thin::{Metadata, Pointee, Thin};
 pub use validate::AIM_PARTS;
-use validate::{All, Checks, Input, validate};
+#[doc(hidden)]
+pub use validate::Shared;
+use validate::{All, Checks, Input, Reach, validate};
 
 // -------------------------------------------------------------------------------------------------
 // Traits
@@ -1187,6 +1189,8 @@ pub trait Rules: sealed::Sealed {
   type Extent: Steps;
   /// The pointee of an aim, and `()` for another rule.
   type Pointee: ?Sized + Pointee;
+  /// [`Shared`] for a shared aim, and `()` otherwise.
+  type Reach: Reach;
   type Next: Rules;
 }
 
@@ -1195,24 +1199,27 @@ impl Rules for () {
   type Expr = ();
   type Extent = ();
   type Pointee = ();
+  type Reach = ();
   type Next = ();
 }
 
 /// The rule `R` of a struct, whose first expression is `E`, then the list `N`. An aim has the
-/// pointee `P`, and the second expression `X` if its size is given.
+/// pointee `P`, the second expression `X` if its size is given, and `S` is [`Shared`] if it is
+/// shared.
 #[doc(hidden)]
-pub struct RuleAt<const R: usize, E, N, P: ?Sized = (), X = ()>(
-  PhantomData<(E, N, X)>,
+pub struct RuleAt<const R: usize, E, N, P: ?Sized = (), X = (), S = ()>(
+  PhantomData<(E, N, X, S)>,
   PhantomData<P>,
 );
 
-impl<const R: usize, E: Steps, N: Rules, P: ?Sized + Pointee, X: Steps> Rules
-  for RuleAt<R, E, N, P, X>
+impl<const R: usize, E: Steps, N: Rules, P: ?Sized + Pointee, X: Steps, S: Reach> Rules
+  for RuleAt<R, E, N, P, X, S>
 {
   const RULE: usize = R;
   type Expr = E;
   type Extent = X;
   type Pointee = P;
+  type Reach = S;
   type Next = N;
 }
 
@@ -1357,8 +1364,8 @@ pub mod steps {
   impl<const I: usize> Sealed for One<I> {}
   impl<A: Steps, B: Steps> Sealed for Two<A, B> {}
   impl<const I: usize, C: Steps, N: Steps> Sealed for Walk<I, C, N> {}
-  impl<const R: usize, E: Steps, N: Rules, P: ?Sized + super::Pointee, X: Steps> Sealed
-    for super::RuleAt<R, E, N, P, X>
+  impl<const R: usize, E: Steps, N: Rules, P: ?Sized + super::Pointee, X: Steps, S: super::Reach>
+    Sealed for super::RuleAt<R, E, N, P, X, S>
   {
   }
   impl Sealed for super::First {}
@@ -2392,7 +2399,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   ///
   /// On `Ok`, the pointer is at the address of `source`, aligned for `D`, with the extent of
   /// `source`, and the size of its target is at most that of `source`. It is the one function
-  /// between the public functions and [`validate`], so that a check in a `const` takes few frames
+  /// between the public functions and [`validate()`], so that a check in a `const` takes few frames
   /// before the value at the top.
   ///
   /// # Safety
@@ -2478,7 +2485,6 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
 impl<S: ?Sized + Pun, D: ?Sized + Pun> Checks for Plan<S, D> {
   const MARKS: Marks = Self::ANALYSIS.relation.marks;
   type Whole = All;
-  type Loop<Q: ?Sized + Pointee> = validate::Looped<Q>;
 }
 
 /// The most bytes of a compile-time error message. The rest of a longer one is cut.
@@ -3586,7 +3592,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   /// not valid, unless `extent` is `usize::MAX`, which allows any extent.
   ///
   /// On `Ok`, the pointer is aligned for `D`. It is the one function between the public functions
-  /// and [`validate`], as `try_cast` is.
+  /// and [`validate()`], as `try_cast` is.
   ///
   /// # Safety
   ///

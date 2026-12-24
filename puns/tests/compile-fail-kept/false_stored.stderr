@@ -70,8 +70,56 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
+  |     if const { matches!(T::LAYOUT.shape(), Shape::Scalar(_)) } {
+  |                         ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Struct) } {
+  |                                ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
   |   C::MARKS.any(P::LEAF + T::LAYOUT.rule_leaf(0), T::LAYOUT.rules().len())
   |   ^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Array(_)) } {
+  |                                ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Slice) } {
+  |                                ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Pattern(_)) } {
+  |                                ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Enum(layout) if layout.union) } {
+  |                                ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       let len = const { if let Shape::Array(len) = T::LAYOUT.shape() { len } else { 0 } };
+  |                                                    ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       let len = const { if let Shape::Array(len) = T::LAYOUT.shape() { len } else { 0 } };
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -82,26 +130,44 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     match const { T::LAYOUT.shape() } {
-  |                   ^^^^^^^^^
+  |     if const { matches!(T::LAYOUT.shape(), Shape::Scalar(_)) } {
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     match const { T::LAYOUT.shape() } {
-  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Struct) } {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       Shape::Enum(layout) if layout.union => {
-  |                   ^^^^^^
+  |       if const { rules_marked::<C, P, T>() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |         if !fault.is_null() || const { !rules_marked::<C, P, T>() } {
-  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Array(_)) } {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Slice) } {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Pattern(_)) } {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.shape(), Shape::Enum(layout) if layout.union) } {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -112,10 +178,10 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let Some((dfa, utf8)) = (const {
-  |  ___________________________^
+  |     let Some(spec) = (const {
+  |  ____________________^
   | |     match T::LAYOUT.shape() {
-  | |       Shape::Pattern(dfa) => Some((dfa, dfa.is_utf8())),
+  | |       Shape::Scalar(spec) => Some(spec),
   | |       _ => None,
   | |     }
   | |   }) else {
@@ -144,36 +210,6 @@ note: erroneous constant encountered
   |
   |   let cursor = if const { !rule_marked::<C, P, T>(L::RULE) } {
   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     match T::LAYOUT.shape() {
-  |           ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let Some(spec) = (const {
-  |  ____________________^
-  | |     match T::LAYOUT.shape() {
-  | |       Shape::Scalar(spec) => Some(spec),
-  | |       _ => None,
-  | |     }
-  | |   }) else {
-  | |____^
-
-note: erroneous constant encountered
- --> src/ptr.rs
-  |
-  |   if const { !T::LAYOUT.unsized_ } {
-  |               ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/ptr.rs
-  |
-  |   if const { !T::LAYOUT.unsized_ } {
-  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -232,48 +268,86 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
+  |   r < T::LAYOUT.rules().len() && C::MARKS.any(P::LEAF + T::LAYOUT.rule_leaf(r), 1)
+  |       ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |   matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
+  |            ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |   } else if const { is_next::<T, L>() } {
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |   } else if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(_))) } {
+  |                              ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |   } else if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(_))) } {
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     let holds = if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Size(_))) } {
+  |                                     ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     let holds = if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Size(_))) } {
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Len(_))) } {
+  |                                ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     } else if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Len(_))) } {
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
   |   let Some(Rule::Aim(aim)) = T::LAYOUT.rule(L::RULE) else { return };
   |                              ^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       let () = AimOf::<T, L>::CHECKED;
-  |                ^^^^^^^^^^^^^^^^^^^^^^
+  |     const { AimOf::<T, L>::CHECKED };
+  |             ^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       let next = const {
-  |  ________________^
-  | |       let () = AimOf::<T, L>::CHECKED;
-  | |       matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
-  | |     };
-  | |_____^
+  |     const { AimOf::<T, L>::CHECKED };
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     match T::LAYOUT.rule(L::RULE) {
-  |           ^^^^^^^^^
+  |     const { AimOf::<T, L>::CHECKED };
+  |             ^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let (aim, wanted) = const {
-  |  _______________________^
-  | |     match T::LAYOUT.rule(L::RULE) {
-  | |       Some(Rule::Aim(_)) => (true, Wanted::NotZero),
-  | |       Some(Rule::Size(_)) => (false, Wanted::Size),
-... |
-  | |   };
-  | |___^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |   r < T::LAYOUT.rules().len() && C::MARKS.any(P::LEAF + T::LAYOUT.rule_leaf(r), 1)
-  |       ^^^^^^^^^
+  |     const { AimOf::<T, L>::CHECKED };
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -403,36 +477,14 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     match T::LAYOUT.rule(L::RULE) {
-  |           ^^^^^^^^^
+  |   matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(aim)) if matches!(aim.check(), Check::Eager))
+  |            ^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let (eager, align) = const {
-  |  ________________________^
-  | |     match T::LAYOUT.rule(L::RULE) {
-  | |       Some(Rule::Aim(aim)) => (matches!(aim.check(), Check::Eager), aim.align),
-  | |       _ => (false, 1),
-  | |     }
-  | |   };
-  | |___^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let shared = matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(aim)) if aim.shared);
-  |                           ^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |     let (before, shared) = const {
-  |  __________________________^
-  | |     let shared = matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(aim)) if aim.shared);
-  | |     (size_of::<<L::Pointee as Pointee>::Prefix>(), shared && !C::SHARED)
-  | |   };
-  | |___^
+  |   if const { !is_eager::<T, L>() } {
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -488,6 +540,36 @@ note: erroneous constant encountered
   | |___^
 
 note: erroneous constant encountered
+ --> src/ptr.rs
+  |
+  |   if const { !T::LAYOUT.unsized_ } {
+  |               ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/ptr.rs
+  |
+  |   if const { !T::LAYOUT.unsized_ } {
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     match T::LAYOUT.shape() {
+  |           ^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     let Some((dfa, utf8)) = (const {
+  |  ___________________________^
+  | |     match T::LAYOUT.shape() {
+  | |       Shape::Pattern(dfa) => Some((dfa, dfa.is_utf8())),
+  | |       _ => None,
+  | |     }
+  | |   }) else {
+  | |____^
+
+note: erroneous constant encountered
  --> src/std_enums.rs
   |
   |   E::LAYOUT.variant_tag(index)
@@ -537,8 +619,8 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       if const { <$F as Fields>::FIELD.is_none() } {
-  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |         if const { matches!(<$F as Fields>::FIELD, Some(field) if field.restriction().is_some()) } {
+  |                             ^^^^^^^^^^^^^^^^^^^^^
 ...
   |   check_field!(F);
   |   --------------- in this macro invocation
@@ -559,17 +641,39 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |         let (offset, restricted) = const {
-  |  __________________________________^
+  |         let offset = const {
+  |  ____________________^
   | |         match <$F as Fields>::FIELD {
-  | |           Some(field) => (field.offset(), field.restriction().is_some()),
-  | |           None => (0, false),
+  | |           Some(field) => field.offset(),
+  | |           None => 0,
   | |         }
   | |       };
   | |_______^
 ...
   |     check_field!(F);
   |     --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { <$F as Fields>::FIELD.is_none() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |         if const { matches!(<$F as Fields>::FIELD, Some(field) if field.restriction().is_some()) } {
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
   |
   = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 

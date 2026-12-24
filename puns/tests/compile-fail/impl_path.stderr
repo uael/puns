@@ -25,7 +25,7 @@ note: required by a bound in `puns::Path`
             puns::steps::One<I>
             puns::steps::Two<A, B>
             puns::steps::Walk<I, C, N>
-            puns::RuleAt<R, E, N, P, X>
+            puns::RuleAt<R, E, N, P, X, S>
             puns::First
             puns::After<K>
             puns::steps::InRule<T, R, WHICH>

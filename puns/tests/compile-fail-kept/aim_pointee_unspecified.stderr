@@ -24,18 +24,26 @@ note: inside `puns::validate::pointee_checked::<Near<Rusty>, puns::RuleAt<0, pun
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       let () = AimOf::<T, L>::CHECKED;
-  |                ^^^^^^^^^^^^^^^^^^^^^^
+  |     const { AimOf::<T, L>::CHECKED };
+  |             ^^^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |       let next = const {
-  |  ________________^
-  | |       let () = AimOf::<T, L>::CHECKED;
-  | |       matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. })))
-  | |     };
-  | |_____^
+  |     const { AimOf::<T, L>::CHECKED };
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     const { AimOf::<T, L>::CHECKED };
+  |             ^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |     const { AimOf::<T, L>::CHECKED };
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 note: the above error was encountered while instantiating `fn puns::validate::check_listed::<puns::Plan<[u8], Near<Rusty>>, puns::Root, Near<Rusty>, puns::RuleAt<0, puns::steps::One<0>, (), puns::Thin<Rusty, i32>>>`
  --> src/validate.rs

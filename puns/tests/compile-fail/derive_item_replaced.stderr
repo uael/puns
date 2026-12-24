@@ -32,4 +32,4 @@ error[E0220]: associated type `ON` not found for `Self`
   --> tests/compile-fail/derive_item_replaced.rs:50:3
    |
 50 |   ON = 1,
-   |   ^^ there is a similarly named associated type `Of` in the trait `puns::Item`
+   |   ^^ associated type `ON` not found

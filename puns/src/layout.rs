@@ -3002,53 +3002,6 @@ impl Layout {
     self.holds_eager(false)
   }
 
-  pub(crate) const fn most_eager_aims(&self) -> usize {
-    // An aim is a rule, which is a leaf.
-    if self.leaves == 0 {
-      return 0;
-    }
-    match self.kind {
-      Kind::Scalar(_) | Kind::Pattern(_) => 0,
-      Kind::Array(elem, len) => elem.most_eager_aims().saturating_mul(len),
-      Kind::Slice(elem) => {
-        if elem.most_eager_aims() == 0 {
-          0
-        } else {
-          usize::MAX
-        }
-      }
-      Kind::Struct(fields, rules) => {
-        let mut aims = 0usize;
-        let mut i = 0;
-        while i < rules.len() {
-          if let Some(aim) = rules[i].aim()
-            && matches!(aim.check(), Check::Eager)
-          {
-            aims = aims.saturating_add(1);
-          }
-          i += 1;
-        }
-        let mut i = 0;
-        while i < fields.len() {
-          aims = aims.saturating_add(fields[i].layout.most_eager_aims());
-          i += 1;
-        }
-        aims
-      }
-      Kind::Enum(layout) => {
-        let (mut most, mut i) = (0, 0);
-        while i < layout.variants.len() {
-          let aims = layout.variants[i].layout.most_eager_aims();
-          if aims > most {
-            most = aims;
-          }
-          i += 1;
-        }
-        most
-      }
-    }
-  }
-
   pub(crate) const fn holds_eager(&self, unidentified: bool) -> bool {
     // An aim is a rule, which is a leaf.
     if self.leaves == 0 {
