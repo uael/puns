@@ -24,6 +24,29 @@ fn casts_truncate() {
   assert!(try_pun_ref::<_, Cast>(&[1u8, 254]).is_err());
 }
 
+/// A function of this module, which a rule calls with constants.
+const fn past_a_byte(n: u32) -> u32 {
+  n + 0x100
+}
+
+/// A struct whose rules cast what a function of rules or a walk computes, and a constant.
+#[derive(Pun)]
+#[repr(C)]
+#[pun(assert(be(1, 2) as u8 == low as u8 && sum(1, 3) as u8 == 3))]
+#[pun(assert(crc::<16, 0x1021, 0, false, 0>(1, 3) as u8 == 0x73))]
+#[pun(assert(walk(0xfe, |i| i < 0x104, |i| i + 1) as u8 == 4 && past_a_byte(4) as u8 == 4))]
+struct CastCalls {
+  low: u8,
+  bytes: [u8; 2],
+}
+
+#[test]
+fn casts_of_what_a_function_computes_truncate() {
+  assert!(try_pun_ref::<_, CastCalls>(&[2u8, 1, 2]).is_ok());
+  assert!(try_pun_ref::<_, CastCalls>(&[3u8, 1, 2]).is_err());
+  assert!(try_pun_ref::<_, CastCalls>(&[1u8, 1, 1]).is_err());
+}
+
 /// A struct whose data is as long as its `length` field, rounded up to a multiple of 4. The
 /// rounding uses `!`, which is bitwise, as in Rust.
 #[derive(Pun)]
