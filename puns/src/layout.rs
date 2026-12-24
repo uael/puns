@@ -1736,7 +1736,8 @@ impl Layout {
            restricted"
         )
       };
-      return Self { id: self.id, stable: self.stable, ..number.restricted(ranges) };
+      let Self { align, id, stable, .. } = *self;
+      return Self { align, stable, id, ..number.restricted(ranges) };
     }
     let Kind::Scalar(spec) = self.kind else { panic!("only scalars can be restricted") };
     assert!(!matches!(spec.valid, Valid::Uninit), "only initialized scalars can be restricted");
@@ -2321,7 +2322,8 @@ impl Layout {
   /// `pack`, or `usize::MAX` if it is not packed.
   ///
   /// The layout is kept whole if every order of the fields makes the same bytes: no rule reads the
-  /// bytes by offset, the size is the sum of the fields' sizes rounded up to the alignment, and
+  /// bytes by offset, no field of size 0 beside one with a size has a rule, which is checked where
+  /// the field is, the size is the sum of the fields' sizes rounded up to the alignment, and
   /// either one field has a size, or the struct has no rule, is [`Layout::tiled`], and its fields
   /// with a size are all of any value without rules, as in `(u8, [u8; 3])`, or all the same layout
   /// fixed at any depth, as in `(bool, bool)`. A rule names fields, and `a < b` holds for other
@@ -2346,7 +2348,7 @@ impl Layout {
     // The fields that matter to the order are those with a size, or with an alignment greater than
     // 1.
     let (mut sized, mut sum, mut init, mut i) = (0, 0, true, 0);
-    let (mut all_any, mut all_same) = (true, true);
+    let (mut all_any, mut all_same, mut empty_rules) = (true, true, false);
     let mut first: Option<&Layout> = None;
     while i < fields.len() {
       let field = fields[i].layout;
@@ -2366,6 +2368,8 @@ impl Layout {
           // otherwise.
           Some(first) => all_same &= first.stable.deep && field.stable.deep && first.equals(field),
         }
+      } else {
+        empty_rules |= field.has_rules;
       }
       i += 1;
     }
@@ -2374,6 +2378,7 @@ impl Layout {
     let same_bytes = !self.rules_read_bytes()
       && match sized {
         0 => true,
+        _ if empty_rules => false,
         // The one field with a size is at 0 in every layout, since nothing with a size can come
         // before it.
         1 => {
@@ -2876,6 +2881,23 @@ impl Layout {
       i += 1;
     }
     fields
+  }
+
+  /// Returns the fields of `T`, a struct, a tuple or a variant of an enum of the `Rust`
+  /// representation, as [`sort_fields`](Self::sort_fields) does, with each field of size 0 at the
+  /// end of `T`. `rustc` may put such a field at any offset, and it has no byte to find there. So
+  /// two layouts do not differ by the offset that it chose. A field that has rules stays where it
+  /// is, since they are checked there.
+  #[must_use]
+  pub const fn sort_rust_fields<T, const N: usize>(mut fields: [Field; N]) -> [Field; N] {
+    let mut i = 0;
+    while i < N {
+      if fields[i].layout.size == 0 && !fields[i].layout.has_rules {
+        fields[i].offset = size_of::<T>();
+      }
+      i += 1;
+    }
+    Self::sort_fields(fields)
   }
 
   /// Returns the alignment of the type.
@@ -3428,6 +3450,12 @@ impl Layout {
     }
   }
 
+  /// Returns whether the values of the layout are any initialized bytes, as many in every layout
+  /// that Rust allows, whatever its parts and their order.
+  pub(crate) const fn is_any_bytes(&self) -> bool {
+    self.leaves == 0 && self.stable.size && matches!(self.uniform, Uniform::Any)
+  }
+
   /// Returns whether two structs compute their rules over the same extent, so that a rule of one is
   /// the same function of the bytes of each as the same rule of the other (`Layout::has_rule`).
   pub(crate) const fn same_extent(&self, other: &Layout) -> bool {
@@ -3493,6 +3521,9 @@ impl Layout {
     {
       return false;
     }
+    if self.is_any_bytes() && other.is_any_bytes() {
+      return true;
+    }
     match (self.kind, other.kind) {
       // Both what a scalar requires and what it is known to hold are compared, so a layout that
       // only requires what another guarantees (`valid(..)` on a `u8`, and a `bool`) is not the
@@ -3509,7 +3540,10 @@ impl Layout {
       (Kind::Array(a, n), Kind::Array(b, m)) => n == m && a.equals(b),
       (Kind::Slice(a), Kind::Slice(b)) => a.equals(b),
       (Kind::Struct(a, ra), Kind::Struct(b, rb)) => {
-        if a.len() != b.len() || ra.len() != rb.len() {
+        // A rule may read where the tail starts and how long it is, which the fields alone do not
+        // tell: which one is the last is a matter of their declaration.
+        if a.len() != b.len() || ra.len() != rb.len() || !(ra.is_empty() || self.same_extent(other))
+        {
           return false;
         }
         let mut i = 0;

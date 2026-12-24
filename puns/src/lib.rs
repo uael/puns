@@ -830,7 +830,8 @@ pub unsafe trait Scalar {
 /// guarantees that:
 ///
 /// - The layout is that of `Self`: its size, its alignment, the offset of each field, the values
-///   that each scalar may hold, and its rules.
+///   that each scalar may hold, and its rules. A field of size 0 without rules, whose place Rust
+///   leaves to the compiler, is given at the end of `Self`.
 /// - Every value of `Self` holds what the layout says every value holds, apart from its rules, and
 ///   every value that the layout accepts apart from its rules is a valid `Self`. Rules other than
 ///   eager aims are requirements of `puns`, not of the language: safe code may make a value that
@@ -1745,17 +1746,18 @@ macro_rules! tuple_fields {
 macro_rules! tuple {
   ($($all:ident $index:tt)+) => {
     // SAFETY: The layout is `Layout::structure` of the elements of the tuple, at the offsets that
-    // `offset_of!` gives, each with the layout of its type. `Layout::structure` takes the size and
-    // the alignment of the tuple from the compiler, and asserts that no two fields overlap and that
+    // `offset_of!` gives, each with the layout of its type, or at the end of the tuple if it has no
+    // byte and no rules (`Layout::sort_rust_fields`). `Layout::structure` takes the size and the
+    // alignment of the tuple from the compiler, and asserts that no two fields overlap and that
     // each is within the size. A tuple is valid if, and only if, each of its elements is valid, and
     // every byte that no element covers is padding. The Rust Reference states the "only if" [1].
-    // `puns` relies on the "if", which no documentation states (`docs/soundness.md`, "A
-    // value whose fields are valid"). So the layout is that of the tuple, by the `# Safety` of
-    // `Pun` for each element. `rust` and `identified` change neither the size, the alignment, the
-    // offsets nor the values. `Fields` lists the elements in order (see `TupleField`). The other
-    // lists are `()`. No byte of an element is in an `UnsafeCell`, since each is `Pun`, and a byte
-    // of padding belongs to no element. A tuple is sized, and its parts are its elements, so
-    // `Metadata`, `PROBE` and the eager aims meet the conditions common to every implementation.
+    // `puns` relies on the "if", which no documentation states (`docs/soundness.md`, "A value whose
+    // fields are valid"). So the layout is that of the tuple, by the `# Safety` of `Pun` for each
+    // element. `rust` and `identified` change neither the size, the alignment, the offsets nor the
+    // values. `Fields` lists the elements in order (see `TupleField`). The other lists are `()`. No
+    // byte of an element is in an `UnsafeCell`, since each is `Pun`, and a byte of padding belongs
+    // to no element. A tuple is sized, and its parts are its elements, so `Metadata`, `PROBE` and
+    // the eager aims meet the conditions common to every implementation.
     //
     // [1] Per https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.struct:
     //
@@ -1773,7 +1775,7 @@ macro_rules! tuple {
         Layout::structure::<Self>(
           Self::PROBE,
           const {
-            &Layout::sort_fields([
+            &Layout::sort_rust_fields::<Self, _>([
               $(Field::new(core::mem::offset_of!(Self, $index), &$all::LAYOUT)),+
             ])
           },
