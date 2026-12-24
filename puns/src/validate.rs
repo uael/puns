@@ -335,27 +335,37 @@ const unsafe fn validate_variants<C: Checks, T: ?Sized + Pun, V: Variants>(
   tag: u128,
   input: &mut Input,
 ) -> Fault {
-  if const { V::TAG.is_none() } {
-    return ptr.cast();
-  }
-  let this = has_tag::<V>(tag);
-  // SAFETY: `ptr` is valid for reads of a `T`, and `V` is in the list of the variants of `T`, by
-  // contract on the caller. If `this`, `V` has the tag `tag`, and `V::Fields` are its fields
-  // (`Variants`, section Safety). What their checks read is initialized, by contract on the caller,
-  // as `validate_fields` requires. Otherwise the requirements of the call for the next variants are
-  // those of this call.
-  unsafe {
-    if this {
-      // No value is a variant of which a field has no value, so nothing of it is read. The
-      // analysis does not look at such a variant either (`Variant::is_present`).
-      if const { inhabited::<V::Fields>() } {
-        validate_variant::<C, T, V::Fields>(ptr, input)
-      } else {
-        ptr.cast()
+  /// Returns from `validate_variants` where the value is the variant `$V`, or where no variant is
+  /// left.
+  macro_rules! check_variant {
+    ($V:ty) => {
+      if const { <$V as Variants>::TAG.is_none() } {
+        return ptr.cast();
       }
-    } else {
-      validate_variants::<C, T, V::Next>(ptr, tag, input)
-    }
+      if has_tag::<$V>(tag) {
+        // No value is a variant of which a field has no value, so nothing of it is read. The
+        // analysis does not look at such a variant either (`Variant::is_present`).
+        if const { !inhabited::<<$V as Variants>::Fields>() } {
+          return ptr.cast();
+        }
+        // SAFETY: `ptr` is valid for reads of a `T`, and `$V` is in the list of the variants of `T`,
+        // by contract on the caller. `$V` has the tag `tag`, and `$V::Fields` are its fields
+        // (`Variants`, section Safety). What their checks read is initialized, by contract on the
+        // caller, as `validate_fields` requires.
+        return unsafe { validate_variant::<C, T, <$V as Variants>::Fields>(ptr, input) };
+      }
+    };
+  }
+  // Four variants in one instance, for the reason that `validate_fields` gives.
+  check_variant!(V);
+  check_variant!(V::Next);
+  check_variant!(<V::Next as Variants>::Next);
+  check_variant!(<<V::Next as Variants>::Next as Variants>::Next);
+  // SAFETY: The requirements of the call for the next variants are those of this call.
+  unsafe {
+    validate_variants::<C, T, <<<V::Next as Variants>::Next as Variants>::Next as Variants>::Next>(
+      ptr, tag, input,
+    )
   }
 }
 
@@ -408,20 +418,39 @@ const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   input: &mut Input,
 ) -> bool {
-  if const { V::TAG.is_none() } {
-    return false;
+  /// Returns from `validate_union` where the union is a valid value of its field `$V`, or where no
+  /// field is left.
+  macro_rules! check_variant {
+    ($V:ty) => {
+      if const { <$V as Variants>::TAG.is_none() } {
+        return false;
+      }
+      // Nothing is read of a field that has no value, which no bytes are, as in
+      // `validate_variants`.
+      if const { inhabited::<<$V as Variants>::Fields>() } {
+        // SAFETY: `$V` is in the list of the variants of `T`, by contract on the caller, so
+        // `$V::Fields` is the one field of a variant in the layout of the union, at offset 0
+        // (`Variants`, section Safety). No field before `$V` accepted the value, so every byte that
+        // the checks of `$V` read is initialized, by contract on the caller, as `validate_fields`
+        // requires.
+        let fault = unsafe { validate_variant::<C, T, <$V as Variants>::Fields>(ptr, input) };
+        if fault.is_null() {
+          return true;
+        }
+      }
+    };
   }
-  // SAFETY: `V` is in the list of the variants of `T`, by contract on the caller, so `V::Fields` is
-  // the one field of a variant in the layout of the union, at offset 0 (`Variants`, section
-  // Safety). No field before `V` accepted the value, so every byte that the checks of `V` read is
-  // initialized, by contract on the caller, as `validate_fields` requires. The next fields are
-  // checked only if `V` does not accept the value, so the requirements of that call are those of
-  // this call. Nothing is read of a field that has no value, which no bytes are, as in
-  // `validate_variants`.
+  // Four fields in one instance, for the reason that `validate_fields` gives.
+  check_variant!(V);
+  check_variant!(V::Next);
+  check_variant!(<V::Next as Variants>::Next);
+  check_variant!(<<V::Next as Variants>::Next as Variants>::Next);
+  // SAFETY: No field before the next ones accepted the value, so the requirements of the call for
+  // them are those of this call.
   unsafe {
-    (const { inhabited::<V::Fields>() }
-      && validate_variant::<C, T, V::Fields>(ptr, input).is_null())
-      || validate_union::<C, T, V::Next>(ptr, input)
+    validate_union::<C, T, <<<V::Next as Variants>::Next as Variants>::Next as Variants>::Next>(
+      ptr, input,
+    )
   }
 }
 
@@ -1046,9 +1075,15 @@ const fn field_nests<F: Fields>() -> bool {
   F::FIELD.is_some() && nests::<F::Type>()
 }
 
-/// Returns [`nests`] for the variant `V` and those after it.
+/// Returns [`nests`] for the variant `V` and those after it, four in one call, as [`fields_nest`].
 const fn variants_nest<V: Variants>() -> bool {
-  V::TAG.is_some() && (fields_nest::<V::Fields>() || variants_nest::<V::Next>())
+  type Next<V> = <V as Variants>::Next;
+  fields_nest::<V::Fields>()
+    || fields_nest::<<Next<V> as Variants>::Fields>()
+    || fields_nest::<<Next<Next<V>> as Variants>::Fields>()
+    || fields_nest::<<Next<Next<Next<V>>> as Variants>::Fields>()
+    || <Next<Next<Next<V>>> as Variants>::TAG.is_some()
+      && variants_nest::<Next<Next<Next<Next<V>>>>>()
 }
 
 /// Returns [`nests`] for the rule `L` of `T` and those after it.
@@ -1918,10 +1953,10 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 ///
 /// | | x86-64 | aarch64 | x86-64, optimized | aarch64, optimized |
 /// | --- | --- | --- | --- | --- |
-/// | One type | 15.1 KiB | 15.5 KiB | 1.0 KiB at most | 1.0 KiB at most |
-/// | Three types | 23.1 KiB | 23.9 KiB | 3.6 KiB | 3.7 KiB |
-/// | Twelve types | 59.1 KiB | 61.6 KiB | 11.6 KiB | 12.0 KiB |
-/// | Three types, the last of which lends the first | 31.5 KiB | 32.6 KiB | 5.5 KiB | 5.7 KiB |
+/// | One type | 14.9 KiB | 15.3 KiB | 1.0 KiB at most | 1.0 KiB at most |
+/// | Three types | 22.7 KiB | 23.5 KiB | 3.6 KiB | 3.7 KiB |
+/// | Twelve types | 57.9 KiB | 60.4 KiB | 11.6 KiB | 12.0 KiB |
+/// | Three types, the last of which lends the first | 30.9 KiB | 32.0 KiB | 5.5 KiB | 5.7 KiB |
 ///
 /// So each type more takes about 4 KiB without optimizations and 1 KiB with them. What a shared aim
 /// reaches is checked in a check of its own, with loops of its own, once at most within another
@@ -1929,7 +1964,7 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 ///
 /// Where more pointees wait than the 32 that a loop holds, the check takes one of them at once, in
 /// loops of its own, which nest at most once for each factor of 16 in the number of bytes. For data
-/// of one type, each nesting takes 4.5 KiB more on x86-64 and 4.8 KiB on aarch64 without
+/// of one type, each nesting takes 4.5 KiB more on x86-64 and 4.7 KiB on aarch64 without
 /// optimizations, and 1.1 KiB with them. It takes more for data of several types.
 ///
 /// These are the deepest byte of the stack that the check changed, on chains of 1,000 values and on
