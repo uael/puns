@@ -286,6 +286,13 @@ pub enum Checked {
   All,
 }
 
+impl Checked {
+  /// Returns the rules checked in a variant: all or none.
+  const fn of_variant(self) -> Self {
+    if matches!(self, Self::No) { Self::No } else { Self::All }
+  }
+}
+
 impl Cursor {
   /// Returns a cursor over `root` at `base`. Positions count from the start of the source, wherever
   /// the target is in it.
@@ -1049,20 +1056,23 @@ const fn relate_range(
       if let Some((enum_a, base_a, _)) = a.enumeration()
         && base_a == pos
         && base_b == pos
-        && relate_enums(enum_a, enum_b, pos, leaf, out)
+        && relate_enums(enum_a, enum_b, pos, leaf, b.checked, out)
       {
         pos += enum_b.size;
         continue;
       }
       // A union: one of its fields.
-      if base_b == pos && pos + enum_b.size <= end && relate_union_from(a, enum_b, pos, leaf, out) {
+      if base_b == pos
+        && pos + enum_b.size <= end
+        && relate_union_from(a, enum_b, pos, leaf, b.checked, out)
+      {
         pos += enum_b.size;
         continue;
       }
       // From something else, variant by variant: the ones whose tags the source can hold there.
       if base_b == pos
         && pos + enum_b.size <= end
-        && relate_enum_from(a, enum_b, pos, leaf, &b.known, out)
+        && relate_enum_from(a, enum_b, pos, leaf, &b.known, b.checked, out)
       {
         pos += enum_b.size;
         continue;
@@ -1206,6 +1216,7 @@ const fn relate_enums(
   b: &'static Layout,
   pos: usize,
   leaf: usize,
+  checked: Checked,
   out: &mut Relation,
 ) -> bool {
   if equal(a, b) {
@@ -1254,8 +1265,11 @@ const fn relate_enums(
       }
       // What the tag holds in `to`: the tags of both.
       let known = Known::both(tag, size, tag_b.endian, &tags, &to.tags());
-      let mut relation = relate_with(from.layout, 0, to.layout, 0, 0, b.size, Checked::All, &known);
-      relate_rules(from.layout, 0, to.layout, 0, b.size, &known, &mut relation);
+      let mut relation =
+        relate_with(from.layout, 0, to.layout, 0, 0, b.size, checked.of_variant(), &known);
+      if !matches!(checked, Checked::No) {
+        relate_rules(from.layout, 0, to.layout, 0, b.size, &known, &mut relation);
+      }
       if let Some(offset) = relation.uninit {
         out.uninit(pos + offset);
       }
@@ -1294,12 +1308,15 @@ const fn relate_variant(
   pos: usize,
   size: usize,
   known: &Known,
+  checked: Checked,
 ) -> Relation {
   let (source, end, mut relation) = (&a.stack[0], pos + size, Relation::NEW);
-  let (mut from, mut to) = (*a, Cursor::new(variant, pos, true, Checked::All));
+  let (mut from, mut to) = (*a, Cursor::new(variant, pos, true, checked.of_variant()));
   to.known = *known;
   relate_range(&mut from, &mut to, pos, end, &mut relation);
-  relate_rules(source.layout, source.base, variant, pos, end, known, &mut relation);
+  if !matches!(checked, Checked::No) {
+    relate_rules(source.layout, source.base, variant, pos, end, known, &mut relation);
+  }
   relation
 }
 
@@ -1315,6 +1332,7 @@ const fn relate_enum_from(
   pos: usize,
   leaf: usize,
   known: &Known,
+  checked: Checked,
   out: &mut Relation,
 ) -> bool {
   let Kind::Enum(layout) = b.kind else { panic!() };
@@ -1340,7 +1358,7 @@ const fn relate_enum_from(
       continue;
     }
     let known = Known::both(start, tag.size, tag.endian, &values, &variant.tags());
-    let relation = relate_variant(a, variant.layout, pos, b.size, &known);
+    let relation = relate_variant(a, variant.layout, pos, b.size, &known, checked);
     if let Some(offset) = relation.uninit {
       out.uninit(offset);
     }
@@ -1374,6 +1392,7 @@ const fn relate_union_from(
   b: &'static Layout,
   pos: usize,
   leaf: usize,
+  checked: Checked,
   out: &mut Relation,
 ) -> bool {
   let Kind::Enum(layout) = b.kind else { panic!() };
@@ -1398,7 +1417,7 @@ const fn relate_union_from(
     if !field.is_present() {
       continue;
     }
-    let relation = relate_variant(a, field.layout, pos, b.size, &Known::NONE);
+    let relation = relate_variant(a, field.layout, pos, b.size, &Known::NONE, checked);
     if unspecified.is_none() {
       unspecified = relation.unspecified;
     }
