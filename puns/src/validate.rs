@@ -421,11 +421,20 @@ const unsafe fn validate_elems<C: Checks, P: Path, T: Pun>(
   len: usize,
   input: &mut Input,
 ) -> Fault {
-  // Elements of size 0 are all at one place, so the first one tells whether they are valid, unless
-  // each holds an eager aim, whose pointee it claims. So the time does not grow with a length that
-  // no byte bounds.
-  let one = const { size_of::<T>() == 0 && !T::LAYOUT.holds_eager_aims() };
-  let len = if one && len > 1 { 1 } else { len };
+  // Elements of size 0 are all at one place, so the first one tells whether they are valid. Where
+  // they hold eager aims, each one claims the pointees of the first again, so the second one is
+  // valid only if what it claims has no byte, and those after it are then as the second one. So the
+  // time does not grow with a length that no byte bounds.
+  let most = const {
+    if size_of::<T>() > 0 {
+      usize::MAX
+    } else if T::LAYOUT.holds_eager_aims() {
+      2
+    } else {
+      1
+    }
+  };
+  let len = if len > most { most } else { len };
   let mut i = 0;
   // Without a stop within a block, the optimizer can vectorize the checks, which it cannot do in a
   // loop that may stop at each element.
