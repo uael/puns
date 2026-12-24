@@ -359,6 +359,7 @@ macro_rules! declarations {
 
       /// A region at a field of size 0, whose address the check tests.
       #[derive(Pun)]
+      #[expect(clippy::trailing_empty_array, reason = "no field may follow the region")]
       struct Region {
         a: u8,
         #[pun(regions(words: [u16]))]
@@ -367,6 +368,7 @@ macro_rules! declarations {
 
       /// The same region in a field of size 0.
       #[derive(Pun)]
+      #[expect(clippy::trailing_empty_array, reason = "no field may follow the region")]
       struct OnlyRegion {
         #[pun(regions(words: [u16]))]
         end: [u8; 0],
@@ -386,7 +388,7 @@ macro_rules! declarations {
         Nothing,
       }
 
-      pub(super) fn verdicts() -> Vec<String> {
+      pub fn verdicts() -> Vec<String> {
         vec![
           flags::<Restricted, [u8; 8]>(),
           flags::<Fields, OtherFields>(),
