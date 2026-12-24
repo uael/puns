@@ -208,7 +208,8 @@ where
 }
 
 /// Returns the first base of the variant at `index` from `from` on, or `NONE`, and the marks of the
-/// variant from it, for `from_head` if `head`.
+/// variant from it, for `from_head` if `head`. The check of the base claimed the pointees that it
+/// proves, and that of the variant starts anew ([`Marks::with_claims`]).
 const fn base(tree: &'static Tree, index: usize, from: usize, head: bool) -> (usize, Marks) {
   let layout = layout_at(tree, index);
   let mut j = from;
@@ -226,7 +227,7 @@ const fn base(tree: &'static Tree, index: usize, from: usize, head: bool) -> (us
           && relation.disjoint.is_none()
           && relation.unspecified.is_none()
         {
-          return (j, relation.marks);
+          return (j, relation.marks.with_claims(layout));
         }
       }
     }

@@ -235,7 +235,8 @@ pub use layout::{crc32, sum16};
 /// not match its first restricted scalar, such as an EtherType. Otherwise its *base* is decided
 /// first: the first later variant to which [`pun_ref`] of it is proven, and from which
 /// [`try_pun_ref`] to it compiles. The variant is then checked only for what its base does not
-/// prove, and a base is decided once for all the variants that share it. In the view `AnyFrame` of
+/// prove, and for each of its eager aims if one of them is not proven, since no two pointees share
+/// a byte. A base is decided once for all the variants that share it. In the view `AnyFrame` of
 /// `examples/ethernet.rs`, a UDP frame is checked for its protocol after its base, the IPv4 frame,
 /// which checks the IPv4 checksum once. [Build time](crate::reference::performance#build-time)
 /// measures how a view's build time grows with its number of variants.

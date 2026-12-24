@@ -99,7 +99,7 @@
 //!   whose representation Rust does not specify and `puns` does not assume (`Stable::specified`).
 
 use crate::layout::{
-  Dfa, Endian, Kind, Layout, Op, Rule, Spec, Tags, UNSTABLE, Uniform, Valid, max_value,
+  Check, Dfa, Endian, Kind, Layout, Op, Rule, Spec, Tags, UNSTABLE, Uniform, Valid, max_value,
 };
 
 /// Whether a part with an unspecified layout is opaque, as it is without the `unstable` feature
@@ -500,6 +500,15 @@ impl Marks {
       i += 1;
     }
     Self { bits, overflow: self.overflow || other.overflow }
+  }
+
+  /// Returns the marks and, if one of them claims pointees of `target`, all that do. The claims of
+  /// one check keep its pointees apart, so a check makes all of them or none: the pointee of an aim
+  /// that is not marked could share its bytes with one that is.
+  pub(crate) const fn with_claims(&self, target: &Layout) -> Self {
+    let mut claims = Self::NONE;
+    mark_claims(target, 0, &mut claims);
+    if self.meets(&claims) { self.union(&claims) } else { *self }
   }
 
   const fn meets(&self, other: &Self) -> bool {
@@ -2142,6 +2151,39 @@ const fn mark_all_rules(target: &'static Layout, base: usize, leaf: usize, out: 
     }
     Kind::Array(elem, _) | Kind::Slice(elem) => mark_all_rules(elem, base, leaf, out),
     Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => {}
+  }
+}
+
+/// Adds to `claims` the leaves of `target`, whose first one is `leaf`, whose check may claim
+/// pointees: the eager aims that are not shared, and the enums that hold one. The pointee of an aim
+/// at the cursor is within its struct and is not claimed, but it may hold aims whose pointees are,
+/// which the layout of the struct does not say.
+const fn mark_claims(target: &Layout, leaf: usize, claims: &mut Marks) {
+  match target.kind {
+    Kind::Struct(fields, rules) => {
+      let mut r = 0;
+      while r < rules.len() {
+        if let Some(aim) = rules[r].aim()
+          && matches!(aim.check(), Check::Eager)
+          && !aim.shared
+        {
+          claims.set(leaf + target.rule_leaf(r));
+        }
+        r += 1;
+      }
+      let mut i = 0;
+      while i < fields.len() {
+        mark_claims(fields[i].layout, leaf + fields[i].leaf, claims);
+        i += 1;
+      }
+    }
+    Kind::Array(elem, _) | Kind::Slice(elem) => mark_claims(elem, leaf, claims),
+    Kind::Enum(_) => {
+      if target.holds_eager_aims() {
+        claims.set(leaf);
+      }
+    }
+    Kind::Scalar(_) | Kind::Pattern(_) => {}
   }
 }
 
