@@ -373,6 +373,8 @@ impl Cursor {
         return Run { kind: RunKind::Opaque(layout), start: frame.base, end, leaf: frame.leaf };
       }
       match layout.uniform {
+        // A part with rules may hold an opaque one, which its own parts give.
+        _ if STRICT && layout.has_rules && !layout.stable.deep => {}
         Uniform::Pad => return Run { kind: RunKind::Pad, start: frame.base, end, leaf: 0 },
         Uniform::Any => return Run { kind: RunKind::Any, start: frame.base, end, leaf: 0 },
         Uniform::No => {}
@@ -618,9 +620,26 @@ impl Relation {
     }
   }
 
-  /// Records the first unreadable byte as `uninit` if a marked leaf must not be read. It is the
-  /// last step of an analysis, since a leaf may be marked until then.
-  const fn settle(&mut self) {
+  /// Marks every aim of `target` that claims a pointee if one of them is marked, then records the
+  /// first unreadable byte as `uninit` if a marked leaf must not be read. It is the last step of an
+  /// analysis, since a leaf may be marked until then.
+  ///
+  /// The claims of one check keep its pointees apart, so a check makes all of them or none: the
+  /// pointee of an aim that is proven could share its bytes with one that is checked. A proof looks
+  /// for aims where they are, so it says nothing of their order where a layout has them in another
+  /// one than its check ([`Layout::claims_in_place`]), unless both are the same type.
+  const fn settle(&mut self, source: &Layout, target: &Layout) {
+    if target.holds_eager_aims() {
+      let mut claims = Marks::NONE;
+      mark_claims(target, 0, &mut claims);
+      let kept = source.claims_in_place() && target.claims_in_place() || same_type(source, target);
+      if !kept || self.marks.meets(&claims) {
+        self.marks = self.marks.union(&claims);
+        if self.partial.is_none() {
+          self.partial = Some(0);
+        }
+      }
+    }
     if let Some(pos) = self.unreadable_at
       && self.marks.meets(&self.unreadable)
     {
@@ -2123,7 +2142,11 @@ const fn mark_rules(
       }
       let mut i = 0;
       while i < fields.len() {
-        mark_rules(source, fields[i].layout, base + fields[i].offset, leaf + fields[i].leaf, out);
+        let (field, at, first) = (fields[i].layout, base + fields[i].offset, leaf + fields[i].leaf);
+        // Several values of no byte may be at one place, where one aim of the source would prove
+        // an aim of each.
+        let nowhere = field.size == 0 && field.holds_eager_aims();
+        mark_rules(if nowhere { None } else { source }, field, at, first, out);
         i += 1;
       }
     }
@@ -2138,6 +2161,34 @@ const fn mark_rules(
       mark_rules(source, elem, base, leaf, out);
     }
     Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => {}
+  }
+}
+
+/// Adds to `claims` the leaves of `target`, whose first one is `leaf`, whose check may claim
+/// pointees: the aims that do ([`Rule::claims`]), and the enums that hold one.
+const fn mark_claims(target: &Layout, leaf: usize, claims: &mut Marks) {
+  match target.kind {
+    Kind::Struct(fields, rules) => {
+      let mut r = 0;
+      while r < rules.len() {
+        if rules[r].claims() {
+          claims.set(leaf + target.rule_leaf(r));
+        }
+        r += 1;
+      }
+      let mut i = 0;
+      while i < fields.len() {
+        mark_claims(fields[i].layout, leaf + fields[i].leaf, claims);
+        i += 1;
+      }
+    }
+    Kind::Array(elem, _) | Kind::Slice(elem) => mark_claims(elem, leaf, claims),
+    Kind::Enum(_) => {
+      if target.holds_eager_aims() {
+        claims.set(leaf);
+      }
+    }
+    Kind::Scalar(_) | Kind::Pattern(_) => {}
   }
 }
 
@@ -2640,7 +2691,7 @@ const fn relate_whole(
 ) -> Relation {
   let mut relation = relate_at(a, 0, b, shift, shift, end, Checked::Marked);
   relate_rules(a, 0, b, shift, end, &Known::NONE, &mut relation);
-  relation.settle();
+  relation.settle(a, b);
   if let Some(pos) = reads_moved(a, 0, b, shift, 0, &relation.marks, shift, end, None) {
     relation.unspecified(pos);
   }
