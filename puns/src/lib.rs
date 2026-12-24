@@ -2160,7 +2160,8 @@ const fn unmet(
     _ if need.part && fit.shrink => {}
     _ if need.part => {
       return Some(Message::new(
-        "the source can be smaller than the target (if it has a slice, it may be empty)",
+        "the source can be smaller than the target (if it has a slice, it may be empty).\nTake a \
+         larger source, or read bytes with `from_head` or `from_tail`, which check the length",
       ));
     }
     Exact::Always => {}
@@ -2190,8 +2191,12 @@ const fn unmet(
   }
   if let Some(offset) = relation.uninit {
     return Some(
-      Message::new("a byte that the target requires to be initialized is padding in the source")
-        .at(offset.saturating_sub(shift)),
+      Message::new(
+        "a byte that the target requires to be initialized is padding in the source.\nIf it is \
+         between or after the fields of a struct or of a variant, declare it as a field, such as \
+         `reserved: [u8; 3]`",
+      )
+      .at(offset.saturating_sub(shift)),
     );
   }
   if let Some(offset) = relation.disjoint {

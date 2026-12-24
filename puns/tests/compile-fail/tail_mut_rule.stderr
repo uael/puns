@@ -1,5 +1,6 @@
 error[E0080]: evaluation panicked:
               cannot pun: a struct of the source that has a rule (a size, a length, an assertion, a region) overlaps the bytes that the `&mut` covers, and a write could break the rule.
+              Take the struct whole, or only bytes outside of it.
 
     --> src/lib.rs
      |

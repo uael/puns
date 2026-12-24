@@ -1,5 +1,6 @@
 error[E0080]: evaluation panicked:
               cannot pun: some values of the target are not valid for the source (or are padding where the source is not), and could be written through the `&mut`.
+              Take a `&` if nothing is written, use `head_mut` or `tail_mut` to take only the bytes that are written, or declare the padding of the target as a field.
 
     --> src/lib.rs
      |

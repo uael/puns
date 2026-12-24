@@ -2788,7 +2788,10 @@ pub const fn mutable(a: &'static Layout, b: &'static Layout, fit: &Fit) -> Optio
 }
 
 pub const MUTABLE: &str = "some values of the target are not valid for the source (or are padding \
-                           where the source is not), and could be written through the `&mut`";
+                           where the source is not), and could be written through the `&mut`.\n\
+                           Take a `&` if nothing is written, use `head_mut` or `tail_mut` to take \
+                           only the bytes that are written, or declare the padding of the target \
+                           as a field";
 /// A `&mut` to a source with a part of an unspecified layout.
 pub const UNSPECIFIED_MUT: &str = "what may be written through the `&mut` must leave a valid source, \
   which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` \
@@ -2804,11 +2807,14 @@ pub const PART_UNSPECIFIED: &str = "the `&mut` covers a part of the source with 
                                     nothing is written";
 pub const PART_RULE: &str = "a struct of the source that has a rule (a size, a length, an \
                              assertion, a region) overlaps the bytes that the `&mut` covers, and \
-                             a write could break the rule";
+                             a write could break the rule.\nTake the struct whole, or only \
+                             bytes outside of it";
 pub const PART_ENUM: &str = "an enum of the source is only partly covered by the `&mut`: what its \
-                             tag says of the bytes on one side depends on the other";
+                             tag says of the bytes on one side depends on the other.\nTake the \
+                             enum whole, or only bytes outside of it";
 pub const PART_UNION: &str = "a union of the source is only partly covered by the `&mut`: the \
-                              field that its bytes hold depends on the bytes on both sides";
+                              field that its bytes hold depends on the bytes on both sides.\n\
+                              Take the union whole, or only bytes outside of it";
 pub const PART_PATTERN: &str = "a string of the source is only partly covered by the `&mut`: what \
                                 is written must be valid with what follows it";
 

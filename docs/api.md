@@ -236,6 +236,7 @@ let bytes: &[u8; 8] = puns::pun_ref(&Header { kind: 1, length: 2 });
 ```text
 error[E0080]: evaluation panicked:
               cannot pun: a byte that the target requires to be initialized is padding in the source.
+              If it is between or after the fields of a struct or of a variant, declare it as a field, such as `reserved: [u8; 3]`.
               This is at byte 1 of the target.
 ...
 note: the above error was encountered while instantiating `fn pun_ref::<Header, [u8; 8]>`
@@ -543,6 +544,7 @@ let bytes: &mut [u8] = puns::pun_mut(text.as_mut_str());
 
 ```text
 cannot pun: some values of the target are not valid for the source (or are padding where the source is not), and could be written through the `&mut`.
+Take a `&` if nothing is written, use `head_mut` or `tail_mut` to take only the bytes that are written, or declare the padding of the target as a field.
 ```
 
 Every `str` is bytes, so take a `&` to read:
