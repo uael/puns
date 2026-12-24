@@ -223,12 +223,12 @@ impl Numbers {
 
 /// Writes the pointees of the value of `kind` at `at`, each after the end of `image`, in the order
 /// of a copy, `depth` levels deep at most, and adds where each of its pointers is to `pointers`. It
-/// writes no more pointees once the image is larger than `LARGEST`.
+/// writes no more pointees once the image is larger than `most`.
 fn copy_of(
   image: &mut Image,
   at: usize,
   kind: Aimed,
-  depth: usize,
+  (depth, most): (usize, usize),
   numbers: &mut Numbers,
   pointers: &mut Vec<usize>,
 ) {
@@ -238,10 +238,10 @@ fn copy_of(
       Aimed::Word => numbers.next().is_multiple_of(2),
       _ => depth > 0 && numbers.next() % 3 < 2,
     };
-    if some && image.bytes.len() <= LARGEST {
+    if some && image.bytes.len() <= most {
       let to = image.reserve(pointee.size(), 4);
       image.aim(at + 4 * i, to);
-      copy_of(image, to, pointee, depth.saturating_sub(1), numbers, pointers);
+      copy_of(image, to, pointee, (depth.saturating_sub(1), most), numbers, pointers);
     }
   }
 }
@@ -287,7 +287,7 @@ fn the_check_accepts_exactly_the_order_of_a_copy() {
     let depth = 6 + usize::try_from(numbers.next() % 14).unwrap();
     let mut image = Image::new();
     let (root, mut pointers) = (image.reserve(size_of::<Odd>(), 4), vec![]);
-    copy_of(&mut image, root, Aimed::Odd, depth, &mut numbers, &mut pointers);
+    copy_of(&mut image, root, Aimed::Odd, (depth, LARGEST), &mut numbers, &mut pointers);
     if !(200..=LARGEST).contains(&image.bytes.len()) {
       continue;
     }
@@ -306,6 +306,59 @@ fn the_check_accepts_exactly_the_order_of_a_copy() {
     }
   }
   assert!(cfg!(miri) || in_order > 1000 && refused > in_order, "{in_order} and {refused}");
+}
+
+#[test]
+fn the_values_that_make_room_keep_the_order_of_a_copy() {
+  // A chain of `Odd`, whose last value leads to a chain of `Even`, each of which ends with an `Odd`
+  // that waits for the loop below until the whole chain is checked. More of them wait than a loop
+  // holds, so the check takes some at once, before the claims that follow them in the order of a
+  // copy, or after claims that come later. It agrees with a walk all the same, with each pointer of
+  // these values aimed at places all over the bytes, unused ones included.
+  let (evens, depth) = if cfg!(miri) { (34, 1) } else { (60, 2) };
+  let (pointer_step, place_step) = if cfg!(miri) { (151, 4_804) } else { (1, 460) };
+  let (mut numbers, mut image, mut pointers) = (Numbers(0x5eed), Image::new(), vec![]);
+  let root = image.reserve(size_of::<Odd>(), 4);
+  let mut from = root + 8;
+  for _ in 0..12 {
+    let odd = image.reserve(size_of::<Odd>(), 4);
+    image.aim(from, odd);
+    from = odd + 8;
+  }
+  from -= 8;
+  let mut chain = vec![];
+  for _ in 0..evens {
+    let even = image.reserve(size_of::<Even>(), 4);
+    image.aim(from, even);
+    chain.push(even);
+    from = even + 4;
+  }
+  for even in chain.into_iter().rev() {
+    let gap = usize::try_from(numbers.next() % 4).unwrap();
+    image.reserve(4 * gap, 4);
+    let odd = image.reserve(size_of::<Odd>(), 4);
+    image.aim(even + 12, odd);
+    pointers.push(even + 12);
+    copy_of(&mut image, odd, Aimed::Odd, (depth, usize::MAX), &mut numbers, &mut pointers);
+  }
+  assert_eq!(head::<Odd>(&image), Ok(()));
+  let (mut in_order, mut refused) = (0, 0);
+  for &pointer in pointers.iter().step_by(pointer_step) {
+    // Each place around the pointee, and some of the others.
+    let now = pointer.checked_add_signed(isize::try_from(image.get_i32(pointer)).unwrap()).unwrap();
+    let near = (now.saturating_sub(40)..now + 40).step_by(if cfg!(miri) { 40 } else { 4 });
+    let places = (0..image.bytes.len()).step_by(place_step).chain(near);
+    for to in places.filter(|&to| to != pointer) {
+      let mut aimed = Image { bytes: image.bytes.clone() };
+      aimed.aim(pointer, to);
+      let ordered = in_the_order_of_a_copy(&aimed, root, Aimed::Odd, &mut size_of::<Odd>());
+      let checked = head::<Odd>(&aimed);
+      assert_ne!(checked, Err(Error::Limit), "{pointer} to {to}");
+      assert_eq!(checked.is_ok(), ordered, "{pointer} to {to}");
+      if ordered { in_order += 1 } else { refused += 1 }
+    }
+  }
+  assert!(cfg!(miri) || in_order > 300 && refused > in_order, "{in_order} and {refused}");
 }
 
 /// A value of the type of the loop below two others: a pointer to a [`Mid`], then one to a word,
@@ -1234,20 +1287,160 @@ fn the_loop_of_each_type_takes_parts_of_its_own() {
   assert_eq!(results, vec![Ok(()); 7]);
 }
 
-#[test]
-fn more_deep_values_than_the_loops_hold_at_once_stop_at_the_limit() {
-  // The terms of a sum built to the left wait while the check goes down the left, 64 at most. Past
-  // them, each is checked in place, nested in the check of the value that holds it, which the parts
-  // of the loops bound: a term of 2 levels fits, one of 3 does not. Under Miri, which is there for
-  // the unsafe paths, the entries fill up, and two small terms are past them.
-  if cfg!(miri) {
-    assert_eq!(on_a_small_stack(|| head::<Expr>(&comb(66, 1))), Ok(()));
+/// Makes the expression at `at` a sum of `n` terms built to the left, each term such a sum too,
+/// `levels` deep.
+fn combs(image: &mut Image, at: usize, n: usize, levels: usize) {
+  if levels == 0 {
     return;
   }
-  let results = on_a_small_stack(|| [head::<Expr>(&comb(100, 2)), head::<Expr>(&comb(70, 3))]);
-  assert_eq!(results, [Ok(()), Err(Error::Limit)]);
+  let left: Vec<_> =
+    core::iter::once(at).chain((0..n).map(|_| expr(image)).collect::<Vec<_>>()).collect();
+  for i in (0..n).rev() {
+    let term = expr(image);
+    add(image, left[i], left[i + 1], term);
+    combs(image, term, n, levels - 1);
+  }
 }
 
+/// An array of `n` arrays, each of one array, `levels` deep, in the order of a copy.
+fn wide(n: usize, levels: usize) -> Image {
+  let mut image = Image::new();
+  let root = image.reserve(size_of::<Json>(), 4);
+  let list = json_list(&mut image, root, 1, n);
+  for i in 0..n {
+    let mut at = list + i * size_of::<Json>();
+    for _ in 0..levels {
+      at = json_list(&mut image, at, 1, 1);
+    }
+  }
+  image
+}
+
+/// An expression that other pointers may share, from its own address.
+#[derive(Pun)]
+#[repr(transparent)]
+struct LentExpr {
+  #[pun(pointer(shared lent: Expr = lent as u128))]
+  lent: InPlace<i32>,
+}
+
+/// Makes the expression at `at` a sum of `n` terms built to the left, where the term at `deep` is
+/// such a sum too, `levels` deep.
+fn comb_in_comb(image: &mut Image, at: usize, n: usize, deep: usize, levels: usize) {
+  let left: Vec<_> =
+    core::iter::once(at).chain((0..n).map(|_| expr(image)).collect::<Vec<_>>()).collect();
+  for i in (0..n).rev() {
+    let term = expr(image);
+    add(image, left[i], left[i + 1], term);
+    if i == deep && levels > 1 {
+      comb_in_comb(image, term, n, deep, levels - 1);
+    }
+  }
+}
+
+#[test]
+fn any_number_of_deep_values_wait() {
+  // The terms of a sum built to the left wait while the check goes down the left, and so do the
+  // elements of a list while it goes down the first. Where more wait than a loop holds, one of them
+  // is checked at once, in loops of its own. Under Miri, the entries fill up, and few are past them.
+  let (n, levels) = if cfg!(miri) { (36, 1) } else { (300, 6) };
+  let results = on_a_small_stack(move || {
+    let mut nested = Image::new();
+    let root = expr(&mut nested);
+    combs(&mut nested, root, if cfg!(miri) { 2 } else { 35 }, 3);
+    let mut lent = comb(n, levels);
+    let to = lent.reserve(size_of::<LentExpr>(), 4);
+    lent.aim(to, 0);
+    [
+      head::<Expr>(&comb(n, levels)),
+      head::<Json>(&wide(n, levels)),
+      head::<Expr>(&nested),
+      puns::from_tail::<LentExpr>(lent.aligned().bytes()).map(|_| ()),
+    ]
+  });
+  assert_eq!(results, [Ok(()); 4]);
+}
+
+/// A value of three expressions, of more parts than a check nests (`AIM_PARTS`), and the next one.
+#[derive(Pun)]
+#[repr(C)]
+struct Block {
+  first: Expr,
+  second: Expr,
+  third: Expr,
+  next: Option<Near<Block>>,
+  bytes: Bytes24,
+}
+
+/// A value of more parts than a check nests, of a type without an identity, and the next one.
+#[derive(Pun)]
+#[repr(C)]
+struct AnonymousBlock<T> {
+  first: Bytes24,
+  second: Bytes24,
+  third: Bytes24,
+  next: Option<Near<AnonymousBlock<T>>>,
+  _p: PhantomData<T>,
+}
+
+/// A chain of `n` `Block`s, each of three sums of sums, in the order of a copy.
+fn blocks(n: usize) -> Image {
+  let mut image = Image::new();
+  let mut at = image.reserve(size_of::<Block>(), align_of::<Block>());
+  for i in 0..n {
+    for term in 0..3 {
+      let (left, right) = (balanced(&mut image, 1), balanced(&mut image, 1));
+      add(&mut image, at + term * size_of::<Expr>(), left, right);
+    }
+    if i + 1 < n {
+      let next = image.reserve(size_of::<Block>(), align_of::<Block>());
+      image.aim(at + core::mem::offset_of!(Block, next), next);
+      at = next;
+    }
+  }
+  image
+}
+
+#[test]
+fn a_sum_nests_sums_whatever_leads_to_it() {
+  // Each sum has more terms than a loop holds, one of which is such a sum, far more of them one in
+  // another than the logarithm of the bytes. The check takes the terms of few bytes at once, and
+  // never one within another, also where a shared aim leads to the sum, whose pointees claim nothing.
+  let (deeps, levels) =
+    if cfg!(miri) { (&[33][..], 3) } else { (&[0, 1, 2, 3, 17, 33, 34][..], 30) };
+  let results = on_a_small_stack(move || {
+    let mut results = vec![];
+    for &deep in deeps {
+      let mut image = Image::new();
+      let root = expr(&mut image);
+      comb_in_comb(&mut image, root, 35, deep, levels);
+      results.push((deep, head::<Expr>(&image)));
+      let to = image.reserve(size_of::<LentExpr>(), 4);
+      image.aim(to, 0);
+      results.push((deep, puns::from_tail::<LentExpr>(image.aligned().bytes()).map(|_| ())));
+    }
+    results
+  });
+  assert!(results.iter().all(|(_, result)| result.is_ok()), "{results:?}");
+}
+
+#[test]
+fn a_value_of_more_parts_than_a_check_nests_is_checked() {
+  let results = on_a_small_stack(|| {
+    let mut two = Image::new();
+    let first = two.reserve(size_of::<AnonymousBlock<u8>>(), 4);
+    let second = two.reserve(size_of::<AnonymousBlock<u8>>(), 4);
+    two.aim(first + core::mem::offset_of!(AnonymousBlock<u8>, next), second);
+    let many = if cfg!(miri) { 4 } else { 1_000 };
+    [
+      head::<Block>(&blocks(1)),
+      head::<Block>(&blocks(2)),
+      head::<Block>(&blocks(many)),
+      head::<AnonymousBlock<u8>>(&two),
+    ]
+  });
+  assert_eq!(results, [Ok(()); 4]);
+}
 /// A chain of a type without an identity: its parameter is not bounded by `Pun`.
 #[derive(Pun)]
 #[repr(C)]

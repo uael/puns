@@ -74,16 +74,20 @@ that are checked after it.
 A list of a million elements may be a million pointees, each reached through the one before it. The
 stack of a check does not grow with that depth, so it fits an embedded target. Where a type points
 at itself, the check nests the first pointees in place, and hands the deeper ones to a loop for each
-type of pointee. It fails at the bounds that [`Error::Limit`] states.
+type of pointee. A loop holds 32 pointees that wait for others. Where more wait, as the terms of a
+long sum do while the check goes down its first operand, the check takes one of few bytes at once,
+in a loop of its own. These loops nest as deep as the logarithm of the bytes, and each takes the
+stack that [`AIM_PARTS`] gives. The check fails at the bounds that [`Error::Limit`] states.
 
 In a `const`, Rust allows 128 frames of evaluation by default. A check stays within them, whatever
 the depth of the data, if:
 
 - the pointees that hold eager aims are of one type;
 - two values of that type fit in the 128 frames;
-- the value at the top is no deeper than such a value.
+- the value at the top is no deeper than such a value;
+- at most 32 of those pointees wait for others at once.
 
-Otherwise it nests values in place, up to [`AIM_PARTS`] parts, which may need a higher
+Otherwise it nests values in place, up to [`AIM_PARTS`] parts, or loops, which may need a higher
 [`recursion_limit`]. A pointee at the cursor always nests in place, since it is within its struct
 and shares no byte with the other pointees there, so the number of parts also limits how deep
 regions nest.

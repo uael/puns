@@ -134,11 +134,11 @@ The check of the loops is not in that order. A pointee that waits is claimed whe
 pointees are claimed later, in a sequence of their own. The window of that sequence goes from the
 end of its claim to the start of the next claim of the sequence that claimed it, which that claim
 writes where it waits (`Input::open`, `Waiting::hi`). Without a next claim, it goes to the end of
-the window of that sequence. The sequence in which a loop starts is not over where the loop
-returns, since the value that found its first pointee is still checked. `validate::run` says how it
-goes on, in the last claim of the loop (`Waiting::OPEN`) and in a pointee that waits for a loop
-below (`Loops::waits_at`). So the entries of the loops are lists whose entries never move. A loop
-that takes the entry of the last claim goes on in the sequence, as it does for its next pointee.
+the window of that sequence. The sequence in which a loop starts is not over where the loop returns,
+since the value that found its first pointee is still checked. `validate::run` says how it goes on,
+in the entry of its last claim (`Waiting::TAIL`) and in a pointee that waits for a loop below. So
+the entries of the loops never move. A loop that takes the entry of the last claim goes on in the
+sequence, as it does for a pointee that no claim follows (`Waiting::OPEN`).
 
 `tests/aims.rs` compares the check with a walk that claims each pointee where it finds it, on values
 of two types that point at each other, and `puns-model/tests/order.rs` on every small tree of three
@@ -193,25 +193,27 @@ between the `const` and the function of `puns` that it calls, and 8 to calls tha
 The `from_head` and `from_bytes` that the derive writes for a view reach the check through 4
 more calls, and one more for each base of the variant, which take frames of the 9.
 
-So a check stays within the 128 frames whatever the depth of the data under the three conditions of
-[Bounds of a check](../docs/aims.md#bounds-of-a-check). What the loops do not take nests in
-place: the pointees past the 64 entries of the loops, those of a type without an identity, and those
-that never wait, at the cursor of their struct. These nest up to `AIM_PARTS` parts in place, and
-again in each loop. Each part takes at most 3 frames. Each loop of another type adds the frames of
-one of its values. A shared aim adds the frames of a check of its own.
+So a check stays within the 128 frames whatever the depth of the data under the four conditions of
+[Bounds of a check](../docs/aims.md#bounds-of-a-check). What the loops do not take nests in place:
+the pointees of a type without an identity, and those that never wait, at the cursor of their
+struct. These nest up to `AIM_PARTS` parts in place, and again in each loop. Each part takes at most
+3 frames. Each loop of another type adds the frames of one of its values. A shared aim adds the
+frames of a check of its own.
 
 In the value of a loop, every such pointee waits for a loop. The first waits in a register, the
-others in 64 entries in the frame of the first loop, one above another. One whose type has a loop
-lower on the path is put below the entries of that loop (`Loops::wait_below`). So the frames are one
-for each type on the path, whatever the data. What a loop does not take is checked in place: its
-values, the pointees without an eager aim or an identity, and those past the entries. The parts of
-the layouts bound that recursion (`AIM_PARTS` again in each loop, `Layout::parts`), and
-`Error::Limit` is where it nests too deep. A pointee without an eager aim, or an empty slice, nests
-no pointee, so it takes no parts. The pointee of a shared aim, in place or in a loop, is checked in
-a check of its own, which nests in place with the parts that are left, then takes loops of its own,
-of any type. What a shared aim reaches stays in that check, so a check nests at most one other. The
-entries of the loops, 1.6 KiB on a target of 64 bits, are in the frame of the first loop
-(`validate::start`), which is never inlined. Leaves are checked with `All`
+others in the 32 entries of the loop of their type, in its frame, which is lower on the path where
+another loop runs. Where these are full, an entry whose window has few bytes is checked at once, in
+loops of its own (`validate::make_room`), and leaves its place. So the frames are one for each type
+on the path, whatever the data, and as many again for each such check, which nest as deep as the
+logarithm of the bytes. What a loop does not take is checked in place: its values, and the pointees
+without an eager aim or an identity. The parts of the layouts bound that recursion (`AIM_PARTS`
+again in each loop, `Layout::parts`), and `Error::Limit` is where it nests too deep. A pointee
+without an eager aim, or an empty slice, nests no pointee, so it takes no parts. The pointee of a
+shared aim, in place or in a loop, is checked in a check of its own, which nests in place with the
+parts that are left, then takes loops of its own, of any type. What a shared aim reaches stays in
+that check, so a check nests at most one other. The entries of a loop, 0.8 KiB on a target of 64
+bits, are in the frame of `validate::start`, for the first loop, or of `validate::waits_below`, for
+one of another type: neither is ever inlined. Leaves are checked with `All`
 (`validate::check_value`), so that they have one instance.
 
 Whether a loop runs is a constant of the checks (`Checks::LOOP`), so that a check in place holds no
@@ -221,11 +223,12 @@ more. `Input` is `repr(C)` with `budget` and `parts` apart, since one load of bo
 stores that wrote them. `benches/checks.rs` times it, with wide and deep data.
 
 A loop takes two pointees for one type where a proof of an aim does (`PointeeType`, `Aim::equals`):
-an identity, a size and an alignment. So the stack does not depend on the bytes, and stays within
-what an embedded target has: `AIM_PARTS` holds the one statement of the measured figures and how
-they were measured. Each part nests a few calls of the validation, and `tests/aims.rs` runs data of
-each shape past `AIM_PARTS` on a thread of 64 KiB, and lists of 1,000 in a `const`. A change of the
-validation that makes its frames larger is measured again.
+an identity, a size and an alignment. So the stack grows with the bytes only where more pointees
+wait than a loop holds, by their logarithm, and stays within what an embedded target has:
+`AIM_PARTS` holds the one statement of the measured figures and how they were measured. Each part
+nests a few calls of the validation, and `tests/aims.rs` runs data of each shape past `AIM_PARTS` on
+a thread of 64 KiB, and lists of 1,000 in a `const`. A change of the validation that makes its
+frames larger is measured again.
 
 The functions on that path hold no copy of a layout, a field or a rule, and what reads one, or
 computes before the recursion, is a function of its own in a build without optimizations
@@ -278,6 +281,11 @@ of its own: in another test file, a refusal keeps the whole file from building, 
 Each Miri run of the tests is ten jobs in CI. Without the feature, there are eight parts: seven
 name their files, of which `tests/aims.rs` is four, by the names of its tests, and the eighth takes
 all the remaining files. With the feature, the files that test it are split in two.
+
+To know whether safe code can hold a value, take it from each way that makes one: `from_head`,
+`from_bytes`, a `try_` function, the pointee of an aim and a lazy region. A value that `from_head`
+refused by a fault of its own, a slice of 5 elements of size 0 with `len = 5`, came from the pointee
+of an aim, and `pun_ref` then broke its rule.
 
 What `unsafe` code assumes of the target is run under Miri on a target where the assumption does
 not hold ([Miri](../docs/testing.md#miri)). A new `unsafe` block that reads a type at an address
