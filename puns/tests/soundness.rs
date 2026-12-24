@@ -848,3 +848,25 @@ fn a_union_proven_through_a_requirement_is_checked_past_it() {
   let ruled = SourceRuled { tag: 0, ruled: Ruled { x: 1, rest: 7 } };
   assert!(matches!(puns::try_pun::<SourceRuled, TargetRuled>(ruled), Err(Error::Validity { .. })));
 }
+
+/// The last field is the one declared last, wherever `rustc` puts it. So two structs of the same
+/// fields at the same places are not of one layout if their `len` rules are of two fields.
+#[cfg(feature = "unstable")]
+#[test]
+fn a_rule_of_the_last_field_is_not_one_of_another_field() {
+  #[derive(Pun)]
+  struct Words {
+    bytes: [u8; 4],
+    #[pun(len = 2)]
+    words: [u16; 2],
+  }
+  #[derive(Pun)]
+  struct Bytes {
+    words: [u16; 2],
+    #[pun(len = 2)]
+    bytes: [u8; 4],
+  }
+  let words = Words { bytes: [1; 4], words: [2; 2] };
+  // `Bytes` has 4 bytes where its rule wants 2, so no value of it is accepted.
+  assert!(matches!(puns::try_pun_ref::<Words, Bytes>(&words), Err(Error::Validity { .. })));
+}
