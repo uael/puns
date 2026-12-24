@@ -1237,6 +1237,43 @@ fn a_deep_list_is_checked_when_compiling() {
   assert_eq!(chain_rest(core::hint::black_box(&links)), LIST);
 }
 
+/// The loop of a type takes no pointee of another. The links of this chain have the magics `1 << 64`
+/// and 0 in turn, which only the high half of a `u128` tells apart.
+#[test]
+fn literals_that_differ_in_their_high_half_are_two_types() {
+  #[derive(Pun)]
+  #[pun(bound(T: Pun))]
+  #[repr(transparent)]
+  struct Ptr<T> {
+    #[pun(pointer(get: T))]
+    off: InPlace<NonZero<i8>>,
+    _t: PhantomData<T>,
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct InTurn<A: Pun, B: Pun> {
+    magic: A,
+    next: Option<Ptr<InTurn<B, A>>>,
+  }
+
+  const N: usize = 40;
+  let mut bytes = [0; 17 * N];
+  for (k, link) in bytes.chunks_exact_mut(17).enumerate() {
+    link[8] = u8::from(k % 2 == 0);
+    link[16] = u8::from(k + 1 < N);
+  }
+  let check =
+    |bytes: &[u8]| puns::from_head::<InTurn<u128lec<{ 1 << 64 }>, u128lec<0>>>(bytes).map(|_| ());
+  assert_eq!(check(&bytes), Ok(()));
+  // Each link with the magic of the other type.
+  for k in 0..N {
+    let mut other = bytes;
+    other[17 * k + 8] ^= 1;
+    assert_eq!(check(&other), Err(Error::Validity { at: 17 * k }));
+  }
+}
+
 /// A list of bytes of the layout of a `Chain`, each of whose links other pointers may share.
 #[derive(Pun)]
 #[repr(u8)]
