@@ -78,7 +78,7 @@ The other invariants that cross modules are in the chapters that the first secti
   bounded by `Pun`.
 - An aim (`layout::Aim`: `Start`, `Extent`, and `Check` in `Start::Next`) is the model that
   [Aims](../docs/aims.md) states. The pointee of an eager aim is found within the bytes that the
-  check reads (`validate::Input`). `Plan::eager` refuses a value that holds one, `Plan::eager_mut`
+  check reads (`validate::Input`). `Plan::eager` refuses a value that holds one, `Plan::check_mut`
   a `&mut` to or from one, `Aim::equals` proves one by the same aim, and `Layout::union` refuses one
   in a union. The derive gives an eager aim only to a struct whose field of the aim is an
   `InPlace<T>`, and ties that field to the `InPlace<T>` of `puns` for its own `T` through
@@ -206,7 +206,7 @@ without a comparison, which made a chain 15 times slower where it compared ident
 value nests in place is checked with `Looped<(), _>`, whatever the loop. A pointee that holds no
 eager aim is checked with `All`. So a type has few instances, whatever the types that lead to it:
 where the type of each loop on the path was kept, the check of 12 types that point at one another
-had 16,848 functions, and has 677. `tests/cycle.rs` builds such types.
+had 16,848 functions, and has 639. `tests/cycle.rs` builds such types.
 
 - Give a function of the check no type or constant that the checks below it do not need. So a check
   of every part has one place for all fields (`Checks::Place`): with a place for each field, structs

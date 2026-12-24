@@ -96,9 +96,8 @@ lines (`# `), since GitHub shows them. A code span stays on one line: where it b
 or a `-`, Markdown starts a list there, and Clippy fails.
 
 The check times of `docs/performance.md`, the chapter "Measured performance", come from the output
-of their runs in `docs/checks-<date>.txt`, which names the machine, the revision and the load, so
-new check times come with a new record. The other numbers of that chapter say what they do not
-record.
+of their runs in `docs/checks.txt`, which names the machine, the revision and the load, so new
+runs replace that file. The other numbers of that chapter say what they do not record.
 
 ## Releasing
 

@@ -1,9 +1,10 @@
 //! The table and the chart of the section "Time" of `docs/performance.md`, written from the
 //! record of the runs of the benchmark `checks`.
 //!
-//! The record is the output of each run, as `cargo bench -p puns --features unstable --bench
-//! checks` prints it, after a line `== run N`. The table gives the median of the runs for each
-//! case, and the chart the ratio of the two medians.
+//! The record names the machine and the version of `rustc` on a line that starts with `Machine: `,
+//! which the chart repeats. Then it holds the output of each run, as `cargo bench -p puns --features
+//! unstable --bench checks` prints it, after a line `== run N`. The table gives the median of the
+//! runs for each case, and the chart the ratio of the two medians.
 
 #![expect(
   clippy::suboptimal_flops,
@@ -15,7 +16,7 @@ use std::{fmt::Write as _, fs, path::Path};
 use anyhow::{Context, Result, bail, ensure};
 
 /// The record that the table and the chart are written from.
-const RECORD: &str = "docs/checks-2026-11-21.txt";
+const RECORD: &str = "docs/checks.txt";
 /// The file that holds the table, between the two markers.
 const PERFORMANCE: &str = "docs/performance.md";
 const START: &str = "<!-- checks:start -->";
@@ -61,7 +62,7 @@ impl Case {
 pub fn run(root: &Path, check: bool) -> Result<()> {
   let record =
     fs::read_to_string(root.join(RECORD)).with_context(|| format!("reading {RECORD}"))?;
-  let (runs, cases) = parse(&record)?;
+  let (machine, runs, cases) = parse(&record)?;
   let performance = fs::read_to_string(root.join(PERFORMANCE))?;
   let (Some(start), Some(end)) = (performance.find(START), performance.find(END)) else {
     bail!("{PERFORMANCE} has no `{START}` and `{END}`");
@@ -73,7 +74,7 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
     table(&cases),
   );
   let performance = format!("{}{table}{}", &performance[..start], &performance[end + END.len()..]);
-  let chart = chart(&cases, runs);
+  let chart = chart(machine, &cases, runs);
   for (path, text) in [(PERFORMANCE, &performance), (CHART, &chart)] {
     let path_buf = root.join(path);
     if check {
@@ -88,8 +89,10 @@ pub fn run(root: &Path, check: bool) -> Result<()> {
   Ok(())
 }
 
-/// Returns the number of runs of `record`, and its cases in the order of the benchmark.
-fn parse(record: &str) -> Result<(usize, Vec<Case>)> {
+/// Returns the machine of `record`, its number of runs, and its cases in their order.
+fn parse(record: &str) -> Result<(&str, usize, Vec<Case>)> {
+  let machine = record.lines().find_map(|line| line.strip_prefix("Machine: "));
+  let machine = machine.with_context(|| format!("{RECORD} has no line `Machine: `"))?;
   let (mut runs, mut cases, mut rows) = (0, Vec::<Case>::new(), false);
   for line in record.lines() {
     if line.starts_with("== run") {
@@ -118,7 +121,7 @@ fn parse(record: &str) -> Result<(usize, Vec<Case>)> {
   for case in &cases {
     ensure!(case.puns.len() == runs, "the case `{}` is not in every run", case.name);
   }
-  Ok((runs, cases))
+  Ok((machine, runs, cases))
 }
 
 /// Returns `line` without its last field, and that field, or `None` if it has one field or none.
@@ -241,7 +244,7 @@ fn escape(text: &str) -> String {
   text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn chart(cases: &[Case], runs: usize) -> String {
+fn chart(machine: &str, cases: &[Case], runs: usize) -> String {
   let groups = cases.windows(2).filter(|pair| pair[0].group() != pair[1].group()).count();
   #[expect(clippy::cast_precision_loss, reason = "a few dozen cases")]
   let bottom = TOP + cases.len() as f64 * ROW + groups as f64 * GAP;
@@ -270,7 +273,7 @@ text {{ font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size
 </style>
 <rect width="{WIDTH}" height="{height}" rx="8" fill="var(--surface)"/>
 <text class="title" x="16" y="28">Time of each check by puns, relative to the same check by hand</text>
-<text x="16" y="48">The median of {runs} runs on an Apple M4 Max, rustc 1.100.0. Below 1×, puns is faster.</text>
+<text x="16" y="48">The median of {runs} runs. {machine}. Below 1×, puns is faster.</text>
 "#,
     n = cases.len(),
     lo = ratio(lo),
