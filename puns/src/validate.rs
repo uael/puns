@@ -1998,10 +1998,10 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 }
 
 /// How many layout parts of pointees the check of eager aims nests in place, one within another, at
-/// most: from the value at the top, and again from a value of each of its loops. Only the pointees
-/// whose type may lead back to itself count, since the types bound how deep the others nest.
+/// most: from the value at the top, and again from a value of each of its loops.
 ///
-/// It bounds the stack of the functions that check bytes in place ([Bounds of a
+/// Only the pointees whose type may lead back to itself count, since the types bound how deep the
+/// others nest. The number bounds the stack of the functions that check bytes in place ([Bounds of a
 /// check](crate::reference::aims#bounds-of-a-check)), since a pointee whose type may lead back to
 /// itself and has an identity waits for a loop of its type rather than nest past it.
 /// [`Error::Limit`](crate::Error::Limit) says which pointees never wait: the check fails where these
