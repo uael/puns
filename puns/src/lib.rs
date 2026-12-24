@@ -2031,7 +2031,9 @@ pub enum Error {
     /// aim that leads to no pointee that fits there, or a pointee whose own pointees end past the
     /// start of what follows it in the order of a copy. A `size` or `len` rule read by `from_head`
     /// is at 0, and so is the error of a [view](macro@Pun#views). The check visits a deep pointee
-    /// after the ones that follow it, so the first part it finds is not always the lowest.
+    /// after the ones that follow it, so the first part it finds is not always the lowest. It
+    /// checks the fields of a struct in the order of their declaration, so for a struct of the
+    /// `Rust` representation this offset may differ from one build to another.
     at: usize,
   },
   /// The check of the pointees of eager aims stopped at one of its bounds before it found the

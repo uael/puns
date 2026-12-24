@@ -326,7 +326,8 @@ of these:
   its bytes by offset.
 - At most one field has a size. Or the struct has no rule, each field's size is a multiple of every
   field's alignment, and the fields with a size are all bytes of any value without rules, as in
-  `(u8, [u8; 3])`, or all of the same layout, fixed at any depth, as in `(bool, bool)`.
+  `(u8, [u8; 3])`, or all of the same layout, fixed at any depth, without an eager aim, as in
+  `(bool, bool)`. The pointees of such aims are in the order of the declaration.
 
 A field of size 0 has no byte, so its place does not count, unless it has a rule: the struct is then
 proven only by itself.

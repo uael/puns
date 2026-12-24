@@ -1352,6 +1352,18 @@ pub(crate) enum Shape {
   Enum(&'static Enum),
 }
 
+/// Returns the last of `fields` as declared, wherever its offset is. There must be one.
+const fn last_declared(fields: &'static [Field]) -> &'static Field {
+  let (mut last, mut i) = (&fields[0], 1);
+  while i < fields.len() {
+    if fields[i].index > last.index {
+      last = &fields[i];
+    }
+    i += 1;
+  }
+  last
+}
+
 /// Returns `value` rounded up to a multiple of `align`, or `None` if that overflows a `usize`.
 ///
 /// `align` must be a power of two.
@@ -2323,12 +2335,12 @@ impl Layout {
   ///
   /// The layout is kept whole if every order of the fields makes the same bytes: no rule reads the
   /// bytes by offset, no field of size 0 beside one with a size has a rule, which is checked where
-  /// the field is, the size is the sum of the fields' sizes rounded up to the alignment, and
-  /// either one field has a size, or the struct has no rule, is [`Layout::tiled`], and its fields
-  /// with a size are all of any value without rules, as in `(u8, [u8; 3])`, or all the same layout
-  /// fixed at any depth, as in `(bool, bool)`. A rule names fields, and `a < b` holds for other
-  /// bytes in another order. Otherwise, it keeps the size if every order gives the one that `rustc`
-  /// chose, and whether every order initializes every byte, within [Bounds of the
+  /// the field is, the size is the sum of the fields' sizes rounded up to the alignment, and either
+  /// one field has a size, or the struct has no rule, is [`Layout::tiled`], and its fields with a
+  /// size are all of any value without rules, as in `(u8, [u8; 3])`, or all the same layout fixed
+  /// at any depth, without an eager aim, as in `(bool, bool)`. A rule names fields, and `a < b`
+  /// holds for other bytes in another order. Otherwise, it keeps the size if every order gives the
+  /// one that `rustc` chose, and whether every order initializes every byte, within [Bounds of the
   /// analysis](crate::reference::how_puns_decides#bounds-of-the-analysis).
   ///
   /// # Panics
@@ -2361,7 +2373,8 @@ impl Layout {
         all_any &= matches!(field.uniform, Uniform::Any) && !field.has_rules;
         match first {
           None => {
-            all_same &= field.stable.deep;
+            // A check claims the pointees of the fields in the order of their declaration.
+            all_same &= field.stable.deep && !field.holds_eager_aims();
             first = Some(field);
           }
           // Every field has the same layout, fixed at any depth, so no other build can arrange it
@@ -3374,14 +3387,7 @@ impl Layout {
     if self.unsized_ || fields.is_empty() {
       return shape;
     }
-    // The last field, as declared.
-    let (mut last, mut i) = (&fields[0], 1);
-    while i < fields.len() {
-      if fields[i].index > last.index {
-        last = &fields[i];
-      }
-      i += 1;
-    }
+    let last = last_declared(fields);
     (shape.start, shape.bytes) = (last.offset, last.layout.size);
     // The array it ends with, if any.
     let mut layout = last.layout;
@@ -3391,7 +3397,7 @@ impl Layout {
           (shape.len, shape.array) = (len, true);
           return shape;
         }
-        Kind::Struct(fields, _) if !fields.is_empty() => layout = fields[fields.len() - 1].layout,
+        Kind::Struct(fields, _) if !fields.is_empty() => layout = last_declared(fields).layout,
         _ => return shape,
       }
     }
@@ -3509,6 +3515,39 @@ impl Layout {
       j += 1;
     }
     true
+  }
+
+  /// Returns whether the aims that claim pointees are, at any depth, at offsets in the order of the
+  /// claims, which is that of the declaration. A struct of the `Rust` representation may have its
+  /// fields in another one.
+  pub(crate) const fn claims_in_place(&self) -> bool {
+    match self.kind {
+      Kind::Struct(fields, _) => {
+        let (mut i, mut last) = (0, 0);
+        while i < fields.len() {
+          if fields[i].layout.holds_eager_aims() {
+            if fields[i].index < last || !fields[i].layout.claims_in_place() {
+              return false;
+            }
+            last = fields[i].index;
+          }
+          i += 1;
+        }
+        true
+      }
+      Kind::Array(elem, _) | Kind::Slice(elem) => elem.claims_in_place(),
+      Kind::Enum(layout) => {
+        let mut i = 0;
+        while i < layout.variants.len() {
+          if !layout.variants[i].layout.claims_in_place() {
+            return false;
+          }
+          i += 1;
+        }
+        true
+      }
+      Kind::Scalar(_) | Kind::Pattern(_) => true,
+    }
   }
 
   /// Returns whether a field of the struct has as many bytes as the struct and holds an eager aim.
