@@ -19,6 +19,8 @@ answers and an attribute that changes the item after the derive has read it
 The code that the derive writes names each item that is not its own by its whole path, such as
 `::core::primitive::usize`, since a name means what the module of the type gives it. The case
 `names_shadowed` in `puns/tests/compile-pass/` derives each kind of type where no short name means
-what it usually does. Where a literal, a method of a primitive type or a type that `rustc` infers
-does the same, the derive writes that, since `extern crate .. as core` replaces what a path names.
-The cases `core_usize_max` and `enum_discriminant_through_a_macro` rest on that.
+what it usually does, and gives each type constants of its own named as those of `Pun`, which is why
+the derive writes `<Self as Pun>::ID` and not `Self::ID`. Where a literal, a method of a primitive
+type or a type that `rustc` infers does the same, the derive writes that, since
+`extern crate .. as core` replaces what a path names. The cases `core_usize_max` and
+`enum_discriminant_through_a_macro` rest on that.
