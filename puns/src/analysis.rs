@@ -1871,7 +1871,6 @@ const fn box_meets(lo: &[u8; 16], hi: &[u8; 16], size: usize, start: u128, end: 
   }
   // Whether the digit at `i` is raised. If it is not, it is the least digit of the box, as are the
   // digits after it.
-
   let bump = if i == size {
     // `start` is in the box.
     return true;
@@ -2188,8 +2187,7 @@ const fn proves_rule(
   loop {
     // The same rule of the same bytes: of the same fields at the same offsets, which Rust specifies
     // for both, or which are those of the same type.
-    let kept =
-      !STRICT || (source.stable.fixed && target.stable.fixed) || same_type(source, target);
+    let kept = !STRICT || (source.stable.fixed && target.stable.fixed) || same_type(source, target);
     if offset == 0 && kept && source.same_extent(target) && source.has_rule(target, r) {
       return true;
     }
@@ -2241,11 +2239,7 @@ const fn same_elements(
 
 /// Returns whether `source` has, at `offset`, the same layout as `target` ([`equal`]), or at
 /// least as many elements of the same layout.
-const fn covered(
-  mut source: &'static Layout,
-  mut offset: usize,
-  target: &'static Layout,
-) -> bool {
+const fn covered(mut source: &'static Layout, mut offset: usize, target: &'static Layout) -> bool {
   loop {
     let same = offset == 0
       && match (source.kind, target.kind) {
@@ -2699,22 +2693,31 @@ pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   Analysis { fit, relation, aligned, shift }
 }
 
-/// Returns whether the reverse relation of [`mutable`] meets a part with an unspecified layout,
-/// which is possible only without the `unstable` feature.
-pub const fn mutable_unspecified(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
-  STRICT
-    && !matches!(fit.exact, Exact::Never(_))
-    && relate(b, a, fit.end, Checked::No).unspecified.is_some()
-}
-
-/// Returns whether every value of `b`, padding included, is a valid `a`, as a `&mut` to `b`
-/// requires: the reverse relation is infallible and the extents match.
-pub const fn mutable(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
-  !matches!(fit.exact, Exact::Never(_)) && relate(b, a, fit.end, Checked::No).infallible()
+/// Returns why a value written through a `&mut` to `b` may leave an invalid `a`, if it may: a `&mut`
+/// requires that the extents match and that every value of `b`, padding included, is a valid `a`
+/// (the reverse relation is infallible).
+pub const fn mutable(a: &'static Layout, b: &'static Layout, fit: &Fit) -> Option<&'static str> {
+  if matches!(fit.exact, Exact::Never(_)) {
+    return Some(MUTABLE);
+  }
+  let reverse = relate(b, a, fit.end, Checked::No);
+  if reverse.infallible() {
+    None
+  } else if STRICT && reverse.unspecified.is_some() {
+    Some(UNSPECIFIED_MUT)
+  } else {
+    Some(MUTABLE)
+  }
 }
 
 pub const MUTABLE: &str = "some values of the target are not valid for the source (or are padding \
                            where the source is not), and could be written through the `&mut`";
+/// A `&mut` to a source with a part of an unspecified layout.
+pub const UNSPECIFIED_MUT: &str = "what may be written through the `&mut` must leave a valid source, \
+  which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` \
+  representation): the analysis does not tell what a write leaves there.\nAdd `#[repr(C)]` (or \
+  `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: \
+  put a `repr(C)` struct in its place, or take a `&` if nothing is written";
 pub const PART_UNSPECIFIED: &str = "the `&mut` covers a part of the source with an unspecified \
                                     layout (a struct, a tuple or an enum of the `Rust` \
                                     representation), which only a `&mut` to the same type may \
