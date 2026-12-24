@@ -1424,6 +1424,92 @@ fn a_sum_nests_sums_whatever_leads_to_it() {
   assert!(results.iter().all(|(_, result)| result.is_ok()), "{results:?}");
 }
 
+/// A value that points at its type, after more fields than the instances of a check nest one at a
+/// time: `rustc` nests 128 by default, and the check nests those of this type in place and in a loop.
+#[derive(Pun)]
+#[repr(C)]
+struct Long {
+  w00: u32,
+  w01: u32,
+  w02: u32,
+  w03: u32,
+  w04: u32,
+  w05: u32,
+  w06: u32,
+  w07: u32,
+  w08: u32,
+  w09: u32,
+  w10: u32,
+  w11: u32,
+  w12: u32,
+  w13: u32,
+  w14: u32,
+  w15: u32,
+  w16: u32,
+  w17: u32,
+  w18: u32,
+  w19: u32,
+  w20: u32,
+  w21: u32,
+  w22: u32,
+  w23: u32,
+  w24: u32,
+  w25: u32,
+  w26: u32,
+  w27: u32,
+  w28: u32,
+  w29: u32,
+  w30: u32,
+  w31: u32,
+  w32: u32,
+  w33: u32,
+  w34: u32,
+  w35: u32,
+  w36: u32,
+  w37: u32,
+  w38: u32,
+  w39: u32,
+  w40: u32,
+  w41: u32,
+  w42: u32,
+  w43: u32,
+  w44: u32,
+  w45: u32,
+  w46: u32,
+  w47: u32,
+  w48: u32,
+  w49: u32,
+  w50: u32,
+  w51: u32,
+  w52: u32,
+  w53: u32,
+  w54: u32,
+  w55: u32,
+  w56: u32,
+  w57: u32,
+  w58: u32,
+  w59: u32,
+  w60: u32,
+  w61: u32,
+  w62: u32,
+  w63: u32,
+  left: Option<Near<Long>>,
+  right: Option<Near<Long>>,
+}
+
+#[test]
+fn a_type_of_many_fields_may_point_at_itself() {
+  let mut image = Image::new();
+  let at: Vec<_> = (0..3).map(|_| image.reserve(size_of::<Long>(), 4)).collect();
+  image.aim(at[0] + core::mem::offset_of!(Long, left), at[1]);
+  image.aim(at[0] + core::mem::offset_of!(Long, right), at[2]);
+  assert_eq!(head::<Long>(&image), Ok(()));
+  // The last field is checked too: the pointee of `left` is claimed twice.
+  let right = at[0] + core::mem::offset_of!(Long, right);
+  image.aim(right, at[1]);
+  assert_eq!(head::<Long>(&image), Err(Error::Validity { at: right }));
+}
+
 #[test]
 fn a_value_of_more_parts_than_a_check_nests_is_checked() {
   let results = on_a_small_stack(|| {

@@ -526,32 +526,52 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   if const { F::FIELD.is_none() } {
-  |              ^^^^^^^^
+  |       if const { <$F as Fields>::FIELD.is_none() } {
+  |                  ^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   if const { F::FIELD.is_none() } {
-  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if const { <$F as Fields>::FIELD.is_none() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     match F::FIELD {
-  |           ^^^^^^^^
+  |         match <$F as Fields>::FIELD {
+  |               ^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     let (offset, restricted) = const {
-  |  ______________________________^
-  | |     match F::FIELD {
-  | |       Some(field) => (field.offset(), field.restriction().is_some()),
-  | |       None => (0, false),
-  | |     }
-  | |   };
-  | |___^
+  |         let (offset, restricted) = const {
+  |  __________________________________^
+  | |         match <$F as Fields>::FIELD {
+  | |           Some(field) => (field.offset(), field.restriction().is_some()),
+  | |           None => (0, false),
+  | |         }
+  | |       };
+  | |_______^
+...
+  |     check_field!(F);
+  |     --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -562,14 +582,24 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   const { FieldAt::<P, F>::PLACED };
-  |           ^^^^^^^^^^^^^^^^^^^^^^^
+  |       const { FieldAt::<P, $F>::PLACED };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   const { FieldAt::<P, F>::PLACED };
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       const { FieldAt::<P, $F>::PLACED };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F);
+  |   --------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/lib.rs
@@ -618,6 +648,72 @@ note: erroneous constant encountered
   |
   |       Some(field) => P::LEAF + field.leaf(),
   |                      ^^^^^^^
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       const { FieldAt::<P, $F>::PLACED };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F::Next);
+  |   --------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       const { FieldAt::<P, $F>::PLACED };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(F::Next);
+  |   --------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       const { FieldAt::<P, $F>::PLACED };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(<F::Next as Fields>::Next);
+  |   --------------------------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       const { FieldAt::<P, $F>::PLACED };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(<F::Next as Fields>::Next);
+  |   --------------------------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       const { FieldAt::<P, $F>::PLACED };
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(<<F::Next as Fields>::Next as Fields>::Next);
+  |   --------------------------------------------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       const { FieldAt::<P, $F>::PLACED };
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_field!(<<F::Next as Fields>::Next as Fields>::Next);
+  |   --------------------------------------------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_field` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
