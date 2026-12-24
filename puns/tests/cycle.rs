@@ -65,3 +65,39 @@ fn a_chain_through_a_ring_of_types_is_checked() {
     assert_eq!(check(&chain(n, 8)), Err(puns::Error::Validity { at }), "{n} values");
   }
 }
+
+/// Declares structs that each hold two of the next one, and the last a `bool`.
+macro_rules! twice {
+  ($This:ident $Next:ident $($Rest:ident)*) => {
+    #[derive(Pun)]
+    #[repr(C)]
+    struct $This($Next, $Next);
+    twice!($Next $($Rest)*);
+  };
+  ($Last:ident) => {
+    #[derive(Pun)]
+    #[repr(transparent)]
+    struct $Last(bool);
+  };
+}
+
+twice!(H0 H1 H2 H3 H4 H5 H6 H7 H8 H9 H10 H11 H12 H13);
+
+/// A pointer to 2^13 `bool`s, each at a place of its own in the types.
+#[derive(Pun)]
+#[repr(transparent)]
+struct ToNested(Near<H0>);
+
+/// With an instance for each place, a check of these structs has 2^14 of them.
+#[test]
+fn a_type_has_one_check_wherever_it_is_in_a_pointee() {
+  let mut words = vec![0i32; 1 + (1 << 13) / 4];
+  words[0] = 4;
+  assert!(puns::from_head::<ToNested>(puns::as_bytes(&words[..])).is_ok());
+  *words.last_mut().unwrap() = 2i32.to_be();
+  let at = 4 * words.len() - 1;
+  assert_eq!(
+    puns::from_head::<ToNested>(puns::as_bytes(&words[..])).err(),
+    Some(puns::Error::Validity { at })
+  );
+}

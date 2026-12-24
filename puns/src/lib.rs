@@ -2485,6 +2485,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
 impl<S: ?Sized + Pun, D: ?Sized + Pun> Checks for Plan<S, D> {
   const MARKS: Marks = Self::ANALYSIS.relation.marks;
   type Whole = All;
+  type Place<P: Path, F: Fields> = F::Path<P>;
 }
 
 /// The most bytes of a compile-time error message. The rest of a longer one is cut.

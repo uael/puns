@@ -43,6 +43,9 @@ pub trait Checks {
   const MARKS: Marks;
   /// What checks every part.
   type Whole: Whole;
+  /// The place that the check of the field `F` of a struct at `P` has: `F::Path<P>`, or another one
+  /// from which `MARKS` marks the same parts.
+  type Place<P: Path, F: Fields>: Path;
 }
 
 /// The [`Checks`] that check every part, by where the part is.
@@ -76,6 +79,8 @@ macro_rules! whole {
     impl$(<$P: ?Sized + Pointee>)? Checks for $C {
       const MARKS: Marks = Marks::ALL;
       type Whole = Self;
+      // Every place is marked, so a type has one check wherever it is.
+      type Place<Q: Path, F: Fields> = Root;
     }
 
     impl$(<$P: ?Sized + Pointee>)? Whole for $C {
@@ -559,14 +564,15 @@ const unsafe fn validate_fields<C: Checks, P: Path, T: ?Sized + Pun, F: Fields>(
       // is valid for reads.
       // - A restricted field meets the requirements of `validate_restricted`.
       // - Any other field is a `Type` at the place `Path<P>`, which the assertion above shows is the
-      //   leaf of the field. What `C` marks there is what it marks of the field in `T`. So the field
-      //   meets the requirements of `validate`.
+      //   leaf of the field. What `C` marks there is what it marks of the field in `T`, and what it
+      //   marks from `Place<P, $F>` (`Checks::Place`). So the field meets the requirements of
+      //   `validate`.
       let fault = unsafe {
         let field = ptr::field::<T, <$F as Fields>::Type>(ptr, offset);
         if const { matches!(<$F as Fields>::FIELD, Some(field) if field.restriction().is_some()) } {
           fails(validate_restricted::<C, P, T, $F>(ptr), field.cast())
         } else {
-          validate::<C, <$F as Fields>::Path<P>, <$F as Fields>::Type>(field, input)
+          validate::<C, C::Place<P, $F>, <$F as Fields>::Type>(field, input)
         }
       };
       if !fault.is_null() {
