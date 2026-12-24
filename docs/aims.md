@@ -72,27 +72,33 @@ that are checked after it.
 ### Bounds of a check
 
 A list of a million elements may be a million pointees, each reached through the one before it. The
-stack of a check does not grow with that depth, so it fits an embedded target. The check hands each
-pointee whose own pointees hold eager aims to a loop, one for each type of pointee, and checks the
-others where it finds them. A loop holds 32 pointees that wait for others. Where more wait, as the
-terms of a
-long sum do while the check goes down its first operand, the check takes one of few bytes at once,
-in a loop of its own. These loops nest as deep as the logarithm of the bytes, and each takes the
-stack that [`AIM_PARTS`] gives. The check fails at the bounds that [`Error::Limit`] states.
+stack of a check does not grow with that depth, so it fits an embedded target. Where the type of a
+pointee may lead back to itself through eager aims, the check hands the pointee to a loop, one for
+each such type. It checks the others in place, nested in the check of the struct that points at
+them, since their types bound how deep they nest. A type counts as one that may lead back to itself
+also where it leads to a type without an [identity][layouts#the-same-type], or to more types than
+the check looks at, which are 32.
+
+A loop holds 32 pointees that wait for others. Where more wait, as the terms of a long sum do while
+the check goes down its first operand, the check takes one of few bytes at once, in a loop of its
+own. These loops nest as deep as the logarithm of the bytes, and each takes the stack that
+[`AIM_PARTS`] gives. The check fails at the bounds that [`Error::Limit`] states.
 
 In a `const`, Rust allows 128 frames of evaluation by default. A check stays within them, whatever
 the depth of the data, if:
 
-- the pointees that hold eager aims are of one type;
-- two values of that type fit in the 128 frames;
-- the value at the top is no deeper than such a value;
-- at most 32 of those pointees wait for others at once.
+- the pointees whose type may lead back to itself are of one type;
+- two values of that type fit in the 128 frames, with the calls that follow an aim of the second, or
+  three values where a shared aim is followed, since what it reaches is checked in a check of its
+  own;
+- the value at the top is no deeper than such a value, the pointees that nest in place included;
+- at most 32 of the pointees of that type wait for others at once.
 
-Otherwise it nests a loop for each type of pointee, or values in place, which may need a higher
-[`recursion_limit`]. Values nest in place up to [`AIM_PARTS`] parts of their layouts: the pointees of
-a type without an [identity][layouts#the-same-type], and those at the cursor, since they are within
-their struct and share no byte with the other pointees there. So the number of parts also limits how
-deep regions nest.
+Otherwise it nests a loop for each such type, or more values in place, which may need a higher
+[`recursion_limit`]. Two kinds of pointees nest in place although their type may lead back to
+itself: those of a type without an identity, and those at the cursor, since they are within their
+struct and share no byte with the other pointees there. They nest up to [`AIM_PARTS`] parts of their
+layouts. So the number of parts also limits how deep regions nest.
 
 ## The order of the pointees
 

@@ -170,11 +170,11 @@ answers for at a pointee that a shared aim reaches.
 
 A check visits the value at the top, then each pointee where the aim leads to it. It hands a pointee
 over to the loop of its type (`validate::run`, `validate::check_value`) if the pointee is claimed or
-within what a shared aim reaches, if its type has an identity, and if the pointees of its own eager
-aims hold eager aims too (`validate::nests`). It checks any other in place, nested in the check of
-the struct whose aim leads to it: one at the cursor, one of a type without an identity, and one
-whose pointees hold no eager aim. So the check of wide data, whose pointees hold no pointer, holds
-no code of the loops, and one that takes no loop holds no entry of one.
+within what a shared aim reaches, if its type has an identity, and if a value of that type may lead
+to another one through eager aims (`validate::cycles`, a constant that walks the types). It checks
+any other in place, nested in the check of the struct whose aim leads to it: one at the cursor, one
+of a type without an identity, and one whose type cannot lead back to itself. So the check of types
+without a cycle holds no code of the loops and no entry of one.
 
 The first pointee that waits starts the first loop (`validate::start`). In the value of a loop,
 every such pointee waits for a loop. The first waits in a register, the others in the 32 entries of
@@ -185,9 +185,10 @@ whatever the data, and as many again for each such check, which nest as deep as 
 bytes. The entries of a loop, 0.8 KiB on a target of 64 bits, are in the frame of `validate::start`,
 for the first loop, or of `validate::waits_below`, for one of another type: neither is ever inlined.
 
-What no loop takes nests in place, up to `AIM_PARTS` parts of the layouts (`Layout::parts`), and
-again from a value of each loop. `Error::Limit` is where it nests too deep. A pointee whose pointees
-hold no eager aim, or an empty slice, ends that recursion, so it takes no parts. The pointee of a
+What no loop takes nests in place. Where its type may lead back to itself, only the data bounds how
+deep, so it nests up to `AIM_PARTS` parts of the layouts (`Layout::parts`), and again from a value
+of each loop. `Error::Limit` is where it nests too deep. A pointee of any other type takes no parts,
+since its type nests once at most on a path, and neither does an empty slice. The pointee of a
 shared aim, in place or in a loop, is checked in a check of its own, with loops of its own, of any
 type. What a shared aim reaches stays in that check, so a check nests at most one other.
 
