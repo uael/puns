@@ -14,6 +14,12 @@ enum Twins {
   Neither,
 }
 
+/// The same in a `repr(C)` struct, where `rustc` takes the last one for a struct that is never
+/// unsized: it is farther from the start than the first is from the end.
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+struct Late(u8, bool, bool);
+
 /// Fields of different alignments: the tag has the alignment of the one that `rustc` puts first.
 #[derive(Pun, Clone, Copy)]
 enum Uneven {
@@ -49,6 +55,7 @@ fn main() {
   // A niche in a tuple, whose `bool` is either field.
   let _ = puns::try_pun::<[u8; 4], Option<(bool, u16)>>([0; 4]);
   let _ = puns::try_pun::<[u8; 2], Twins>([0; 2]);
+  let _ = puns::try_pun::<[u8; 3], Option<Late>>([0; 3]);
   let _ = puns::try_pun::<[u16; 3], Uneven>([0; 3]);
   // Whether `rustc` gives `Percent` a niche is not in its `Spec`.
   let _ = puns::try_pun::<[u8; 2], Option<Percent>>([0; 2]);
