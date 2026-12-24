@@ -1,94 +1,12 @@
 # Aims
 
-Binary formats point from one place of their bytes to another: a header gives the offset of a table,
-and the self-relative pointers of [`nearest`] store the distance from their own address to what they
-point at. An *aim* is the [rule][rules] of a struct that describes such a pointer, or a region of
-the struct's tail, and the value that it points at is its *pointee*. An aim says three things:
+Binary formats point from one place in their bytes to another. A file header gives the offset of a
+table, and a self-relative pointer, such as those of [`nearest`], gives the distance from its own
+address to what it points at. In `puns`, the [rule][rules] of a struct that describes such a pointer
+is an *aim*, and the value that it leads to is the aim's *pointee*. An aim can also describe a
+region of the struct's tail.
 
-- Where its pointee is: at a *stored place*, the struct's address plus an offset that an expression
-  over the struct gives, or at the *cursor* of the struct's tail, which moves to the end of each
-  pointee placed there.
-- How large the pointee is: what the pointee stores, a length that an expression gives, a size in
-  bytes, or the rest of the tail.
-- When the pointee is checked: with the struct (*eager*), or when it is read (*lazy*). A pointee at
-  a stored place is eager, since it may be anywhere in the bytes that hold the struct, which a
-  reference to the struct does not bound.
-
-The type of a pointee is a [`Pointee`], either a [`Pun`][trait-pun] type or a
-[`Thin<T, M>`][`Thin`], which stores before it the metadata of a pointer to `T` as an `M`, so that a
-pointer of one format points at any `T`. The derive declares aims with `pointer(..)` on a field and
-`regions(..)` on the last field ([Aims][macro@Pun#aims]), and the field of an eager aim is an
-[`InPlace<T>`][`InPlace`].
-
-## Checking an aim
-
-A check of a struct with an eager aim finds the pointee, aligned and whole, in the bytes it reads:
-those of [`from_bytes`], [`from_head`] and [`from_tail`], or the source of a `try_` function. It
-checks all of it, its own eager aims included. A check allocates nothing, and its time grows with
-the bytes, since pointees share no byte unless a shared aim reaches them ([The order of the
-pointees](#the-order-of-the-pointees)).
-
-A value that holds an eager aim exists only where its pointee was checked, so a safe method reads
-the pointee without a check ([Eager aims][soundness#eager-aims]). Only the same aim at the same
-place of the source, with a pointee of the same [identity][layouts#the-same-type], proves one, since
-that pointee was checked where the source was made. So a `Pair<O: Pun>` that points at a `Pair<O>`
-proves itself, but not with an unbounded `O`. A union holds no eager aim, since which field its
-bytes are would depend on pointees checked after it.
-
-### Bounds of a check
-
-A check nests the pointees of a type that points at itself in place, and hands the deeper ones to a
-loop for each type of pointee, so its stack does not grow with the depth of the data, and it fits
-an embedded target. It stops at the bounds of [`Error::Limit`]. In a `const`, Rust allows 128 frames
-of evaluation by default, and a check stays within them whatever the depth of the data if:
-
-- the pointees that hold eager aims are of one type;
-- two values of that type fit in the 128 frames;
-- the value at the top is no deeper than such a value.
-
-Otherwise it nests values in place, up to [`AIM_PARTS`] parts, which may need a higher
-[`recursion_limit`]. A pointee at the cursor is within its struct and shares no byte with the other
-pointees there, so regions nest as deep as the parts allow.
-
-## The order of the pointees
-
-The pointees of the aims at a stored place are in the *order of a copy*: depth first, each value
-before its pointees, the elements of a list in order. In a struct, the pointees of its fields' aims
-come first, in field order, then those of its own aims, in the order of their fields, since the
-fields are checked before the rules that read them. What a pointee stores before its value is
-checked first, so the pointee of an aim held there comes before the pointee that stores it.
-
-Each pointee, with what it stores before its value, starts at or after the end of every one before
-it, and of the value that the check reads (after it, or before it for [`from_tail`]), with any bytes
-between. So these pointees share no byte, and a cycle fails with [`Error::Validity`]. They form a
-tree, which [`aim_mut`] relies on: in bytes that one check accepted, a pointee is reached through
-its aim only, unless what a shared aim reaches overlaps it.
-
-An aim declared `shared` may lead anywhere in the bytes, to a pointee that other aims reach. What it
-reaches is checked once for each path, in a check of its own, since telling a second path from a
-second aim would take a memory of the bytes checked, which a check does not keep. So [`aim_mut`]
-does not compile for a shared aim, and a cycle through shared aims, or many paths to one pointee,
-end with [`Error::Limit`].
-
-## Regions
-
-A *region* is a named range of the last field of a struct, at the cursor, sized as
-[`regions`][macro@Pun#regions] says. A lazy region requires only that its size can be computed and
-that it fits in the tail, aligned for its type. A proof compares only the alignment of its type, and
-the type itself where the region stores its size.
-
-A struct may hold both regions and pointers, and so may the pointee of a region. The read of a
-region with a type checks it as [`from_bytes`] does. Since safe code may write the fields after the
-check, a lazy region that no longer fits is truncated, and one whose expression fails takes the rest
-of the field. The pointees of its eager aims are looked for within the struct, after the region
-unless the aim is shared, and each read is a check of its own, so the pointers of two regions may
-lead to one pointee, and a pointer of a region into a later region.
-
-## Reading a pointee
-
-The derive writes a method that reads the pointee of each named aim, and finds it as the check does.
-Unsafe code that owns the bytes writes a pointee with [`aim_mut`], and names the aim as [`AimOf`]
-says.
+This pointer leads to a `u32`, and stores its distance in an `i32`:
 
 ```rust
 use puns::{InPlace, Pun};
@@ -110,7 +28,154 @@ assert!(puns::from_head::<Ptr>(puns::as_bytes(&[8u32, 7])).is_err());
 assert!(puns::from_head::<Ptr>(puns::as_bytes(&[(-4i32).cast_unsigned(), 7])).is_err());
 ```
 
-[`tests/support/aims.rs`][support] declares a self-relative pointer this way, as `nearest` does.
+[`from_head`] checked the pointee with the pointer, so `pointee` is a safe method that checks
+nothing.
+
+An aim says three things about its pointee:
+
+- *Where it is.* The pointee is at a *stored place*, which is the struct's address plus an offset
+  that an expression over the struct gives, or at the *cursor* of the struct's tail, which moves to
+  the end of each pointee placed there.
+- *How large it is.* The size is what the pointee itself stores, a length that an expression gives,
+  a size in bytes, or the rest of the tail.
+- *When it is checked.* An *eager* aim is checked with the struct, and a *lazy* one when its pointee
+  is read. An aim at a stored place is always eager, because its pointee may lie outside the struct,
+  and a reference to the struct does not say which bytes around it may be read.
+
+The derive declares aims with `pointer(..)` on a field and `regions(..)` on the last field
+([Aims][macro@Pun#aims]). The field of an eager aim is an [`InPlace<T>`][`InPlace`], which no safe
+code can make. The type of a pointee is a [`Pointee`]: a [`Pun`][trait-pun] type, or a [`Thin<T,
+M>`][`Thin`], which is a `T` with the metadata of a pointer to it, such as the length of a slice,
+stored before it as an `M`. With `Thin`, a pointer of one format can point at any `T`.
+
+## Checking an aim
+
+The check of a struct with an eager aim also checks the pointee, and then the eager aims of that
+pointee, so one call checks a whole list or tree. Each pointee must be aligned for its type, and lie
+whole in the bytes that the check reads: those given to [`from_bytes`], [`from_head`] or
+[`from_tail`], or the source of a `try_` function. A check allocates nothing. Its time grows with
+the number of bytes, because two pointees share no byte unless a shared aim reaches them ([The order
+of the pointees](#the-order-of-the-pointees)).
+
+A value that holds an eager aim exists only where its pointee was checked, which is why a safe
+method can read the pointee without a check ([Eager aims][soundness#eager-aims]). It is also why
+only the same aim proves one: it must be at the same place of the source, with a pointee of the same
+[identity][layouts#the-same-type], since that pointee was checked where the source was made. So a
+`Pair<O: Pun>` that points at a `Pair<O>` proves itself, while one whose `O` has no bound does not.
+
+A union cannot hold an eager aim, because which of its fields the bytes are would depend on pointees
+that are checked after it.
+
+### Bounds of a check
+
+A list of a million elements may be a million pointees, each reached through the one before it. The
+stack of a check does not grow with that depth, so it fits an embedded target. Where a type points
+at itself, the check nests the first pointees in place, and hands the deeper ones to a loop for each
+type of pointee. It fails at the bounds that [`Error::Limit`] states.
+
+In a `const`, Rust allows 128 frames of evaluation by default. A check stays within them, whatever
+the depth of the data, if:
+
+- the pointees that hold eager aims are of one type;
+- two values of that type fit in the 128 frames;
+- the value at the top is no deeper than such a value.
+
+Otherwise it nests values in place, up to [`AIM_PARTS`] parts, which may need a higher
+[`recursion_limit`]. A pointee at the cursor always nests in place, since it is within its struct
+and shares no byte with the other pointees there, so the number of parts also limits how deep
+regions nest.
+
+## The order of the pointees
+
+A check must end on any bytes, even if pointers form a cycle, and it keeps no record of the bytes
+that it has checked. So the pointees at a stored place must follow an order, in which each one
+starts at or after the end of the one before it:
+
+```rust
+use puns::{InPlace, Pun};
+
+/// Two offsets from the start of the struct, each of a byte.
+#[derive(Pun)]
+#[repr(C)]
+struct Two {
+  #[pun(pointer(left: u8))]
+  left: InPlace<u8>,
+  #[pun(pointer(right: u8))]
+  right: InPlace<u8>,
+}
+
+let two = puns::from_head::<Two>(&[2, 3, 7, 9]).unwrap().0;
+assert_eq!((two.left(), two.right()), (&7, &9));
+// The pointee of `right` before that of `left`, then both at the same byte.
+assert!(puns::from_head::<Two>(&[3, 2, 7, 9]).is_err());
+assert!(puns::from_head::<Two>(&[2, 2, 7, 9]).is_err());
+```
+
+It is the *order of a copy*, that of a program that writes each value and then its pointees, depth
+first, with the elements of a list in order:
+
+- In a struct, the pointees of the aims within its fields come first, in field order. Those of its
+  own aims follow, in the order of their fields, since the fields are checked before the rules that
+  read them.
+- What a pointee stores before its value is checked first. So the pointee of an aim held there comes
+  before the pointee that stores it.
+- All of them come after the value that the check reads, or before it for [`from_tail`]. Other bytes
+  may lie between any two.
+
+So these pointees share no byte, and a cycle fails with [`Error::Validity`], since it leads back to
+bytes that come earlier. They form a tree, which [`aim_mut`] relies on: in bytes that one check
+accepted, a pointee is reached through its aim only, unless what a shared aim reaches overlaps it.
+
+An aim declared `shared` does not follow this order. It may lead anywhere in the bytes, to a pointee
+that other aims reach:
+
+```rust
+use puns::{InPlace, Pun};
+
+/// Where the lowest and the highest number are, which may be the same one.
+#[derive(Pun)]
+#[repr(C)]
+struct Bounds {
+  #[pun(pointer(shared low: u8))]
+  low: InPlace<u8>,
+  #[pun(pointer(shared high: u8))]
+  high: InPlace<u8>,
+}
+
+let bounds = puns::from_head::<Bounds>(&[2, 2, 7]).unwrap().0;
+assert_eq!((bounds.low(), bounds.high()), (&7, &7));
+```
+
+What a shared aim reaches is checked in a check of its own, once for each path that leads there,
+since the check has no record that would tell a second path from a second aim. So a cycle through
+shared aims, or many paths to one pointee, end with [`Error::Limit`], and [`aim_mut`] does not
+compile for a shared aim.
+
+## Regions
+
+A *region* is a named range of the last field of a struct, at the cursor, with the size that
+[`regions`][macro@Pun#regions] gives it. Regions are lazy unless they say `eager`. The check of the
+struct then requires only that the region's size can be computed, and that the region fits in the
+tail, aligned for its type. The bytes of a region with a type are checked at each read, as
+[`from_bytes`] checks bytes. So to prove a lazy region, the source needs one whose type has the same
+alignment, or the same type where the region stores its size.
+
+Safe code may write the fields after the check. A lazy region that no longer fits is then truncated,
+and one whose expression fails takes the rest of the field.
+
+A struct may hold both regions and pointers, and so may the pointee of a region. The pointees of a
+region's eager aims are looked for within the struct, after the region unless the aim is shared.
+Each read is a check of its own, so the pointers of two regions may lead to one pointee, and a
+pointer of a region into a later region.
+
+## Reading a pointee
+
+The derive writes a method that reads the pointee of each named aim, and finds it as the check does
+([Aims][macro@Pun#aims]). Unsafe code that owns the bytes can write a pointee with [`aim_mut`],
+which takes the aim as an [`AimOf`].
+
+[`tests/support/aims.rs`][support] declares self-relative pointers to values, slices and strings, as
+`nearest` does.
 
 [`nearest`]: https://docs.rs/nearest
 [support]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/tests/support/aims.rs

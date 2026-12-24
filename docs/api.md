@@ -1,17 +1,16 @@
 # The API
 
-Choose a function by what it reinterprets, a typed value or bytes, and by how much of it: the whole,
-the front or the back ([the table of functions][crate#going-further]). [`pun`], [`head`], [`tail`],
-their `_ref` and `_mut` forms, and [`as_bytes`] check nothing, and refuse a pair that needs a check.
-The `try_` and `from_` functions check at run time what the analysis leaves to them ([Proven,
+Choose a function by what it takes, a typed value or bytes, and by how much of it: the whole, the
+front or the back ([the table of functions][crate#going-further]). [`pun`], [`head`], [`tail`],
+their `_ref` and `_mut` forms, and [`as_bytes`] check nothing at run time, and refuse a pair that
+needs a check. The `try_` and `from_` functions check what the analysis leaves to them ([Proven,
 checked and refused][how_puns_decides#proven-checked-and-refused]).
 
 ## Reinterpreting a value
 
-For a typed value, [`pun_ref`] and [`pun_mut`] return a reference to the same bytes, and [`pun`] a
-copy. [`pun`], [`try_pun`], [`head`] and [`tail`] take and return values, and require both types
-to be `Copy`. Where some values of the source are not valid targets, the `try_` form checks them
-at run time:
+[`pun`] returns a copy of a value as another type, and [`pun_ref`] and [`pun_mut`] return a
+reference to the same bytes. Where some values of the source are not valid targets, the `try_` form
+of each checks them at run time:
 
 ```rust
 // Reinterpret an `f32` as its bits. A `u32` is a `char` only if it is a Unicode scalar value.
@@ -20,15 +19,14 @@ assert_eq!(puns::try_pun::<u32, char>(0xe9), Ok('é'));
 assert_eq!(puns::try_pun::<u32, char>(0xd800), Err(puns::Error::Validity { at: 0 }));
 ```
 
+[`pun`], [`try_pun`], [`head`] and [`tail`] take and return values, and require both types to be
+`Copy`.
+
 ## Reading bytes
 
 Read bytes from outside the program, such as a file or a packet, with the `from_` functions.
-[`from_bytes`], [`from_bytes_mut`] and [`as_bytes`] are `try_pun_ref::<[u8], D>`,
-`try_pun_mut::<[u8], D>` and `pun_ref::<S, [u8]>` with one type parameter, so that a literal such as
-`&[1, 0]` is not taken for an array of `i32`.
-
-[`from_head`] and [`from_head_mut`] take a value from the front of the bytes, of the length that the
-target's `size` or `len` rule gives, and return the bytes that follow:
+[`from_bytes`] reads all the bytes as one value. [`from_head`] takes a value from the front, of the
+length that the target's `size` or `len` rule gives, and returns it with the bytes that follow:
 
 ```rust
 use puns::Pun;
@@ -52,8 +50,8 @@ while let Ok((word, rest)) = puns::from_head::<Text>(stream) {
 assert_eq!((words, stream), (vec!["hello", "", "world"], &[0xff][..]));
 ```
 
-[`from_tail`] and [`from_tail_mut`] take a sized value from the end of the bytes, and return the
-bytes before it:
+[`from_tail`] takes a sized value from the end of the bytes, and returns it with the bytes before
+it:
 
 ```rust
 use puns::num::u32le;
@@ -64,18 +62,23 @@ let (data, checksum) = puns::from_tail::<u32le>(&file).unwrap();
 assert_eq!((data, checksum.get()), (&b"data"[..], 0x1234_5678));
 ```
 
-The `from_` functions check the size, and the address if the target's alignment is over 1, in the
-order that each function's page gives. Then they check the values and
+[`from_bytes_mut`], [`from_head_mut`] and [`from_tail_mut`] do the same through a `&mut`. A view has
+its own `from_bytes` and `from_head` ([Views][macro@Pun#views]).
+
+Each of these functions checks the size, and the address if the target's alignment is over 1, in the
+order that its page gives. It then checks the values and
 [requirements][how_puns_decides#requirements] that the bytes do not prove, and the pointees of the
-target's eager [aims], at any depth up to a bound ([Bounds of a check][aims#bounds-of-a-check]). A
-view has its own `from_bytes` and `from_head` ([Views][macro@Pun#views]).
+target's eager [aims], at any depth up to a bound ([Bounds of a check][aims#bounds-of-a-check]).
+
+[`from_bytes`], [`from_bytes_mut`] and [`as_bytes`] are `try_pun_ref::<[u8], D>`,
+`try_pun_mut::<[u8], D>` and `pun_ref::<S, [u8]>` with one type parameter, so that a literal such as
+`&[1, 0]` is not taken for an array of `i32`.
 
 ## Taking the front or the back
 
 [`head`], [`head_ref`] and [`head_mut`] take the first `size_of::<D>()` bytes of a typed value, and
-[`tail`], [`tail_ref`] and [`tail_mut`] the last. A slice target of [`head_ref`] or [`head_mut`]
-takes as many elements as fit instead. The functions of the back need a sized source and target.
-Each byte order keeps the low half of a number at one end:
+[`tail`], [`tail_ref`] and [`tail_mut`] the last. Each byte order keeps the low half of a number at
+one end:
 
 ```rust
 use puns::num::{u16be, u32be, u32le};
@@ -85,18 +88,17 @@ assert_eq!(puns::tail::<u32be, u16be>(0x1234_5678.into()).get(), 0x5678);
 assert_eq!(puns::head::<u32le, u8>(0x1234_5678.into()), 0x78);
 ```
 
-If the size of the front is in the bytes, or the front needs a check, use [`from_head`].
+If the target of [`head_ref`] or [`head_mut`] is a slice, it takes as many elements as fit. The
+functions of the back need a sized source and target. If the size of the front is in the bytes, or
+the front needs a check, use [`from_head`].
 
 ## Writing through `&mut`
 
-A function that returns a `&mut D` also needs every `D` written through it to leave a valid source
-([Writes leave a valid source](#writes-leave-a-valid-source)). The analysis compares what may be
-written through the `&mut D` with the source scalar by scalar, so such a write stays in each
-`#[pun(valid(..))]` range of the source. A rule is an expression on the whole struct, which this
-comparison does not read, so [`pun_mut`] and [`try_pun_mut`] let a write break a rule of the source,
-as a write to a field may. Where [`pun_mut`] is refused, take a `&mut` to only the bytes you write,
-with [`head_mut`] or [`tail_mut`]. A `&mut [u8; 4]` to this note could write a 2 over its `bool`,
-but a `&mut` to the last three bytes leaves the `bool` as it is:
+A `&mut [u8; 4]` to the note below could write a 2 over its `bool`. So a function that returns a
+`&mut D` also needs every `D` written through it to leave a valid source ([Writes leave a valid
+source](#writes-leave-a-valid-source)). Where [`pun_mut`] is refused for that reason, take a `&mut`
+to only the bytes that you write, with [`head_mut`] or [`tail_mut`]. One to the last three bytes
+leaves the `bool` as it is:
 
 ```rust
 use puns::Pun;
@@ -114,9 +116,14 @@ puns::tail_mut::<_, [u8; 3]>(&mut note).make_ascii_uppercase();
 assert_eq!((note.urgent, &note.text), (true, b"ABC"));
 ```
 
-Safe code may write any value to a field, so such a write can break any
+The analysis compares what may be written through the `&mut D` with the source scalar by scalar, so
+such a write also stays in each `#[pun(valid(..))]` range of the source. A rule is an expression on
+the whole struct, which this comparison does not read. So [`pun_mut`] and [`try_pun_mut`] let a
+write break a rule of the source, as a write to a field may.
+
+Safe code may write any value to a field, which can break any
 [requirement][how_puns_decides#requirements] of its struct, a `valid(..)` range included. The bytes
-that [`as_bytes`] returns then fail the check of [`from_bytes`], so check bytes again when they come
+that [`as_bytes`] returns then fail the check of [`from_bytes`]. Check bytes again when they come
 from code that may have written them:
 
 ```rust
@@ -141,19 +148,7 @@ assert!(puns::from_bytes::<Record>(puns::as_bytes(&*record)).is_err());
 ## In a constant
 
 Every function of `puns` and of the derive is a `const fn`, so a constant can check bytes while the
-program compiles. Match on the result, since `Result::unwrap` is not `const`, nor are the
-implementations of standard traits ([Limits of Rust][rust_version_and_targets#limits-of-rust]).
-
-A check of an address does not compile in a constant ([The address read as an
-integer][soundness#the-address-read-as-an-integer]), so a checked function compiles there only where
-no pointee of an eager aim in `D`, at any depth, has an alignment over 1, and:
-
-- [`try_pun_ref`] and [`try_pun_mut`] where `D` is no more aligned than `S`;
-- [`from_bytes`] and [`from_bytes_mut`] where `D` has an alignment of 1;
-- [`from_head`], [`from_head_mut`], [`from_tail`] and [`from_tail_mut`] where `D` has an alignment
-  of 1, or the bytes are too short for the sized part of `D`, which is checked before the address.
-
-A save of a game has an alignment of 1, so a constant can check it:
+program compiles. A save of a game that is part of the binary is checked by the build:
 
 ```rust
 use puns::{
@@ -207,18 +202,23 @@ let _ = NEW_GAME;
 error[E0080]: evaluation panicked: the built-in save is invalid
 ```
 
+Match on the result, as here, since `Result::unwrap` is not `const`. Nor are the implementations of
+standard traits ([Limits of Rust][rust_version_and_targets#limits-of-rust]).
+
+A constant cannot check an address ([The address read as an
+integer][soundness#the-address-read-as-an-integer]). A `Save` has an alignment of 1, so its address
+needs no check. In general, a checked function compiles in a constant only where no pointee of an
+eager aim in `D`, at any depth, has an alignment over 1, and:
+
+- [`try_pun_ref`] and [`try_pun_mut`] where `D` is no more aligned than `S`;
+- [`from_bytes`] and [`from_bytes_mut`] where `D` has an alignment of 1;
+- [`from_head`], [`from_head_mut`], [`from_tail`] and [`from_tail_mut`] where `D` has an alignment
+  of 1, or the bytes are too short for the sized part of `D`, which is checked before the address.
+
 ## Compile-time errors
 
-Most refusals are panics of `const` blocks in the generic functions of `puns` (error E0080), which
-`rustc` evaluates only when it generates code for an instance of the function. So `cargo build`
-reports them, but not `cargo check` or an editor, and a generic function that calls `puns` compiles
-until it is instantiated with a refused pun. Stable Rust cannot state these conditions as trait
-bounds, which `cargo check` would report, since that needs the unstable `generic_const_exprs`
-([Minimum Rust version][rust_version_and_targets#minimum-rust-version]). The derive reports its own
-errors ([Compile-time errors of the derive][macro@Pun#compile-time-errors]).
-
-Reinterpreting a struct with padding as bytes is a common mistake with `transmute`, which `puns`
-refuses:
+Reinterpreting a struct with padding as bytes is a common mistake with `transmute`. `puns` refuses
+it when it compiles the call:
 
 ```rust,compile_fail,E0080
 #[derive(puns::Pun)]
@@ -243,33 +243,47 @@ note: the above error was encountered while instantiating `fn pun_ref::<Header, 
   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 ```
 
-Where `u32` has alignment 4, byte 1 of the target is the first byte of padding after `kind`. The
-last note gives the line of the call, since each function evaluates its constant in its own body,
-for the types of that call. The lines between the message and that note can be skipped. An optimized
-build may inline the function before it evaluates the constant, and its error then names only the
-types, as in `Plan::<Header, [u8; 8]>`. A debug build, such as that of `cargo build`, names the
-line. The message names the byte of the target where the cause is, if it is at one byte. It names
-only the first cause that `puns` finds, in this order: an eager aim that the function cannot keep,
-the sizes, an unspecified layout, padding, no value of the source valid for the target, a check that
-the function cannot make, then the alignment. For a `&mut`, an eager aim of the source or the
-target, then what a write leaves, come last. So fixing one cause may reveal the next.
+The message names the byte of the target where the cause is, if it is at one byte. Where `u32` has
+alignment 4, byte 1 is the first byte of padding after `kind`. The last note gives the line of the
+call, and the lines between can be skipped. An optimized build may inline the function first, and
+its error then names only the types, as in `Plan::<Header, [u8; 8]>`. A debug build, such as that of
+`cargo build`, names the line.
+
+Most refusals are panics of `const` blocks in the generic functions of `puns` (error E0080), which
+`rustc` evaluates only when it generates code for an instance of the function. So `cargo build`
+reports them, but not `cargo check` or an editor, and a generic function that calls `puns` compiles
+until it is instantiated with a refused pun. Stable Rust cannot state these conditions as trait
+bounds, which `cargo check` would report, since that needs the unstable `generic_const_exprs`
+([Minimum Rust version][rust_version_and_targets#minimum-rust-version]). The derive reports its own
+errors ([Compile-time errors of the derive][macro@Pun#compile-time-errors]).
+
+The message names only the first cause that `puns` finds, so fixing one may reveal the next. It
+looks for them in this order: an eager aim that the function cannot keep, the sizes, an unspecified
+layout, padding, no value of the source valid for the target, a check that the function cannot make,
+then the alignment. For a `&mut`, an eager aim of the source or the target, then what a write
+leaves, come last.
 
 ## The conditions of the functions
 
 The page of each function lists, under "Compile-time errors", the conditions under which a call
-compiles. This section defines those that functions share, with their messages, except [layout
-independence][layouts#layout-independence] and [In a constant](#in-a-constant). The *covered bytes*
-are the bytes of a value of `S` that the target takes: all of them for a function of a whole value,
-the first or last for [`head`], [`tail`] and their forms.
+compiles. The sections below define the conditions that functions share, each with its messages and
+how to fix them. Two are elsewhere: [layout independence][layouts#layout-independence] and [In a
+constant](#in-a-constant). The *covered bytes* are the bytes of a value of `S` that the target
+takes: all of them for a function of a whole value, the first or the last for [`head`], [`tail`] and
+their forms.
 
 ### Sizes
 
-- *Same extent*: every value of `S` has an [extent][layouts#padding-and-extent] that a `D` can have.
-  For sized types, `size_of::<S>() == size_of::<D>()`.
-- *An extent in common*: some length of the slice of `S` gives it an extent that a `D` can have.
-  The check at run time tests that the value has such an extent, and that the `D` of that extent,
-  with any padding after its slice, fits in the value. For sized types,
+Between sized types, `S` and `D` have the same size, and for the functions of the front and the
+back, `D` is no larger than `S`. A type that ends with a slice has a size for each length, so its
+conditions are about its [extent][layouts#padding-and-extent]:
+
+- *Same extent*: every value of `S` has an extent that a `D` can have. For sized types,
   `size_of::<S>() == size_of::<D>()`.
+- *An extent in common*: some length of the slice of `S` gives it an extent that a `D` can have. The
+  check at run time tests that the value has such an extent, and that the `D` of that extent, with
+  any padding after its slice, fits in the value. For sized types, `size_of::<S>() ==
+  size_of::<D>()`.
 - *Room for the target*: every value of `S` has an extent at least that of the smallest `D`. For
   sized types, `size_of::<S>() >= size_of::<D>()`.
 - *Sized source and target*: `S` and `D` are sized, since where the last bytes of an unsized `S`
@@ -359,8 +373,8 @@ code:
 
 ### Alignment
 
-`D` needs no greater alignment than `S`, or the `try_` and `from_` functions check the address at
-run time. A `[u8; 4]` can be at any address, but a `u32` cannot:
+For a reference, `D` needs no greater alignment than `S`, or the `try_` and `from_` functions check
+the address at run time. A `[u8; 4]` can be at any address, but a `u32` cannot:
 
 ```rust,compile_fail,E0080
 let n: &u32 = puns::pun_ref(&[0u8; 4]);
@@ -371,8 +385,8 @@ cannot pun: the target has a greater alignment than the source.
 Use `try_pun_ref` or `try_pun_mut` to check the address at run time.
 ```
 
-[`pun`] copies, so the address does not matter. A [`num::u32le`] has an alignment of 1. Otherwise,
-[`try_pun_ref`] checks the address:
+There are three ways to fix it. [`pun`] copies the value, so the address does not matter. A
+[`num::u32le`] has an alignment of 1. Otherwise, [`try_pun_ref`] checks the address:
 
 ```rust
 use puns::num::u32le;
@@ -389,8 +403,8 @@ assert_eq!(puns::try_pun_ref::<[u8; 4], u32>(aligned), Ok(&0));
 assert_eq!(puns::try_pun_ref::<[u8; 4], u32>(shifted), Err(puns::Error::Alignment));
 ```
 
-The functions of the front and the back check no address, and their message suggests other
-functions, since the checked functions of a whole value do not take a part of the source:
+The functions of the front and the back check no address, and the checked functions of a whole value
+do not take a part of the source. So their message suggests other functions:
 
 ```rust,compile_fail,E0080
 let n: &u16 = puns::tail_ref(&[0u8; 4]);
@@ -409,8 +423,8 @@ assert_eq!(puns::tail::<[u8; 4], u16>([0, 0, 1, 0]), u16::from_ne_bytes([1, 0]))
 
 ### Initialized bytes
 
-Every byte that `D` requires initialized is initialized in the covered bytes of every value of `S`
-([the example above](#compile-time-errors)). To fix it, declare the padding as a field:
+Every byte that `D` requires initialized is initialized in the covered bytes of every value of `S`.
+To fix [the example above](#compile-time-errors), declare the padding as a field:
 
 ```rust
 #[derive(puns::Pun)]
@@ -470,6 +484,8 @@ Use a `try_*` function to check them at run time.
 This is at byte 0 of the target.
 ```
 
+Its `try_` form makes the check:
+
 ```rust
 assert_eq!(puns::try_pun_ref::<[u8; 4], str>(b"text"), Ok("text"));
 assert_eq!(puns::try_pun_ref::<[u8; 4], str>(&[0xff; 4]), Err(puns::Error::Validity { at: 0 }));
@@ -480,10 +496,9 @@ An eager aim is proven only by the same aim at a pointee of the same
 
 ### Accepted by a check
 
-Each [part][how_puns_decides#the-analysis] of `D` accepts what some value of `S` holds at its place:
-each scalar outside an enum or a union, some variant of each enum, and some field of each union. So
-a pair where no value of `S` is a valid `D` is refused. Rules are not solved, so `assert(a > 255)`
-on a `u8` compiles, and its check always fails. A byte that is always 2 is never a `bool`:
+A check that no value can pass is refused. Each [part][how_puns_decides#the-analysis] of `D` must
+accept what some value of `S` holds at its place: each scalar outside an enum or a union, some
+variant of each enum, and some field of each union. A byte that is always 2 is never a `bool`:
 
 ```rust,compile_fail,E0080
 let never = puns::try_pun::<puns::num::u8c<2>, bool>(Default::default());
@@ -494,11 +509,13 @@ cannot pun: no value of the source is valid for the target.
 This is at byte 0 of the target.
 ```
 
+Rules are not solved, so `assert(a > 255)` on a `u8` compiles, and its check always fails.
+
 ### Inhabited target
 
-`D` is [inhabited][layouts#uninhabited-types] if `S` is, and a pun gives the trailing slice of `D`
-no element without values, unless `S` ends with a slice of the same elements at the same place. An
-empty slice of such elements is a `D`, but no bytes are such an element. The message is that of
+`D` is [inhabited][layouts#uninhabited-types] if `S` is. A pun gives the trailing slice of `D` no
+element of an uninhabited type, unless `S` ends with a slice of the same elements at the same place.
+An empty slice of such elements is a `D`, but no bytes are such an element. The message is that of
 [Accepted by a check](#accepted-by-a-check).
 
 ### Writes leave a valid source
@@ -509,12 +526,7 @@ though not always its rules ([Writing through `&mut`](#writing-through-mut)):
 - For [`pun_mut`] and [`try_pun_mut`], every value of `D` is such an `S`, and initializes every byte
   that `S` requires initialized.
 - For [`head_mut`] and [`tail_mut`], every value of `D`, written over the covered bytes, leaves such
-  an `S`, whatever its other bytes hold. A struct of `S` with a rule that overlaps the covered bytes
-  lies within them, in no enum, with the same rules at the same place in `D`. Each enum of `S` lies
-  wholly within or wholly outside them, since its tag tells what its other bytes may hold. For
-  [`head_mut`], this holds whatever the length of the slice of `S`, and if the end of `D` may move
-  with it, `S` holds no enum with fields, union or `str`, since the end of `D` could fall within
-  one. A more precise analysis is [not done yet][not_yet].
+  an `S`, whatever its other bytes hold.
 - For [`from_bytes_mut`], [`from_head_mut`] and [`from_tail_mut`], every byte of `D` is initialized.
 
 A `&mut [u8]` to a `str` could write bytes that are not UTF-8:
@@ -536,7 +548,7 @@ let bytes: &[u8] = puns::pun_ref(text.as_str());
 assert_eq!(bytes, b"text");
 ```
 
-An enum gives this message too: a `&mut Drawing` to a `Shape` could write a `Nothing`, or a `Rect`
+An enum gives this message too. A `&mut Drawing` to a `Shape` could write a `Nothing`, or a `Rect`
 whose second field is not a `bool`:
 
 ```rust,compile_fail,E0080
@@ -581,9 +593,21 @@ let drawing: &Drawing = puns::pun_ref(&Shape::Rect(3, true));
 assert!(matches!(drawing, Drawing::Rect(3, 1)));
 ```
 
-A `&mut` to the first or last bytes is refused where it overlaps a struct that has a rule ("a struct
-of the source that has a rule (a size, a length, an assertion, a region) overlaps the bytes that the
-`&mut` covers, and a write could break the rule"). Take the struct whole, or only bytes outside it:
+[`head_mut`] and [`tail_mut`] write only a part of the source, which adds these conditions:
+
+- A struct of `S` with a rule that overlaps the covered bytes lies within them, in no enum, with the
+  same rules at the same place in `D`.
+- Each enum of `S` lies wholly within or wholly outside the covered bytes, since its tag tells what
+  its other bytes may hold. So does each union.
+- For [`head_mut`], all of this holds whatever the length of the slice of `S`. If the end of `D` may
+  move with it, `S` holds no enum with fields, union or `str`, since the end of `D` could fall
+  within one.
+
+A more precise analysis is [not done yet][not_yet].
+
+The message for a struct with a rule is "a struct of the source that has a rule (a size, a length,
+an assertion, a region) overlaps the bytes that the `&mut` covers, and a write could break the
+rule". Take the struct whole, or only bytes outside it:
 
 ```rust
 #[derive(puns::Pun)]
@@ -608,10 +632,10 @@ range.b = 9;
 assert_eq!((entry.range.b, entry.flags), (9, 7));
 ```
 
-It is also refused where it covers only a part of an enum ("an enum of the source is only partly
-covered by the `&mut`: what its tag says of the bytes on one side depends on the other", as in the
-example of [`head_mut`]), or of a union ("a union of the source is only partly covered by the
-`&mut`: the field that its bytes hold depends on the bytes on both sides"):
+For a part of an enum, the message is "an enum of the source is only partly covered by the `&mut`:
+what its tag says of the bytes on one side depends on the other", as in the example of [`head_mut`].
+For a part of a union, it is "a union of the source is only partly covered by the `&mut`: the field
+that its bytes hold depends on the bytes on both sides":
 
 ```rust,compile_fail,E0080
 use core::mem::MaybeUninit;
@@ -641,10 +665,9 @@ let mut shapes = [Shape::Rect(1, true), Shape::Circle { radius: 2 }];
 assert_eq!(shapes[0], Shape::Circle { radius: 5 });
 ```
 
-A `&mut` that covers only a part of a string is refused too ("a string of the source is only partly
-covered by the `&mut`: what is written must be valid with what follows it"), as is a slice target of
-[`head_mut`] that could end within one. This has no fix, since a write of other bytes could leave
-bytes that are not UTF-8:
+A part of a string is refused with "a string of the source is only partly covered by the `&mut`:
+what is written must be valid with what follows it", as is a slice target of [`head_mut`] that could
+end within one. This has no fix, since a write of other bytes could leave bytes that are not UTF-8:
 
 ```rust,compile_fail,E0080
 let text: &mut str = String::from("text").leak();
@@ -653,9 +676,9 @@ let _: &mut [[u8; 2]] = puns::head_mut(text);
 
 ### No eager aim
 
-`D` holds no eager [aim][aims], and for a `&mut`, nor does `S` ([Eager aims][soundness#eager-aims]).
-The functions of a value require `Copy`, which such a struct is not (E0277). A `&mut` gives this
-message:
+`D` holds no eager [aim][aims], and for a `&mut`, nor does `S`, since a write could move the aim
+away from its pointee ([Eager aims][soundness#eager-aims]). The functions of a value require `Copy`,
+which such a struct is not (E0277). A `&mut` gives this message:
 
 ```rust,compile_fail,E0080
 use puns::{InPlace, Pun};
@@ -679,7 +702,7 @@ Read the value with [`from_bytes`] or [`from_head`] instead, and write the point
 
 ### Bytes for a pointee
 
-If `D` holds an eager aim, every byte of `S` is initialized, since the check looks for its pointee
+If `D` holds an eager aim, every byte of `S` is initialized, since the check looks for the pointee
 there:
 
 ```rust,compile_fail,E0080
@@ -710,7 +733,7 @@ cannot pun: the target holds an eager aim, whose check reads its pointee in the 
 Check the bytes of the source instead, with `from_bytes` or `from_head`.
 ```
 
-Check bytes instead ([Reading a pointee][aims#reading-a-pointee]).
+Check bytes instead, as the example of [Aims][aims] does.
 
 [`aim_mut`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.aim_mut.html
 [`as_bytes`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.as_bytes.html
@@ -737,7 +760,6 @@ Check bytes instead ([Reading a pointee][aims#reading-a-pointee]).
 [macro@Pun#views]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#views
 [aims]: aims.md
 [aims#bounds-of-a-check]: aims.md#bounds-of-a-check
-[aims#reading-a-pointee]: aims.md#reading-a-pointee
 [crate#going-further]: ../README.md#going-further
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
