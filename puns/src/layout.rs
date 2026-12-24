@@ -1833,7 +1833,7 @@ impl Layout {
   }
 
   /// Returns whether the layout shows that every value is initialized bytes of a fixed size, so
-  /// that a value can be read as bytes.
+  /// that a value can be read as bytes. An enum is if each of its variants is, with its tag.
   #[must_use]
   pub const fn is_plain(&self) -> bool {
     !self.unsized_ && self.initialized()
@@ -3222,27 +3222,53 @@ impl Layout {
     }
   }
 
-  /// Returns whether every byte of every value, up to the end of its tail, is initialized. An enum
-  /// is not taken to be, even if all its variants are.
+  /// Returns whether every byte of every value, up to the end of its tail, is initialized.
   pub(crate) const fn initialized(&self) -> bool {
+    let no_tag = Field::new(0, &NO_TAG);
     match self.kind {
       Kind::Scalar(spec) => !spec.may_be_uninit(),
       Kind::Array(elem, _) | Kind::Slice(elem) => elem.initialized(),
       Kind::Pattern(_) => true,
-      Kind::Struct(fields, _) => {
-        // The fields are sorted by offset, so one that does not start where the bytes covered so far
-        // end leaves a hole before it.
-        let (mut i, mut covered) = (0, 0);
-        while i < fields.len() {
-          if fields[i].offset != covered || !fields[i].layout.initialized() {
+      Kind::Struct(fields, _) => self.covered(fields, &no_tag),
+      // The bytes of a union are those of any of its fields, or of none.
+      Kind::Enum(layout) if layout.union => false,
+      Kind::Enum(layout) => {
+        let mut i = 0;
+        while i < layout.variants.len() {
+          let variant = &layout.variants[i];
+          // A value of the variant that holds the tag has it in its fields, and any other one next to
+          // them.
+          let tag = if variant.holds_tag { &no_tag } else { &layout.tag };
+          if variant.may_exist() && !self.covered(variant.fields(), tag) {
             return false;
           }
-          covered += fields[i].layout.size;
           i += 1;
         }
-        covered == self.size
+        true
       }
-      Kind::Enum(_) => false,
+    }
+  }
+
+  /// Returns whether `fields`, sorted by offset, and `tag` leave no byte of the layout uncovered,
+  /// and every byte of the fields is initialized. The tag of a value always is.
+  const fn covered(&self, fields: &[Field], tag: &Field) -> bool {
+    // A part that does not start where the bytes covered so far end leaves a hole before it.
+    let (mut i, mut covered) = (0, 0);
+    loop {
+      if covered == tag.offset {
+        covered += tag.layout.size;
+      }
+      if i == fields.len() {
+        return covered == self.size;
+      }
+      let field = &fields[i];
+      if field.layout.size > 0 {
+        if field.offset != covered || !field.layout.initialized() {
+          return false;
+        }
+        covered += field.layout.size;
+      }
+      i += 1;
     }
   }
 

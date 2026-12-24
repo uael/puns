@@ -1,5 +1,7 @@
 //! Tests enums with fields, whose layout a primitive representation, `repr(C)` or both specify.
 
+use core::num::NonZero;
+
 use puns::{
   Error, Pun,
   num::{u8in, u16le},
@@ -433,4 +435,70 @@ fn what_an_enum_of_no_byte_requires_is_checked() {
   assert_eq!(puns::from_bytes::<Result<core::convert::Infallible, Unmet>>(&[]).map(|_| ()), at(0));
   assert_eq!(puns::from_bytes::<After<HoldsUnmet>>(&[7]).map(|_| ()), at(1));
   assert_eq!(puns::try_pun_ref::<[u8; 1], After<UnionUnmet>>(&[7]).map(|_| ()), at(1));
+}
+
+/// Which enums are plain: those of which no value leaves a byte uninitialized. Each byte of a value
+/// of a plain one is read, which Miri refuses where the value leaves it uninitialized.
+#[test]
+fn an_enum_whose_values_cover_its_bytes_is_plain() {
+  #[derive(Pun, Clone, Copy)]
+  #[repr(u8)]
+  enum Bytes {
+    A(u8),
+    B(u8),
+  }
+
+  #[derive(Pun, Clone, Copy)]
+  #[repr(u8)]
+  enum Uneven {
+    Short(u8),
+    Long(u16),
+    None,
+  }
+
+  #[derive(Pun, Clone, Copy)]
+  #[repr(C, u32)]
+  enum Words {
+    A(u32),
+    B([u16; 2]),
+  }
+
+  #[derive(Pun, Clone, Copy)]
+  #[repr(C)]
+  struct Holder {
+    some: Option<NonZero<u16>>,
+    byte: Bytes,
+  }
+
+  /// Reads each byte of each value if the type is plain, and returns whether it is.
+  fn plain<T: Pun + Copy>(values: &[T]) -> bool {
+    if !T::LAYOUT.is_plain() {
+      return false;
+    }
+    // SAFETY: Every value of `T` is `size_of::<T>()` initialized bytes, as its layout says, which is
+    // what this tests.
+    let bytes = unsafe {
+      core::slice::from_raw_parts(values.as_ptr().cast::<u8>(), size_of_val::<[T]>(values))
+    };
+    core::hint::black_box(bytes.iter().fold(0, |sum: u8, &byte| sum.wrapping_add(byte)));
+    true
+  }
+
+  assert!(plain(&[None, Some(false), Some(true)]));
+  assert!(plain(&[None, NonZero::new(1u32)]));
+  assert!(plain(&[None, Some(None), Some(Some(true))]));
+  assert!(plain(&[Bytes::A(1), Bytes::B(2)]));
+  assert!(plain(&[[Bytes::A(1), Bytes::B(2)]]));
+  assert!(plain(&[Words::A(1), Words::B([1, 2])]));
+  assert!(plain(&[
+    Holder { some: None, byte: Bytes::A(1) },
+    Holder { some: NonZero::new(1), byte: Bytes::B(1) }
+  ]));
+  assert!(plain::<core::convert::Infallible>(&[]));
+
+  // The value is uninitialized where there is none, or shorter than the longest.
+  assert!(!plain(&[None, Some(1u8)]));
+  assert!(!plain(&[Uneven::Short(1), Uneven::Long(1), Uneven::None]));
+  assert!(!plain(&[None, Some([true, false])]));
+  assert!(!plain(&[None, NonZero::new(1u32).map(|word| (word, 1u32))]));
 }
