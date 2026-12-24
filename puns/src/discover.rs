@@ -7,7 +7,7 @@
 //! fields by matching on it. [`discover`] finds the rest by experiments, most of which change bytes
 //! of a copy of a sample and read its variant with `mem::discriminant`. Every conclusion is
 //! observed or verified, and a wrong one refuses the enum or fails the build. Their number grows
-//! with the variants and the candidate niches, not with the size of the fields.
+//! with the variants and the scalars that may hold a niche, not with the size of the fields.
 //!
 //! # Cases
 //!
@@ -20,9 +20,9 @@
 //!   variant, since `rustc` widens the tag to them, read as an integer of native byte order.
 //!   `enum { A(u16), B(u32) }` has a tag of 2 bytes whose high byte is 0. These bytes are read in
 //!   every sample, so the tag is exact on either byte order.
-//! - **A niche**, where some field starts at 0: a restricted scalar ([`Candidates`]) of one
-//!   variant, the *dataful* one, that no field of another variant covers. The scalars of every
-//!   variant are tried, those of the largest first.
+//! - **A niche**, where some field starts at 0: a scalar of one variant, the *dataful* one, that its
+//!   type restricts and that no field of another variant covers ([`try_niches`]). The scalars of
+//!   every variant are tried, those of the largest first.
 //!
 //! Any other layout is refused, and the result is checked against the size and the alignment of
 //! the enum (`Layout::enumeration`). A variant that holds a union none of whose fields has values
@@ -533,10 +533,6 @@ const unsafe fn read<E>(sample: &MaybeUninit<E>, offset: usize, len: usize) -> u
 /// The call must be evaluated at compile time, in a `const` item or block, since the experiments
 /// read bytes that may be uninitialized and the variants of values whose tags may be invalid, which
 /// is undefined behavior at run time.
-#[expect(
-  clippy::many_single_char_names,
-  reason = "`v`, `u` and `d` are variants, `i` and `c` fields and candidates, by their index"
-)]
 pub const unsafe fn discover<E, const V: usize>(
   samples: &[MaybeUninit<E>; V],
   fields: &[&[Field]; V],
@@ -652,25 +648,11 @@ pub const unsafe fn discover<E, const V: usize>(
     }
     let (these, mut i) = (fields[d], 0);
     while i < these.len() {
-      let mut candidates = Candidates::NEW;
-      candidates.collect(these[i].layout, these[i].offset);
-      let mut c = 0;
-      while c < candidates.len {
-        let (offset, len, known) = candidates.list[c];
-        c += 1;
-        let mut free = true;
-        let mut u = 0;
-        while u < V {
-          if u != d && desc.inhabited[u] && covers(fields[u], offset, len) {
-            free = false;
-          }
-          u += 1;
-        }
-        // SAFETY: `discover` is evaluated at compile time, by contract on the caller, so this
-        // call is too.
-        if free && unsafe { try_tag(&mut desc, samples, fields, (offset, len, known), d) } {
-          return desc;
-        }
+      let field = (these[i].layout, these[i].offset);
+      // SAFETY: `discover` is evaluated at compile time, by contract on the caller, so this call is
+      // too.
+      if unsafe { try_niches(&mut desc, samples, fields, field, d) } {
+        return desc;
       }
       i += 1;
     }
@@ -824,63 +806,83 @@ const unsafe fn try_tag<E, const V: usize>(
   true
 }
 
-/// The scalars of a field that may hold a niche: those that its type restricts, not a `valid(..)`,
-/// which safe code can break, each with its values if they are known as a tag is read.
-struct Candidates {
-  list: [Candidate; 16],
-  len: usize,
-}
-
-/// The offset and the size of a scalar, and its values if they are known as a tag is read.
-type Candidate = (usize, usize, Option<&'static [(u128, u128)]>);
-
-impl Candidates {
-  const NEW: Self = Self { list: [(0, 0, None); 16], len: 0 };
-
-  /// Adds the scalar `spec` at `offset`, if there is room and it is 1 to 16 bytes, with its values
-  /// known as a tag is read if it is one byte, or of native byte order.
-  const fn push(&mut self, offset: usize, spec: Spec) {
-    if self.len < self.list.len() && spec.size > 0 && spec.size <= 16 {
-      let native = spec.size == 1 || spec.endian.equals(Endian::NATIVE);
-      let known = match spec.known {
-        Valid::In(ranges) if native => Some(ranges),
-        _ => None,
-      };
-      self.list[self.len] = (offset, spec.size, known);
-      self.len += 1;
+/// Looks for the tag in the scalars of `layout`, at `base` in the fields of the variant `dataful`,
+/// where a niche may be. Returns whether one of them holds it, and fills `desc` if so ([`try_tag`]).
+///
+/// A niche is in a scalar that its type restricts, or in the tag of an enum. `valid(..)` makes none,
+/// since safe code can break it: a field that it restricts counts with the values that its type
+/// guarantees ([`Spec::known`](crate::layout::Spec)). A scalar that shares a byte with a field of
+/// another variant that has values holds no niche.
+///
+/// # Safety
+///
+/// The requirements of [`discover`].
+const unsafe fn try_niches<E, const V: usize>(
+  desc: &mut Desc<V>,
+  samples: &[MaybeUninit<E>; V],
+  fields: &[&[Field]; V],
+  (layout, base): (&'static Layout, usize),
+  dataful: usize,
+) -> bool {
+  let (offset, spec) = match layout.kind {
+    Kind::Scalar(spec) => match spec.known {
+      Valid::In(_) => (base, spec),
+      _ => return false,
+    },
+    // `rustc` takes the niche of the first element.
+    Kind::Array(elem, len) => {
+      // SAFETY: `try_niches` is evaluated at compile time, by contract on the caller, so this call
+      // is too.
+      return len > 0 && unsafe { try_niches(desc, samples, fields, (elem, base), dataful) };
     }
-  }
-
-  /// Adds the candidates of `layout`, at `base`: its restricted scalars, the first element of an
-  /// array, the fields of a struct that `valid(..)` does not restrict, and the tags of enums.
-  const fn collect(&mut self, layout: &'static Layout, base: usize) {
-    match layout.kind {
-      Kind::Scalar(spec) => {
-        if matches!(spec.known, Valid::In(_)) {
-          self.push(base, spec);
+    Kind::Struct(these, _) => {
+      let mut i = 0;
+      while i < these.len() {
+        let field = (these[i].layout, base + these[i].offset);
+        // SAFETY: `try_niches` is evaluated at compile time, by contract on the caller, so this
+        // call is too.
+        if unsafe { try_niches(desc, samples, fields, field, dataful) } {
+          return true;
         }
+        i += 1;
       }
-      // `rustc` takes the niche of the first element.
-      Kind::Array(elem, len) => {
-        if len > 0 {
-          self.collect(elem, base);
-        }
-      }
-      Kind::Struct(fields, _) => {
-        let mut i = 0;
-        while i < fields.len() {
-          if !fields[i].restricted {
-            self.collect(fields[i].layout, base + fields[i].offset);
+      return false;
+    }
+    Kind::Enum(inner) => {
+      let Kind::Scalar(tag) = inner.tag.layout.kind else { return false };
+      if tag.size == 0 && !inner.union {
+        // No tag: the one variant that has values, if there is one, is the enum.
+        let mut v = 0;
+        while v < inner.variants.len() {
+          if inner.variants[v].is_present() {
+            let variant = (inner.variants[v].layout, base);
+            // SAFETY: `try_niches` is evaluated at compile time, by contract on the caller, so this
+            // call is too.
+            return unsafe { try_niches(desc, samples, fields, variant, dataful) };
           }
-          i += 1;
+          v += 1;
         }
       }
-      Kind::Enum(layout) => {
-        if let Kind::Scalar(spec) = layout.tag.layout.kind {
-          self.push(base + layout.tag.offset, spec);
-        }
-      }
-      Kind::Slice(_) | Kind::Pattern(_) => {}
+      (base + inner.tag.offset, tag)
     }
+    Kind::Slice(_) | Kind::Pattern(_) => return false,
+  };
+  if spec.size == 0 || spec.size > 16 {
+    return false;
   }
+  let mut v = 0;
+  while v < V {
+    if v != dataful && desc.inhabited[v] && covers(fields[v], offset, spec.size) {
+      return false;
+    }
+    v += 1;
+  }
+  // The values are known as the tag is read, in the byte order of the target.
+  let known = match spec.known {
+    Valid::In(ranges) if spec.size == 1 || spec.endian.equals(Endian::NATIVE) => Some(ranges),
+    _ => None,
+  };
+  // SAFETY: `try_niches` is evaluated at compile time, by contract on the caller, so this call is
+  // too.
+  unsafe { try_tag(desc, samples, fields, (offset, spec.size, known), dataful) }
 }
