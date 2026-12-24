@@ -602,12 +602,22 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
     off: InPlace<u8>,
   }
 
-  /// A region that holds a pointer.
+  /// A pointer, then a region of 1 byte that holds one.
   #[derive(Pun)]
   #[repr(C)]
-  struct Region {
-    #[pun(regions(eager: To = 1))]
-    data: InPlace<[u8; 1]>,
+  struct ToAndRegion {
+    to: To,
+    #[pun(len = 1, regions(eager region: To = 1, rest))]
+    data: InPlace<[u8]>,
+  }
+
+  /// The same region, after a byte.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct OnlyRegion {
+    byte: u8,
+    #[pun(len = 1, regions(eager region: To = 1, rest))]
+    data: InPlace<[u8]>,
   }
 
   #[derive(Pun)]
@@ -625,8 +635,6 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
   type Both = Parts<To, To>;
   type First = Parts<To, u8>;
   type Second = Parts<u8, To>;
-  type RegionAndTo = Parts<Region, To>;
-  type OnlyRegion = Parts<Region, u8>;
   type ToAndMaybe = Parts<To, Maybe>;
   type ToAndBytes = Parts<To, [u8; 2]>;
   type MaybeAndTo = Parts<Maybe, To>;
@@ -651,8 +659,8 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
           2
         };
         let got = match View::from_head(&bytes) {
-          Ok((View::One(Parts(..)), _)) => 0,
-          Ok((View::Base(Parts(..)), _)) => 1,
+          Ok((View::One($one { .. }), _)) => 0,
+          Ok((View::Base($base { .. }), _)) => 1,
           Err(_) => 2,
         };
         assert_eq!(got, expected, "{}, {bytes:?}", stringify!($one));
@@ -663,7 +671,7 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
   }
   view!(Both First);
   view!(Both Second);
-  view!(RegionAndTo OnlyRegion);
+  view!(ToAndRegion OnlyRegion);
   view!(ToAndMaybe ToAndBytes);
   view!(MaybeAndTo OnlyMaybe);
 }
