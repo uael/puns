@@ -3481,37 +3481,50 @@ impl Layout {
 
   /// Returns whether the struct `self` has the rule `r` of the struct `other`, of the same extent
   /// ([`Layout::same_extent`]), as the same function of its bytes: the same rule
-  /// ([`Rule::equals`]), and, for an aim at the cursor, after the same aims at the cursor, which
-  /// place it. A rule of any other kind does not depend on the other rules.
+  /// ([`Rule::equals`]).
+  ///
+  /// An aim that is not shared depends on those before it: they place an aim at the cursor, and the
+  /// pointees of a value are in the order of its aims and share no byte. So all of them up to `r`
+  /// are found in `self`, each as another aim, in the same order, and no aim at the cursor of `self`
+  /// comes before one that `other` has without it. A field with the extent of `other` may hold aims
+  /// that the same ones prove, so there `other` is proven only by its own type.
   pub(crate) const fn has_rule(&self, other: &Layout, r: usize) -> bool {
     let (mine, theirs) = (self.rules(), other.rules());
-    let mut i = 0;
-    if !theirs[r].at_cursor() {
-      while i < mine.len() {
-        if mine[i].equals(&theirs[r]) {
-          return true;
+    let ordered = theirs[r].is_ordered();
+    if ordered && other.wraps_eager_aims() {
+      return false;
+    }
+    let (mut i, mut j, mut moved) = (0, if ordered { 0 } else { r }, false);
+    while j <= r {
+      if !ordered || theirs[j].is_ordered() {
+        while i < mine.len() && !mine[i].equals(&theirs[j]) {
+          moved |= mine[i].at_cursor();
+          i += 1;
+        }
+        if i == mine.len() || moved && theirs[j].at_cursor() {
+          return false;
         }
         i += 1;
       }
-      return false;
+      j += 1;
     }
-    // The aims at the cursor of each, in order, up to the rule.
-    let mut j = 0;
-    loop {
-      while !theirs[j].at_cursor() {
-        j += 1;
-      }
-      while i < mine.len() && !mine[i].at_cursor() {
-        i += 1;
-      }
-      if i == mine.len() || !mine[i].equals(&theirs[j]) {
-        return false;
-      }
-      if j == r {
+    true
+  }
+
+  /// Returns whether a field of the struct has as many bytes as the struct and holds an eager aim.
+  const fn wraps_eager_aims(&self) -> bool {
+    let Kind::Struct(fields, _) = self.kind else {
+      return false;
+    };
+    let mut i = 0;
+    while i < fields.len() {
+      let field = fields[i].layout;
+      if field.size == self.size && field.unsized_ == self.unsized_ && field.holds_eager_aims() {
         return true;
       }
-      (i, j) = (i + 1, j + 1);
+      i += 1;
     }
+    false
   }
 
   /// Returns whether two layouts require and guarantee the same values at the same places. Their
@@ -5076,6 +5089,21 @@ impl Rule {
 
   pub(crate) const fn at_cursor(&self) -> bool {
     matches!(self, Rule::Aim(Aim { start: Start::Next(_), .. }))
+  }
+
+  /// Returns whether the rule is an aim whose pointee a check claims, or holds what it claims: an
+  /// eager one that is not shared.
+  pub(crate) const fn claims(&self) -> bool {
+    match self.aim() {
+      Some(aim) => matches!(aim.check(), Check::Eager) && !aim.shared,
+      None => false,
+    }
+  }
+
+  /// Returns whether the rule is an aim whose place among the others counts: one at the cursor,
+  /// which places the next one, or one that claims ([`Rule::claims`]).
+  const fn is_ordered(&self) -> bool {
+    self.at_cursor() || self.claims()
   }
 
   pub(crate) const fn reads_bytes(&self) -> bool {

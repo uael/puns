@@ -5,6 +5,7 @@
 //! [`pun_ref`]: pun_ref
 //! [`try_pun_ref`]: try_pun_ref
 //! [aims]: super::aims
+//! [aims#checking-an-aim]: super::aims#checking-an-aim
 //! [aims#regions]: super::aims#regions
 //! [api#compile-time-errors]: super::api#compile-time-errors
 //! [crate]: crate

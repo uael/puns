@@ -156,7 +156,8 @@ assert_eq!((pair.a, pair.b), (1, 5));
 
 Without the `unstable` feature, the two structs must also be of the same type, or have layouts that
 Rust specifies. An aim at the [cursor][aims] is proven only if the aims at the cursor before it are
-the same in both structs, since they decide where it is.
+the same in both structs, since they decide where it is. Eager aims are proven in the order that the
+target has them, each by a separate aim of the source ([Checking an aim][aims#checking-an-aim]).
 
 ## The analysis
 
@@ -209,6 +210,7 @@ The bounds of rules are in [Limits of the evaluator][rules#limits-of-the-evaluat
 [num::u8in]: https://docs.rs/puns/0.3.0-beta.4/puns/num/struct.u8in.html
 [properly aligned]: https://doc.rust-lang.org/1.99.0/core/ptr/index.html#alignment
 [aims]: aims.md
+[aims#checking-an-aim]: aims.md#checking-an-aim
 [aims#regions]: aims.md#regions
 [api#compile-time-errors]: api.md#compile-time-errors
 [layouts]: layouts.md

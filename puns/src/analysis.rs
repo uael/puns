@@ -34,7 +34,7 @@
 //! # What a check reads
 //!
 //! A proven part is still checked where it [shares a
-//! check](crate::reference::how_puns_decides#parts-that-share-a-check), where a source pattern
+//! check](crate::reference::how_puns_decides#proven-checked-and-refused), where a source pattern
 //! lies under something that is not one, which marks every leaf, and past the capacity of
 //! [`Marks`]. So each proof records whether such a check would read a byte that may be
 //! uninitialized in the source ([`Relation::unreadable`]), and a leaf both marked and unreadable is
@@ -612,9 +612,20 @@ impl Relation {
     }
   }
 
-  /// Records the first unreadable byte as `uninit` if a marked leaf must not be read. It is the
-  /// last step of an analysis, since a leaf may be marked until then.
-  const fn settle(&mut self) {
+  /// Marks every aim of `target` that claims a pointee if one of them is marked, then records the
+  /// first unreadable byte as `uninit` if a marked leaf must not be read. It is the last step of an
+  /// analysis, since a leaf may be marked until then.
+  ///
+  /// The claims of one check keep its pointees apart, so a check makes all of them or none: the
+  /// pointee of an aim that is proven could share its bytes with one that is checked.
+  const fn settle(&mut self, target: &Layout) {
+    if self.partial.is_some() {
+      let mut claims = Marks::NONE;
+      mark_claims(target, 0, &mut claims);
+      if self.marks.meets(&claims) {
+        self.marks = self.marks.union(&claims);
+      }
+    }
     if let Some(pos) = self.unreadable_at
       && self.marks.meets(&self.unreadable)
     {
@@ -2099,7 +2110,14 @@ const fn mark_rules(
       }
       let mut i = 0;
       while i < fields.len() {
-        mark_rules(source, fields[i].layout, base + fields[i].offset, leaf + fields[i].leaf, out);
+        let (field, at, first) = (fields[i].layout, base + fields[i].offset, leaf + fields[i].leaf);
+        // Several values of no byte may be at one place, where one aim of the source would prove
+        // an aim of each.
+        if field.size == 0 && field.holds_eager_aims() {
+          mark_all_rules(field, at, first, out);
+        } else {
+          mark_rules(source, field, at, first, out);
+        }
         i += 1;
       }
     }
@@ -2136,6 +2154,34 @@ const fn mark_all_rules(target: &'static Layout, base: usize, leaf: usize, out: 
     }
     Kind::Array(elem, _) | Kind::Slice(elem) => mark_all_rules(elem, base, leaf, out),
     Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => {}
+  }
+}
+
+/// Adds to `claims` the leaves of `target`, whose first one is `leaf`, whose check may claim
+/// pointees: the aims that do ([`Rule::claims`]), and the enums that hold one.
+const fn mark_claims(target: &Layout, leaf: usize, claims: &mut Marks) {
+  match target.kind {
+    Kind::Struct(fields, rules) => {
+      let mut r = 0;
+      while r < rules.len() {
+        if rules[r].claims() {
+          claims.set(leaf + target.rule_leaf(r));
+        }
+        r += 1;
+      }
+      let mut i = 0;
+      while i < fields.len() {
+        mark_claims(fields[i].layout, leaf + fields[i].leaf, claims);
+        i += 1;
+      }
+    }
+    Kind::Array(elem, _) | Kind::Slice(elem) => mark_claims(elem, leaf, claims),
+    Kind::Enum(_) => {
+      if target.holds_eager_aims() {
+        claims.set(leaf);
+      }
+    }
+    Kind::Scalar(_) | Kind::Pattern(_) => {}
   }
 }
 
@@ -2667,7 +2713,7 @@ pub const fn analyze(a: &'static Layout, b: &'static Layout) -> Analysis {
   if !hopeless {
     mark_rules(a, b, 0, 0, &mut relation);
     unreadable_rules(a, 0, b, 0, 0, fit.end, &Known::NONE, &mut relation);
-    relation.settle();
+    relation.settle(b);
     if let Some(pos) = reads_moved(a, 0, b, 0, 0, &relation.marks, 0, fit.end, None) {
       relation.unspecified(pos);
     }
@@ -2701,7 +2747,7 @@ pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   let mut relation = relate_at(a, 0, b, shift, shift, a.size, Checked::Marked);
   mark_rules(a, b, shift, 0, &mut relation);
   unreadable_rules(a, 0, b, shift, 0, a.size, &Known::NONE, &mut relation);
-  relation.settle();
+  relation.settle(b);
   if let Some(pos) = reads_moved(a, 0, b, shift, 0, &relation.marks, shift, a.size, None) {
     relation.unspecified(pos);
   }

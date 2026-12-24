@@ -60,8 +60,11 @@ of the pointees](#the-order-of-the-pointees)).
 A value that holds an eager aim exists only where its pointee was checked, which is why a safe
 method can read the pointee without a check ([Eager aims][soundness#eager-aims]). It is also why
 only the same aim proves one: it must be at the same place of the source, with a pointee of the same
-[identity][layouts#the-same-type], since that pointee was checked where the source was made. So a
-`Pair<O: Pun>` that points at a `Pair<O>` proves itself, while one whose `O` has no bound does not.
+[identity][layouts#the-same-type], since that pointee was checked where the source was made. The
+source must also hold the target's eager aims in the same order, a separate one for each, since [the
+order of the pointees](#the-order-of-the-pointees) is part of what was checked. If one of them is
+left to a check, that check follows all of them. So a `Pair<O: Pun>` that points at a `Pair<O>`
+proves itself, while one whose `O` has no bound does not.
 
 A union cannot hold an eager aim, because which of its fields the bytes are would depend on pointees
 that are checked after it.

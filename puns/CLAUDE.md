@@ -57,8 +57,11 @@ The other invariants that cross modules are in the chapters that the first secti
   type that its bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed` returns
   the layout that the experiments found, never the predicted one.
 - Each rule of a struct is a leaf of its own (`Layout::rule_leaf`), proven by the same rule of a
-  struct of the same extent at the same place, after the same aims at the cursor if it is one, and
-  checked on its own otherwise.
+  struct of the same extent at the same place, and checked on its own otherwise. The aims at the
+  cursor and those that claim a pointee are proven in their order, each by a separate one
+  (`Layout::has_rule`), and those that claim are checked all together or not at all
+  (`Relation::settle`). `puns-model/tests/proven_aims.rs` compares each such proof with the check of
+  the target.
 - An identity (`layout::Id`, `Pun::ID`) is defined in [The same
   type](../docs/layouts.md#the-same-type), with its two uses and the types that have one. What the
   derive makes it of, and where it cannot make one, is in the crate docs of `puns-derive`. The
