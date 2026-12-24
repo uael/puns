@@ -904,7 +904,7 @@ seeds::Tagged -> seeds::Kept: -+--+-------
 seeds::Tagged -> core::option::Option<bool>: -+--+-------
 seeds::Tagged -> core::option::Option<core::num::nonzero::NonZero<u16>>: +++--+---+--
 seeds::Tagged -> core::result::Result<core::num::nonzero::NonZero<u8>, ()>: -+--+----++-
-seeds::Tagged -> seeds::Aimed: ------------
+seeds::Tagged -> seeds::Aimed: -----+------
 seeds::Tagged -> seeds::HoldsAim: ------------
 seeds::Tagged -> seeds::Framed: ------------
 seeds::Tagged -> seeds::HoldsRegions: ------------
@@ -1044,7 +1044,7 @@ core::option::Option<core::num::nonzero::NonZero<u16>> -> seeds::Kept: ---------
 core::option::Option<core::num::nonzero::NonZero<u16>> -> core::option::Option<bool>: ------------
 core::option::Option<core::num::nonzero::NonZero<u16>> -> core::option::Option<core::num::nonzero::NonZero<u16>>: ++++++++++++
 core::option::Option<core::num::nonzero::NonZero<u16>> -> core::result::Result<core::num::nonzero::NonZero<u8>, ()>: -+--+----++-
-core::option::Option<core::num::nonzero::NonZero<u16>> -> seeds::Aimed: ------------
+core::option::Option<core::num::nonzero::NonZero<u16>> -> seeds::Aimed: -----+------
 core::option::Option<core::num::nonzero::NonZero<u16>> -> seeds::HoldsAim: ------------
 core::option::Option<core::num::nonzero::NonZero<u16>> -> seeds::Framed: ------------
 core::option::Option<core::num::nonzero::NonZero<u16>> -> seeds::HoldsRegions: ------------
