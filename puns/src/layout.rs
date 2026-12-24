@@ -3244,9 +3244,9 @@ impl Layout {
   }
 
   /// Returns the scalar that ends a sized layout, if it is an integer of 1 to 8 bytes with no
-  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. Its
-  /// valid values may be fewer than its type's, since what is stored before a value is checked
-  /// before its length is read.
+  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. A field
+  /// of no byte after it, such as a `PhantomData`, changes nothing. Its valid values may be fewer
+  /// than its type's, since what is stored before a value is checked before its length is read.
   pub(crate) const fn last_integer(&self) -> Option<Spec> {
     match self.kind {
       Kind::Scalar(spec)
@@ -3257,9 +3257,16 @@ impl Layout {
       {
         Some(spec)
       }
-      Kind::Struct(fields, _) if !self.unsized_ && !fields.is_empty() => {
-        let last = &fields[fields.len() - 1];
-        if last.offset + last.layout.size == self.size { last.layout.last_integer() } else { None }
+      Kind::Struct(fields, _) if !self.unsized_ => {
+        let mut i = fields.len();
+        while i > 0 {
+          i -= 1;
+          let Field { offset, layout, .. } = fields[i];
+          if layout.size > 0 {
+            return if offset + layout.size == self.size { layout.last_integer() } else { None };
+          }
+        }
+        None
       }
       _ => None,
     }
