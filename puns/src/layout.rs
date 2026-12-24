@@ -3239,7 +3239,8 @@ impl Layout {
         return covered == self.size;
       }
       let field = &fields[i];
-      if field.layout.size > 0 {
+      // The size of an unsized field leaves out the elements of its tail.
+      if field.layout.size > 0 || field.layout.unsized_ {
         if field.offset != covered || !field.layout.initialized() {
           return false;
         }
