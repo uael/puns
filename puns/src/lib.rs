@@ -1019,8 +1019,9 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// It holds where the pointee is, in a struct with a `#[pun(pointer(..))]` or eager regions
 /// ([`macro@Pun`]). Since no safe code makes a value of a struct that holds one, the safe read of a
 /// pointee needs no check ([Eager aims](crate::reference::soundness#eager-aims)). It is
-/// `repr(transparent)` over `T`, which [`InPlace::get`] reads. It is not a [`Pun`] type, so no pun
-/// makes one, and it is not `Clone`, `Copy` or `Default`. `puns` makes one only in the
+/// `repr(transparent)` over `T`, which [`InPlace::get`] reads, and has the niches of `T`, which an
+/// `Option` of the struct may use. It is not a [`Pun`] type, so no pun makes one, and it is not
+/// `Clone`, `Copy` or `Default`. `puns` makes one only in the
 /// [samples](macro@Pun#enums-with-fields) of an enum, which it reads at compile time and never
 /// gives to safe code.
 ///
@@ -4236,7 +4237,8 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// Returns a mutable reference to the pointee of an eager aim of the value at `holder`.
 ///
 /// The second argument names the aim of `S` ([`AimOf`]). The pointee is where the struct's check
-/// found it, and the one that the method `name(&self)` of the aim reads.
+/// found it, and the one that the method `name(&self)` of the aim reads. The result is made from
+/// `holder`, and keeps its provenance.
 ///
 /// # Safety
 ///

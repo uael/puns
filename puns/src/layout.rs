@@ -2948,7 +2948,9 @@ impl Layout {
     }
   }
 
-  /// Returns whether a value of the layout holds an eager aim (`Check::Eager`).
+  /// Returns whether a value of the layout holds an eager aim (`Check::Eager`): one of its own, or
+  /// of a field, an element or a variant at any depth. An aim that only a pointee holds does not
+  /// count, nor does one in a `MaybeUninit`, whose bytes are not checked.
   #[must_use]
   pub const fn holds_eager_aims(&self) -> bool {
     self.holds_eager(false)

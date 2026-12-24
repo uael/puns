@@ -27,6 +27,10 @@ both ways. A refusal for an unspecified layout is counted as imprecise, by desig
 checked rather than proven ([Not done yet](../docs/not_yet.md)). This is sound, and the model
 check does not count it as imprecise.
 
+A fault of the analysis that something other than the model finds, such as a review, shows a type, a
+source or a target that the model lacks. Add it to the model with the fix, and see that the model
+reports the fault without the fix.
+
 ## Build cost
 
 Each pair of types in a test of the model is an instance of the analysis, which every push builds,

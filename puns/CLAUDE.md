@@ -100,7 +100,9 @@ The other invariants that cross modules are in the chapters that the first secti
   aim](../docs/soundness.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
   It is the one safe read of that pointee. `Thin::get` is the `unsafe` read from a pointer, for code
   that owns the bytes. The tests of the safe read are the module `reads` of `tests/aims.rs`
-  ([Miri](../docs/testing.md#miri)). `aim_mut` writes a pointee from a pointer to the bytes that
+  ([Miri](../docs/testing.md#miri)). A test outside of it runs with stacked borrows too, which
+  refuse that read, so it compares the stored offset and not the pointee.
+  `aim_mut` writes a pointee from a pointer to the bytes that
   unsafe code owns, and names an aim by its name, a field of the constant `AIMS` that the derive
   writes (`AimOf`). The derive writes no method that writes a pointee: such a method would be
   `unsafe`, and would call a function that the crate path names. The length of a pointee that stores
