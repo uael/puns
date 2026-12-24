@@ -105,8 +105,8 @@ pub mod view;
 use core::{marker::PhantomData, mem::ManuallyDrop};
 
 use analysis::{
-  Analysis, Exact, MUTABLE, Marks, TAIL_UNSIZED_SOURCE, TAIL_UNSIZED_TARGET, analyze, analyze_tail,
-  mutable, mutable_part, mutable_unspecified,
+  Analysis, Exact, Marks, TAIL_UNSIZED_SOURCE, TAIL_UNSIZED_TARGET, analyze, analyze_tail, mutable,
+  mutable_part,
 };
 use layout::{Dfa, Endian, Field, Layout, Spec};
 pub use layout::{crc32, sum16};
@@ -2110,13 +2110,6 @@ const UNSPECIFIED: &str = "the pun depends on a part of the source or of the tar
   `-Zrandomize-layout`, could arrange it otherwise. Only the same type at the same place proves \
   it.\nAdd `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`";
 
-/// A `&mut` to a source with a part of an unspecified layout.
-const UNSPECIFIED_MUT: &str = "what may be written through the `&mut` must leave a valid source, \
-  which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` \
-  representation): the analysis does not tell what a write leaves there.\nAdd `#[repr(C)]` (or \
-  `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: \
-  put a `repr(C)` struct in its place, or take a `&` if nothing is written";
-
 /// A value that holds an eager aim, which no function makes.
 const EAGER_BY_VALUE: &str = "the target holds an eager aim, whose pointee is checked with it and \
   read without a check: a value of it would not be at the place where its pointee was \
@@ -2216,7 +2209,9 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   /// The analysis of the last bytes of the source as the target.
   const TAIL_ANALYSIS: Analysis = analyze_tail(&S::LAYOUT, &D::LAYOUT);
 
-  const MUTABLE: bool = mutable(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit);
+  /// Why a `&mut` to a `D` cannot be made from one to an `S`, apart from their eager aims, if it
+  /// cannot.
+  const MUTABLE: Option<&'static str> = mutable(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit);
 
   /// Fail to compile if `message` says why.
   const fn require(message: Option<Message>) {
@@ -2248,22 +2243,16 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     None
   }
 
-  /// Why no `&mut` is made from a `&mut` to an `S` to a `D`, for their eager aims, if it is not.
-  const fn eager_mut() -> Option<Message> {
+  /// Why no `&mut` to a `D` is made from one to an `S`, if it is not: their eager aims, or `why`.
+  const fn check_mut(why: Option<&'static str>) -> Option<Message> {
     if S::LAYOUT.holds_eager(false) || D::LAYOUT.holds_eager(false) {
-      Some(Message::new(EAGER_MUT))
-    } else {
-      None
+      return Some(Message::new(EAGER_MUT));
+    }
+    match why {
+      Some(why) => Some(Message::new(why)),
+      None => None,
     }
   }
-
-  /// Why a `&mut` to a `D` cannot be made from one to an `S`, when [`Plan::MUTABLE`] is false.
-  const NOT_MUTABLE: &'static str =
-    if mutable_unspecified(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit) {
-      UNSPECIFIED_MUT
-    } else {
-      MUTABLE
-    };
 
   /// Why the pun of the last bytes of the source does not meet the `need` (a part), if it does
   /// not.
@@ -2290,10 +2279,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   const BY_REF: () = Self::require(Self::check(Need::REF));
   const BY_MUT: () = {
     let () = Self::BY_REF;
-    Self::require(Self::eager_mut());
-    if !Self::MUTABLE {
-      Message::new(Self::NOT_MUTABLE).panic();
-    }
+    Self::require(Self::check_mut(Self::MUTABLE));
   };
   const HEAD: () = Self::require(Self::check(Need::PART));
   const HEAD_REF: () = Self::require(Self::check(Need::PART_REF));
@@ -2306,10 +2292,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   const FROM_TAIL: () = Self::require(Self::check_from_tail());
   const FROM_TAIL_MUT: () = {
     let () = Self::FROM_TAIL;
-    Self::require(Self::eager_mut());
-    if !Self::MUTABLE {
-      Message::new(Self::NOT_MUTABLE).panic();
-    }
+    Self::require(Self::check_mut(Self::MUTABLE));
   };
 
   /// Why the target cannot be taken from the end of the source (bytes) at run time, if it
@@ -2330,13 +2313,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     if let Some(message) = Self::check(Need::PART_REF) {
       return Some(message);
     }
-    if let Some(message) = Self::eager_mut() {
-      return Some(message);
-    }
-    match mutable_part(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit, 0) {
-      Some(why) => Some(Message::new(why)),
-      None => None,
-    }
+    Self::check_mut(mutable_part(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit, 0))
   }
 
   /// Why a `&mut` to the last bytes of the source cannot be handed out, if it cannot.
@@ -2344,22 +2321,13 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     if let Some(message) = Self::check_tail(Need::PART_REF) {
       return Some(message);
     }
-    if let Some(message) = Self::eager_mut() {
-      return Some(message);
-    }
     let Analysis { fit, shift, .. } = Self::TAIL_ANALYSIS;
-    match mutable_part(&S::LAYOUT, &D::LAYOUT, &fit, shift) {
-      Some(why) => Some(Message::new(why)),
-      None => None,
-    }
+    Self::check_mut(mutable_part(&S::LAYOUT, &D::LAYOUT, &fit, shift))
   }
 
   const TRY_MUT: () = {
     let () = Self::TRY_REF;
-    Self::require(Self::eager_mut());
-    if !Self::MUTABLE {
-      Message::new(Self::NOT_MUTABLE).panic();
-    }
+    Self::require(Self::check_mut(Self::MUTABLE));
   };
 
   /// Pointer to the target at `source`, when there is nothing to check (`BY_REF`,
@@ -2890,7 +2858,7 @@ pub const fn pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D 
   // `value`, and points to a valid `D`. It is made from `source`, a pointer that may write, so
   // writes through it are allowed. The reference has the lifetime of the exclusive borrow `value`,
   // so nothing else reads or writes the bytes while it lives. What may be written through it is any
-  // `D`, padding included. `Plan::MUTABLE` is `true` (`mutable`): every value of `D`, padding
+  // `D`, padding included. `Plan::MUTABLE` is `None` (`mutable`): every value of `D`, padding
   // included, is accepted by the layout of `S` apart from its rules, so it is a valid `S` (`Pun`,
   // section Safety). So `value` is a valid `S` when the borrow ends.
   unsafe { &mut *Plan::<S, D>::cast(source).cast_mut() }
@@ -3252,7 +3220,7 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
   // requirements of `try_cast` hold as in `try_pun_ref`.
   match unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(source, None) } {
     // SAFETY: `Plan::<S, D>::TRY_MUT` compiled, so `Plan::<S, D>::TRY_REF` did too, and
-    // `Plan::MUTABLE` is `true`. As in `try_pun_ref`, `target` is aligned for `D`, is within
+    // `Plan::MUTABLE` is `None`. As in `try_pun_ref`, `target` is aligned for `D`, is within
     // `value`, and points to a valid `D`. It is made from `source`, a pointer that may write. The
     // reference has the lifetime of the exclusive borrow `value`. As in `pun_mut`, every value of
     // `D`, padding included, is a valid `S`, so `value` is a valid `S` when the borrow ends.
@@ -3932,7 +3900,7 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
       // valid `D`, as in `from_head`. It is made from `front`, the exclusive borrow of the first
       // `size` bytes, which is not used again, so nothing else reads or writes them while the
       // reference lives. Any `D`, padding included, may be written through it. `Plan::MUTABLE` is
-      // `true`, so every value of `D` is valid bytes: `D` has no padding.
+      // `None`, so every value of `D` is valid bytes: `D` has no padding.
       Ok((unsafe { &mut *target }, rest))
     }
     Err(error) => Err(error),
@@ -3997,7 +3965,7 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
       // SAFETY: `target` is the address of the sized `D` that `Plan::back` validated, and `back` is
       // its `size_of::<D>()` bytes. It is not null, aligned, within `back`, and points to a valid
       // `D`, as in `from_tail`. It is made from `back`, the exclusive borrow of these bytes, which
-      // is not used again. As in `from_head_mut`, `Plan::MUTABLE` is `true`, so any `D` written
+      // is not used again. As in `from_head_mut`, `Plan::MUTABLE` is `None`, so any `D` written
       // through it is valid bytes.
       Ok((rest, unsafe { &mut *target }))
     }

@@ -23,13 +23,8 @@ error[E0080]: evaluation panicked: a scalar must have at least one valid value
 note: inside `Spec::ranges::<u8>`
  --> src/layout.rs
   |
-  | /     Self {
-  | |       size,
-  | |       endian,
-  | |       valid: Valid::Any,
-... |
-  | |     .with_ranges(ranges)
-  | |________________________^
+  |     Self::any::<T>().with_endian(endian).with_ranges(ranges)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `Spec::with_ranges`
  --> $RUST/core/src/panic.rs
   |
@@ -49,13 +44,8 @@ error[E0080]: evaluation panicked: scalar range is empty or out of bounds
 note: inside `Spec::ranges::<u8>`
  --> src/layout.rs
   |
-  | /     Self {
-  | |       size,
-  | |       endian,
-  | |       valid: Valid::Any,
-... |
-  | |     .with_ranges(ranges)
-  | |________________________^
+  |     Self::any::<T>().with_endian(endian).with_ranges(ranges)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `Spec::with_ranges`
  --> $RUST/core/src/panic.rs
   |
@@ -75,13 +65,8 @@ error[E0080]: evaluation panicked: scalar ranges must be sorted and non-adjacent
 note: inside `Spec::ranges::<u8>`
  --> src/layout.rs
   |
-  | /     Self {
-  | |       size,
-  | |       endian,
-  | |       valid: Valid::Any,
-... |
-  | |     .with_ranges(ranges)
-  | |________________________^
+  |     Self::any::<T>().with_endian(endian).with_ranges(ranges)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `Spec::with_ranges`
  --> $RUST/core/src/panic.rs
   |

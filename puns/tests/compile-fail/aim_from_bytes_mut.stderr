@@ -3,8 +3,8 @@ error[E0080]: evaluation panicked:
 
     --> src/lib.rs
      |
-     |     Self::require(Self::eager_mut());
-     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `puns::Plan::<[u8], aims::Pair>::TRY_MUT` failed inside this call
+     |     Self::require(Self::check_mut(Self::MUTABLE));
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `puns::Plan::<[u8], aims::Pair>::TRY_MUT` failed inside this call
      |
 note: inside `puns::Plan::<[u8], Pair>::require`
  --> src/lib.rs

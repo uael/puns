@@ -597,6 +597,12 @@ impl Relation {
     }
   }
 
+  const fn disjoint(&mut self, pos: usize) {
+    if self.disjoint.is_none() {
+      self.disjoint = Some(pos);
+    }
+  }
+
   /// Records that a check of any of the `count` leaves from `leaf` would read the byte at `pos`,
   /// which may be uninitialized in the source.
   const fn unreadable(&mut self, leaf: usize, count: usize, pos: usize) {
@@ -733,9 +739,7 @@ const fn relate_with(
     && !dfa.accepts(1)
   {
     relation.mark(leaf, end);
-    if relation.disjoint.is_none() {
-      relation.disjoint = Some(end);
-    }
+    relation.disjoint(end);
   }
   relation
 }
@@ -1117,8 +1121,8 @@ const fn relate_range(
           Some(Rel::Subset) => {}
           Some(rel) => {
             out.mark(run_b.leaf, pos);
-            if matches!(rel, Rel::Disjoint) && out.disjoint.is_none() {
-              out.disjoint = Some(pos);
+            if matches!(rel, Rel::Disjoint) {
+              out.disjoint(pos);
             }
           }
         }
@@ -1251,8 +1255,7 @@ const fn relate_enums(
       // What the tag holds in `to`: the tags of both.
       let known = Known::both(tag, size, tag_b.endian, &tags, &to.tags());
       let mut relation = relate_with(from.layout, 0, to.layout, 0, 0, b.size, Checked::All, &known);
-      mark_rules(from.layout, to.layout, 0, 0, &mut relation);
-      unreadable_rules(from.layout, 0, to.layout, 0, 0, b.size, &known, &mut relation);
+      relate_rules(from.layout, 0, to.layout, 0, b.size, &known, &mut relation);
       if let Some(offset) = relation.uninit {
         out.uninit(pos + offset);
       }
@@ -1277,10 +1280,27 @@ const fn relate_enums(
   if let Some(at) = unreadable {
     out.unreadable(leaf, 1, at);
   }
-  if !some && out.disjoint.is_none() {
-    out.disjoint = Some(pos);
+  if !some {
+    out.disjoint(pos);
   }
   true
+}
+
+/// Relates what the source `a` holds at `pos` with `variant`, a variant of an enum or a field of a
+/// union of `size` bytes there, with all its rules, knowing `known` of the source.
+const fn relate_variant(
+  a: &Cursor,
+  variant: &'static Layout,
+  pos: usize,
+  size: usize,
+  known: &Known,
+) -> Relation {
+  let (source, end, mut relation) = (&a.stack[0], pos + size, Relation::NEW);
+  let (mut from, mut to) = (*a, Cursor::new(variant, pos, true, Checked::All));
+  to.known = *known;
+  relate_range(&mut from, &mut to, pos, end, &mut relation);
+  relate_rules(source.layout, source.base, variant, pos, end, known, &mut relation);
+  relation
 }
 
 /// Relates what the source `a` holds at `pos` with the enum `b`, which no source enum proved. Each
@@ -1313,7 +1333,6 @@ const fn relate_enum_from(
   let (mut some, mut all, mut i) = (false, true, 0);
   // A byte that the check of a variant would read, and that may be uninitialized in the source.
   let mut unreadable = None;
-  let (source, base) = (a.stack[0].layout, a.stack[0].base);
   while i < layout.variants.len() {
     let variant = &layout.variants[i];
     i += 1;
@@ -1321,12 +1340,7 @@ const fn relate_enum_from(
       continue;
     }
     let known = Known::both(start, tag.size, tag.endian, &values, &variant.tags());
-    let mut relation = Relation::NEW;
-    let (mut from, mut to) = (*a, Cursor::new(variant.layout, pos, true, Checked::All));
-    to.known = known;
-    relate_range(&mut from, &mut to, pos, pos + b.size, &mut relation);
-    mark_rules(source, variant.layout, pos, 0, &mut relation);
-    unreadable_rules(source, base, variant.layout, pos, 0, pos + b.size, &known, &mut relation);
+    let relation = relate_variant(a, variant.layout, pos, b.size, &known);
     if let Some(offset) = relation.uninit {
       out.uninit(offset);
     }
@@ -1346,8 +1360,8 @@ const fn relate_enum_from(
   if let Some(at) = unreadable {
     out.unreadable(leaf, 1, at);
   }
-  if !some && out.disjoint.is_none() {
-    out.disjoint = Some(pos);
+  if !some {
+    out.disjoint(pos);
   }
   true
 }
@@ -1378,18 +1392,13 @@ const fn relate_union_from(
   let mut unreadable = None;
   // Whether such a field is found, after which no field is tried.
   let mut settled = false;
-  let (source, base) = (a.stack[0].layout, a.stack[0].base);
   while i < layout.variants.len() {
     let field = &layout.variants[i];
     i += 1;
     if !field.is_present() {
       continue;
     }
-    let mut relation = Relation::NEW;
-    let (mut from, mut to) = (*a, Cursor::new(field.layout, pos, true, Checked::All));
-    relate_range(&mut from, &mut to, pos, pos + b.size, &mut relation);
-    mark_rules(source, field.layout, pos, 0, &mut relation);
-    unreadable_rules(source, base, field.layout, pos, 0, pos + b.size, &Known::NONE, &mut relation);
+    let relation = relate_variant(a, field.layout, pos, b.size, &Known::NONE);
     if unspecified.is_none() {
       unspecified = relation.unspecified;
     }
@@ -1421,8 +1430,8 @@ const fn relate_union_from(
     out.uninit(offset);
   } else {
     out.mark(leaf, pos);
-    if !some && out.disjoint.is_none() {
-      out.disjoint = Some(pos);
+    if !some {
+      out.disjoint(pos);
     }
   }
   true
@@ -1881,7 +1890,6 @@ const fn box_meets(lo: &[u8; 16], hi: &[u8; 16], size: usize, start: u128, end: 
   }
   // Whether the digit at `i` is raised. If it is not, it is the least digit of the box, as are the
   // digits after it.
-
   let bump = if i == size {
     // `start` is in the box.
     return true;
@@ -2095,23 +2103,39 @@ const fn pattern_product(a: &Dfa, from_a: u64, b: &Dfa, from_b: u64) -> bool {
 // -------------------------------------------------------------------------------------------------
 // Rules
 
-/// Marks the rules of `target`, at `base` with its first leaf `leaf`, that `source` does not prove
-/// ([`proves_rule`]), those of array elements at once ([`same_elements`]).
-const fn mark_rules(
+/// Relates the rules of `target`, at `base`, before `end`, with `source`, at `base_a`: marks those
+/// that it does not prove, and records those whose check would read a byte that may be
+/// uninitialized in it, outside `known`.
+const fn relate_rules(
   source: &'static Layout,
+  base_a: usize,
+  target: &'static Layout,
+  base: usize,
+  end: usize,
+  known: &Known,
+  out: &mut Relation,
+) {
+  mark_rules(Some(source), target, base, 0, out);
+  unreadable_rules(source, base_a, target, base, 0, end, known, out);
+}
+
+/// Marks the rules of `target`, at `base` with its first leaf `leaf`, that `source` does not prove
+/// ([`proves_rule`]), or all of them without a source.
+const fn mark_rules(
+  source: Option<&'static Layout>,
   target: &'static Layout,
   base: usize,
   leaf: usize,
   out: &mut Relation,
 ) {
-  if !target.has_rules || covered(source, base, target) {
+  if !target.has_rules || matches!(source, Some(source) if covered(source, base, target)) {
     return;
   }
   match target.kind {
     Kind::Struct(fields, rules) => {
       let mut r = 0;
       while r < rules.len() {
-        if !proves_rule(source, base, target, r) {
+        if !matches!(source, Some(source) if proves_rule(source, base, target, r)) {
           out.mark(leaf + target.rule_leaf(r), base);
         }
         r += 1;
@@ -2121,11 +2145,8 @@ const fn mark_rules(
         let (field, at, first) = (fields[i].layout, base + fields[i].offset, leaf + fields[i].leaf);
         // Several values of no byte may be at one place, where one aim of the source would prove
         // an aim of each.
-        if field.size == 0 && field.holds_eager_aims() {
-          mark_all_rules(field, at, first, out);
-        } else {
-          mark_rules(source, field, at, first, out);
-        }
+        let nowhere = field.size == 0 && field.holds_eager_aims();
+        mark_rules(if nowhere { None } else { source }, field, at, first, out);
         i += 1;
       }
     }
@@ -2133,34 +2154,12 @@ const fn mark_rules(
     // proven when the source has as many elements of the same size at the same place, since each
     // element is then to the source what the first one is.
     Kind::Array(elem, _) | Kind::Slice(elem) => {
-      if same_elements(source, base, target) {
-        mark_rules(source, elem, base, leaf, out);
-      } else {
-        mark_all_rules(elem, base, leaf, out);
-      }
+      let source = match source {
+        Some(source) if same_elements(source, base, target) => Some(source),
+        _ => None,
+      };
+      mark_rules(source, elem, base, leaf, out);
     }
-    Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => {}
-  }
-}
-
-const fn mark_all_rules(target: &'static Layout, base: usize, leaf: usize, out: &mut Relation) {
-  if !target.has_rules {
-    return;
-  }
-  match target.kind {
-    Kind::Struct(fields, rules) => {
-      let mut r = 0;
-      while r < rules.len() {
-        out.mark(leaf + target.rule_leaf(r), base);
-        r += 1;
-      }
-      let mut i = 0;
-      while i < fields.len() {
-        mark_all_rules(fields[i].layout, base + fields[i].offset, leaf + fields[i].leaf, out);
-        i += 1;
-      }
-    }
-    Kind::Array(elem, _) | Kind::Slice(elem) => mark_all_rules(elem, base, leaf, out),
     Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => {}
   }
 }
@@ -2193,47 +2192,53 @@ const fn mark_claims(target: &Layout, leaf: usize, claims: &mut Marks) {
   }
 }
 
-/// Returns whether `source` has, at `offset`, a struct with the rule `r` of the struct `target`
-/// ([Why the pair decides](crate::reference::how_puns_decides#why-the-pair-decides),
-/// [`Layout::same_extent`], [`Layout::has_rule`]). Nothing is looked for inside an opaque part.
-const fn proves_rule(
-  source: &'static Layout,
-  offset: usize,
-  target: &'static Layout,
-  r: usize,
-) -> bool {
-  // The same rule of the same bytes: of the same fields at the same offsets, which Rust specifies
-  // for both, or which are those of the same type.
-  let kept = !STRICT || (source.stable.fixed && target.stable.fixed) || same_type(source, target);
-  if offset == 0 && kept && source.same_extent(target) && source.has_rule(target, r) {
-    return true;
-  }
-  // Rust leaves to the compiler where the fields of the source are, so nothing is looked for in it.
+/// Returns the field or the element of `source` that holds the byte at `offset`, and the offset of
+/// that byte in it. There is none in a part whose layout Rust leaves to the compiler, which may put
+/// another one there.
+const fn part_at(source: &'static Layout, offset: usize) -> Option<(&'static Layout, usize)> {
   if STRICT && !source.stable.fixed {
-    return false;
+    return None;
   }
   match source.kind {
-    // A struct at the same offset may be its first field.
     Kind::Struct(fields, _) => {
       let mut i = 0;
       while i < fields.len() {
         let field = &fields[i];
         let inside = field.layout.is_dynamic() || offset < field.offset + field.layout.size;
-        if offset >= field.offset
-          && inside
-          && proves_rule(field.layout, offset - field.offset, target, r)
-        {
-          return true;
+        if offset >= field.offset && inside {
+          return Some((field.layout, offset - field.offset));
         }
         i += 1;
       }
-      false
+      None
     }
-    Kind::Array(elem, len) => {
-      elem.size > 0 && offset / elem.size < len && proves_rule(elem, offset % elem.size, target, r)
+    Kind::Array(elem, len) if elem.size > 0 && offset / elem.size < len => {
+      Some((elem, offset % elem.size))
     }
-    Kind::Slice(elem) => elem.size > 0 && proves_rule(elem, offset % elem.size, target, r),
-    Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => false,
+    Kind::Slice(elem) if elem.size > 0 => Some((elem, offset % elem.size)),
+    _ => None,
+  }
+}
+
+/// Returns whether `source` has, at `offset`, a struct with the rule `r` of the struct `target`
+/// ([Why the pair decides](crate::reference::how_puns_decides#why-the-pair-decides),
+/// [`Layout::same_extent`], [`Layout::has_rule`]).
+const fn proves_rule(
+  mut source: &'static Layout,
+  mut offset: usize,
+  target: &'static Layout,
+  r: usize,
+) -> bool {
+  loop {
+    // The same rule of the same bytes: of the same fields at the same offsets, which Rust specifies
+    // for both, or which are those of the same type.
+    let kept = !STRICT || (source.stable.fixed && target.stable.fixed) || same_type(source, target);
+    if offset == 0 && kept && source.same_extent(target) && source.has_rule(target, r) {
+      return true;
+    }
+    // A struct at the same offset may be its first field.
+    let Some(part) = part_at(source, offset) else { return false };
+    (source, offset) = part;
   }
 }
 
@@ -2249,85 +2254,50 @@ const fn proves_rules(source: &'static Layout, offset: usize, target: &'static L
 }
 
 /// Returns whether `source` has, at `offset`, at least as many elements of the same size as the
-/// array or slice `target`, from the start of an element. Nothing is looked for inside an opaque
-/// part.
-const fn same_elements(source: &'static Layout, offset: usize, target: &'static Layout) -> bool {
-  // Rust leaves to the compiler where the parts of the source are, so nothing is looked for in it.
-  if STRICT && !source.stable.fixed {
-    return false;
-  }
-  let same = match (source.kind, target.kind) {
-    (Kind::Array(a, n), Kind::Array(b, m)) => {
-      a.size == b.size && a.size > 0 && offset.is_multiple_of(a.size) && offset / a.size + m <= n
+/// array or slice `target`, from the start of an element.
+const fn same_elements(
+  mut source: &'static Layout,
+  mut offset: usize,
+  target: &'static Layout,
+) -> bool {
+  loop {
+    // Nothing is looked for in a part whose layout Rust leaves to the compiler, itself included.
+    if STRICT && !source.stable.fixed {
+      return false;
     }
-    (Kind::Slice(a), Kind::Slice(b) | Kind::Array(b, _)) => {
-      a.size == b.size && (offset == 0 || a.size > 0 && offset.is_multiple_of(a.size))
-    }
-    _ => false,
-  };
-  if same {
-    return true;
-  }
-  match source.kind {
-    Kind::Struct(fields, _) => {
-      let mut i = 0;
-      while i < fields.len() {
-        let field = &fields[i];
-        let inside = field.layout.is_dynamic() || offset < field.offset + field.layout.size;
-        if offset >= field.offset && inside {
-          return same_elements(field.layout, offset - field.offset, target);
-        }
-        i += 1;
-      }
-      false
-    }
-    Kind::Array(elem, len) => {
-      elem.size > 0 && offset / elem.size < len && same_elements(elem, offset % elem.size, target)
-    }
-    Kind::Slice(elem) => elem.size > 0 && same_elements(elem, offset % elem.size, target),
-    Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => false,
-  }
-}
-
-/// Returns whether `source` has, at `offset`, the same layout as `target` ([`equal`]), or at
-/// least as many elements of the same layout.
-const fn covered(source: &'static Layout, offset: usize, target: &'static Layout) -> bool {
-  if offset == 0 {
-    if equal(source, target) {
-      return true;
-    }
-    // As many of the same elements, or more.
     let same = match (source.kind, target.kind) {
-      (Kind::Array(a, n), Kind::Array(b, m)) => n >= m && equal(a, b),
-      (Kind::Slice(a), Kind::Slice(b) | Kind::Array(b, _)) => equal(a, b),
+      (Kind::Array(a, n), Kind::Array(b, m)) => {
+        a.size == b.size && a.size > 0 && offset.is_multiple_of(a.size) && offset / a.size + m <= n
+      }
+      (Kind::Slice(a), Kind::Slice(b) | Kind::Array(b, _)) => {
+        a.size == b.size && (offset == 0 || a.size > 0 && offset.is_multiple_of(a.size))
+      }
       _ => false,
     };
     if same {
       return true;
     }
+    let Some(part) = part_at(source, offset) else { return false };
+    (source, offset) = part;
   }
-  // Rust leaves to the compiler where the fields of the source are, so nothing is looked for in it.
-  if STRICT && !source.stable.fixed {
-    return false;
-  }
-  match source.kind {
-    Kind::Struct(fields, _) => {
-      let mut i = 0;
-      while i < fields.len() {
-        let field = &fields[i];
-        let inside = field.layout.is_dynamic() || offset < field.offset + field.layout.size;
-        if offset >= field.offset && inside {
-          return covered(field.layout, offset - field.offset, target);
-        }
-        i += 1;
-      }
-      false
+}
+
+/// Returns whether `source` has, at `offset`, the same layout as `target` ([`equal`]), or at
+/// least as many elements of the same layout.
+const fn covered(mut source: &'static Layout, mut offset: usize, target: &'static Layout) -> bool {
+  loop {
+    let same = offset == 0
+      && match (source.kind, target.kind) {
+        _ if equal(source, target) => true,
+        (Kind::Array(a, n), Kind::Array(b, m)) => n >= m && equal(a, b),
+        (Kind::Slice(a), Kind::Slice(b) | Kind::Array(b, _)) => equal(a, b),
+        _ => false,
+      };
+    if same {
+      return true;
     }
-    Kind::Array(elem, len) => {
-      elem.size > 0 && offset / elem.size < len && covered(elem, offset % elem.size, target)
-    }
-    Kind::Slice(elem) => elem.size > 0 && covered(elem, offset % elem.size, target),
-    Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => false,
+    let Some(part) = part_at(source, offset) else { return false };
+    (source, offset) = part;
   }
 }
 
@@ -2711,21 +2681,30 @@ pub struct Analysis {
   pub(crate) shift: usize,
 }
 
+/// Relates `b`, at `shift` in `a`, with the bytes of `a` before `end`, its rules and what a check
+/// of it reads included.
+const fn relate_whole(
+  a: &'static Layout,
+  b: &'static Layout,
+  shift: usize,
+  end: usize,
+) -> Relation {
+  let mut relation = relate_at(a, 0, b, shift, shift, end, Checked::Marked);
+  relate_rules(a, 0, b, shift, end, &Known::NONE, &mut relation);
+  relation.settle(a, b);
+  if let Some(pos) = reads_moved(a, 0, b, shift, 0, &relation.marks, shift, end, None) {
+    relation.unspecified(pos);
+  }
+  relation
+}
+
 /// Analyzes a pun from the first bytes of a source of layout `a` to a target of layout `b`. If no
 /// source fits, even truncated, nothing is related.
 pub const fn analyze(a: &'static Layout, b: &'static Layout) -> Analysis {
   let fit = fit(a, b);
   // No source fits, even truncated: there is nothing to relate.
   let hopeless = matches!(fit.exact, Exact::Never(_)) && !fit.shrink;
-  let mut relation = if hopeless { Relation::NEW } else { relate(a, b, fit.end, Checked::Marked) };
-  if !hopeless {
-    mark_rules(a, b, 0, 0, &mut relation);
-    unreadable_rules(a, 0, b, 0, 0, fit.end, &Known::NONE, &mut relation);
-    relation.settle(a, b);
-    if let Some(pos) = reads_moved(a, 0, b, 0, 0, &relation.marks, 0, fit.end, None) {
-      relation.unspecified(pos);
-    }
-  }
+  let relation = if hopeless { Relation::NEW } else { relate_whole(a, b, 0, fit.end) };
   Analysis { fit, relation, aligned: b.align <= a.align, shift: 0 }
 }
 
@@ -2752,35 +2731,38 @@ pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   let shift = a.size - b.size;
   let exact = if shift == 0 { Exact::Always } else { Exact::Never(TOO_LARGE) };
   let fit = Fit { exact, shrink: true, end: b.size };
-  let mut relation = relate_at(a, 0, b, shift, shift, a.size, Checked::Marked);
-  mark_rules(a, b, shift, 0, &mut relation);
-  unreadable_rules(a, 0, b, shift, 0, a.size, &Known::NONE, &mut relation);
-  relation.settle(a, b);
-  if let Some(pos) = reads_moved(a, 0, b, shift, 0, &relation.marks, shift, a.size, None) {
-    relation.unspecified(pos);
-  }
+  let relation = relate_whole(a, b, shift, a.size);
   // The source is at a multiple of its alignment: the target is at a multiple of its own if both
   // the alignment of the source and the shift are.
   let aligned = b.align <= a.align && shift.is_multiple_of(b.align);
   Analysis { fit, relation, aligned, shift }
 }
 
-/// Returns whether the reverse relation of [`mutable`] meets a part with an unspecified layout,
-/// which is possible only without the `unstable` feature.
-pub const fn mutable_unspecified(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
-  STRICT
-    && !matches!(fit.exact, Exact::Never(_))
-    && relate(b, a, fit.end, Checked::No).unspecified.is_some()
-}
-
-/// Returns whether every value of `b`, padding included, is a valid `a`, as a `&mut` to `b`
-/// requires: the reverse relation is infallible and the extents match.
-pub const fn mutable(a: &'static Layout, b: &'static Layout, fit: &Fit) -> bool {
-  !matches!(fit.exact, Exact::Never(_)) && relate(b, a, fit.end, Checked::No).infallible()
+/// Returns why a value written through a `&mut` to `b` may leave an invalid `a`, if it may: a `&mut`
+/// requires that the extents match and that every value of `b`, padding included, is a valid `a`
+/// (the reverse relation is infallible).
+pub const fn mutable(a: &'static Layout, b: &'static Layout, fit: &Fit) -> Option<&'static str> {
+  if matches!(fit.exact, Exact::Never(_)) {
+    return Some(MUTABLE);
+  }
+  let reverse = relate(b, a, fit.end, Checked::No);
+  if reverse.infallible() {
+    None
+  } else if STRICT && reverse.unspecified.is_some() {
+    Some(UNSPECIFIED_MUT)
+  } else {
+    Some(MUTABLE)
+  }
 }
 
 pub const MUTABLE: &str = "some values of the target are not valid for the source (or are padding \
                            where the source is not), and could be written through the `&mut`";
+/// A `&mut` to a source with a part of an unspecified layout.
+pub const UNSPECIFIED_MUT: &str = "what may be written through the `&mut` must leave a valid source, \
+  which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` \
+  representation): the analysis does not tell what a write leaves there.\nAdd `#[repr(C)]` (or \
+  `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: \
+  put a `repr(C)` struct in its place, or take a `&` if nothing is written";
 pub const PART_UNSPECIFIED: &str = "the `&mut` covers a part of the source with an unspecified \
                                     layout (a struct, a tuple or an enum of the `Rust` \
                                     representation), which only a `&mut` to the same type may \
@@ -2894,61 +2876,30 @@ const fn cut(
       }
     }
     Kind::Array(elem, _) | Kind::Slice(elem) => {
-      if elem.size == 0 {
+      let ruled = has_rules(elem);
+      if elem.size == 0 || !ruled && tagged(elem).is_none() {
         return None;
       }
-      if has_rules(elem) {
-        // Every element is within the bytes, and the target has elements of the same size there, so
-        // each element is to the target what the first one is.
-        if within && same_elements(b, base - lo, layout) {
-          return cut(elem, base, b, lo, hi);
-        }
-        // Else each element that the bytes cover, if there are not many: one that they cover in
-        // part is cut, as one whose rules the target does not have over it.
-        let count = match layout.kind {
-          Kind::Array(_, count) => count,
-          _ => usize::MAX,
-        };
-        let first = if lo > base { (lo - base) / elem.size } else { 0 };
-        if hi == usize::MAX || count == usize::MAX {
-          return Some(PART_RULE);
-        }
-        let last = (hi - 1 - base) / elem.size;
-        let last = if last < count { last } else { count - 1 };
-        if last - first >= CUT_ELEMENTS {
-          return Some(PART_RULE);
-        }
-        let mut k = first;
-        while k <= last {
-          if let Some(why) = cut(elem, base + k * elem.size, b, lo, hi) {
-            return Some(why);
-          }
-          k += 1;
-        }
-        return None;
+      // Every element is within the bytes, and the target has elements of the same size there, so
+      // each element is to the target what the first one is.
+      if ruled && within && same_elements(b, base - lo, layout) {
+        return cut(elem, base, b, lo, hi);
       }
-      if tagged(elem).is_none() {
-        return None;
+      // Else the elements that the bytes cover, if there are not many: one that they cover in part
+      // is cut, as one whose rules the target does not have over it. Without rules, only those at
+      // either end of the bytes may be cut.
+      let (first, until) = ((max(lo, base) - base) / elem.size, min(end, hi));
+      let last = if until == usize::MAX { first } else { (until - 1 - base) / elem.size };
+      if ruled && (end == usize::MAX || hi == usize::MAX || last - first >= CUT_ELEMENTS) {
+        return Some(PART_RULE);
       }
-      // Only the elements at either end of the bytes may be cut.
-      let count = match layout.kind {
-        Kind::Array(_, count) => count,
-        _ => usize::MAX,
-      };
-      let first = if lo > base { (lo - base) / elem.size } else { 0 };
-      if first < count
-        && let Some(why) = cut(elem, base + first * elem.size, b, lo, hi)
-      {
-        return Some(why);
-      }
-      if hi != usize::MAX {
-        let last = (hi - 1 - base) / elem.size;
-        if last < count
-          && last != first
-          && let Some(why) = cut(elem, base + last * elem.size, b, lo, hi)
-        {
+      let step = if ruled { 1 } else { max(last - first, 1) };
+      let mut k = first;
+      while k <= last {
+        if let Some(why) = cut(elem, base + k * elem.size, b, lo, hi) {
           return Some(why);
         }
+        k += step;
       }
       None
     }

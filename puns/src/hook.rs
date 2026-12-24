@@ -56,7 +56,7 @@ const fn ok<S: ?Sized + Pun, D: ?Sized + Pun>(need: Need) -> bool {
 /// Returns the [`Verdict`] of a pun from `S` to `D`.
 #[must_use]
 pub const fn verdict<S: ?Sized + Pun, D: ?Sized + Pun>() -> Verdict {
-  let mutable = Plan::<S, D>::MUTABLE && Plan::<S, D>::eager_mut().is_none();
+  let mutable = Plan::<S, D>::check_mut(Plan::<S, D>::MUTABLE).is_none();
   let why = match Plan::<S, D>::check(Need::TRY_REF) {
     None => ([0; MESSAGE_LEN], 0),
     Some(message) => (message.bytes, message.len),
@@ -198,7 +198,7 @@ pub fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(
   }
   let source: *mut S = value;
   // SAFETY: `verdict::<S, D>().try_pun_mut` is `true`, so `check(Need::TRY_REF)` is `None` and
-  // `Plan::MUTABLE` is `true`, which is the condition under which `Plan::<S, D>::TRY_MUT` compiles.
+  // `Plan::MUTABLE` is `None`, which is the condition under which `Plan::<S, D>::TRY_MUT` compiles.
   // The rest is the proof of the same call in `crate::try_pun_mut`.
   let target = unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(source, None) };
   // SAFETY: As in `crate::try_pun_mut`, for the `target` that `try_cast` returned.

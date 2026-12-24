@@ -32,53 +32,41 @@ const unsafe fn offset<F, E>(field: &F, whole: &MaybeUninit<E>) -> usize {
   unsafe { core::ptr::from_ref(field).byte_offset_from(whole.as_ptr()) }.cast_unsigned()
 }
 
-/// What the layout of `Option` and `Result` is found from, and what is found: the constants that
-/// the derive writes for an enum of the `Rust` representation.
+/// What the layout of `Option` and `Result` is found from, which each of them gives, and what is
+/// found: the constants that the derive writes for an enum of the `Rust` representation.
 trait Found: Sized {
   /// A sample of each of the two variants, uninitialized for a variant without values.
   const SAMPLES: [MaybeUninit<Self>; 2];
   /// The offset of the field of each variant, or 0 if it has none.
   const OFFSETS: [usize; 2];
+  /// The field of each variant, if any, whether the variant has values or not.
   const FIELDS: [&'static [Field]; 2];
-  const DESC: Desc<2>;
-  const TAG: Layout;
-  const VARIANTS: [Variant; 2];
-  const ENUM: Enum;
+  // SAFETY: `DESC` is an associated constant, so the call is evaluated at compile time, which is
+  // what `discover` requires.
+  const DESC: Desc<2> = unsafe { crate::discover::discover(&Self::SAMPLES, &Self::FIELDS) };
+  const TAG: Layout = const { &Self::DESC }.tag();
+  /// The layout of each variant, without fields if the variant has no value.
+  const LAYOUTS: [Layout; 2] = [variant_layout::<Self>(0), variant_layout::<Self>(1)];
+  const VARIANTS: [Variant; 2] = [variant::<Self>(0), variant::<Self>(1)];
+  const ENUM: Enum = Enum::discovered(
+    const { &Self::TAG },
+    Self::DESC.tag_offset(),
+    const { &Self::VARIANTS },
+    Layout::size_align::<Self>(),
+  );
 }
 
-/// Makes the layout of the `variant`th variant of `E`: with a `field` type, one field of that type
-/// at the offset of `E::OFFSETS`, unless the variant has no value, and otherwise no field.
-macro_rules! variant {
-  ($e:ty, $variant:literal) => {
-    Variant::discovered(
-      $variant,
-      const { &<$e as Found>::DESC }.variant_ranges($variant),
-      <$e as Found>::DESC.holds_tag($variant),
-      const { &Layout::variant::<$e>(&[]) },
-    )
-  };
-  ($e:ty, $variant:literal, $field:ty) => {
-    Variant::discovered(
-      $variant,
-      const { &<$e as Found>::DESC }.variant_ranges($variant),
-      <$e as Found>::DESC.holds_tag($variant),
-      const {
-        &Layout::variant::<$e>({
-          let fields: &'static [Field] = if <$e as Found>::DESC.inhabited($variant) {
-            const {
-              &Layout::sort_fields([Field::new(
-                <$e as Found>::OFFSETS[$variant],
-                &<$field as Pun>::LAYOUT,
-              )])
-            }
-          } else {
-            &[]
-          };
-          fields
-        })
-      },
-    )
-  };
+const fn variant_layout<E: Found>(index: usize) -> Layout {
+  Layout::variant::<E>(if E::DESC.inhabited(index) { E::FIELDS[index] } else { &[] })
+}
+
+const fn variant<E: Found>(index: usize) -> Variant {
+  Variant::discovered(
+    index,
+    const { &E::DESC }.variant_ranges(index),
+    E::DESC.holds_tag(index),
+    &const { &E::LAYOUTS }[index],
+  )
 }
 
 impl<T: Pun> Found for Option<T> {
@@ -116,19 +104,6 @@ impl<T: Pun> Found for Option<T> {
   };
   const FIELDS: [&'static [Field]; 2] =
     [&[], &[Field::new(<Self as Found>::OFFSETS[1], &T::LAYOUT)]];
-  // SAFETY: `DESC` is an associated constant, so the call is evaluated at compile time, which is
-  // what `discover` requires.
-  const DESC: Desc<2> = unsafe {
-    crate::discover::discover::<Self, 2>(&<Self as Found>::SAMPLES, &<Self as Found>::FIELDS)
-  };
-  const TAG: Layout = const { &<Self as Found>::DESC }.tag();
-  const VARIANTS: [Variant; 2] = [variant!(Self, 0), variant!(Self, 1, T)];
-  const ENUM: Enum = Enum::discovered(
-    const { &<Self as Found>::TAG },
-    <Self as Found>::DESC.tag_offset(),
-    const { &<Self as Found>::VARIANTS },
-    Layout::size_align::<Self>(),
-  );
 }
 
 impl<T: Pun, E: Pun> Found for Result<T, E> {
@@ -181,19 +156,6 @@ impl<T: Pun, E: Pun> Found for Result<T, E> {
     &[Field::new(<Self as Found>::OFFSETS[0], &T::LAYOUT)],
     &[Field::new(<Self as Found>::OFFSETS[1], &E::LAYOUT)],
   ];
-  // SAFETY: `DESC` is an associated constant, so the call is evaluated at compile time, which is
-  // what `discover` requires.
-  const DESC: Desc<2> = unsafe {
-    crate::discover::discover::<Self, 2>(&<Self as Found>::SAMPLES, &<Self as Found>::FIELDS)
-  };
-  const TAG: Layout = const { &<Self as Found>::DESC }.tag();
-  const VARIANTS: [Variant; 2] = [variant!(Self, 0, T), variant!(Self, 1, E)];
-  const ENUM: Enum = Enum::discovered(
-    const { &<Self as Found>::TAG },
-    <Self as Found>::DESC.tag_offset(),
-    const { &<Self as Found>::VARIANTS },
-    Layout::size_align::<Self>(),
-  );
 }
 
 // SAFETY: The layout is the one that `rustc` gave `Option<T>`, found by the experiments of
