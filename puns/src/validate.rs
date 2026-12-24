@@ -828,6 +828,7 @@ const unsafe fn check_stored<C: Checks, T: ?Sized + Pun, L: Rules>(
   // What a shared aim reaches is claimed by nothing, and takes its size from the budget of bytes,
   // since other aims may reach it.
   if const { C::SHARED } {
+    input.end_window(to - before, const { C::LOOP.some() });
     // SAFETY: As below.
     return unsafe { check_value::<C, L::Pointee, true, true>(addr, (len, size), input) };
   }
@@ -1093,9 +1094,11 @@ const fn looped<P: ?Sized + Pointee>() -> usize {
   level::<P>() + 3
 }
 
-/// Returns the layout parts of the value and the prefix of `P`.
+/// Returns the layout parts of the value and the prefix of `P`, at most half of [`AIM_PARTS`], so
+/// that a value of a type with more is checked too, and one within it.
 const fn parts<P: ?Sized + Pointee>() -> usize {
-  <P::Value as Pun>::LAYOUT.parts().saturating_add(<P::Prefix as Pun>::LAYOUT.parts())
+  let parts = <P::Value as Pun>::LAYOUT.parts().saturating_add(<P::Prefix as Pun>::LAYOUT.parts());
+  if parts < AIM_PARTS / 2 { parts } else { AIM_PARTS / 2 }
 }
 
 /// Returns the frames of evaluation of the check of a value of `T`, its [`validate`] included, to
@@ -1279,9 +1282,9 @@ const fn holds_aims<P: ?Sized + Pointee>() -> bool {
 }
 
 /// Returns where the pointee of type `P` at `value`, found by a check with `C`, is not valid
-/// ([`Fault`]): it waits for a loop of its type, starts the first loop ([`start`]), or is checked
-/// in place ([`full`]). What is out of line is called last, with the pointee in registers, so that
-/// the check of a chain link has no frame.
+/// ([`Fault`]): it waits for the loop of its type, or starts the first loop ([`start`]). What is out
+/// of line is called last, with the pointee in registers, so that the check of a chain link has no
+/// frame.
 ///
 /// # Safety
 ///
@@ -1298,7 +1301,7 @@ const unsafe fn waits<C: Checks, P: ?Sized + Pointee>(
   if const { !C::LOOP.some() } {
     // SAFETY: No loop runs, and the requirements of `start` for the pointee are those of this
     // call.
-    return unsafe { start::<P, C::Loop<P>>(value, len, input) };
+    return unsafe { start::<P, C::Loop<P>>(value, len, input.len, input) };
   }
   // The types of `P` and of the loop are constants, so that the check of a value of a loop compares
   // nothing to put a pointee of its type in it.
@@ -1306,22 +1309,21 @@ const unsafe fn waits<C: Checks, P: ?Sized + Pointee>(
     // SAFETY: The requirements of `waits_below` are those of this call.
     return unsafe { waits_below::<C, P>(value, len, input) };
   }
-  // SAFETY: A loop runs, so `loops` points to the loops of the check, in the frame of the first
-  // loop (`start`), which nothing else uses while this runs, with the innermost loop and the
-  // entries, as `Loops::wait` requires.
-  match unsafe { (*input.loops).wait(Waiting { value, len, hi: input.hi }) } {
-    Some(window) => {
-      input.open = window;
-      VALID
+  let loops = input.loops;
+  // SAFETY: A loop runs, so `loops` points to the loops of the check, in the frame of `start`, which
+  // nothing else uses while this runs. The innermost one is that of `P`, as `put` requires.
+  unsafe {
+    if !(*loops).next.value.is_null() {
+      return put::<P, C::Loop<P>>((*loops).running, value, len, input);
     }
-    // SAFETY: The requirements of `full` are those of this call.
-    None => unsafe { full::<C, P>(value, len, input) },
+    (*loops).next = Waiting::new(value, len);
+    input.open = &raw mut (*loops).next.hi;
   }
+  VALID
 }
 
-/// Returns where the pointee of type `P` at `value`, found in a value of a loop of another type, is
-/// not valid ([`Fault`]): it waits for the innermost loop of its type, a loop of its own checks it,
-/// or it is checked in place.
+/// Returns where the pointee of type `P` at `value` is not valid ([`Fault`]), where another loop is
+/// the innermost one: it waits for the loop of its type, if one runs below, or starts one.
 ///
 /// # Safety
 ///
@@ -1333,71 +1335,126 @@ const unsafe fn waits_below<C: Checks, P: ?Sized + Pointee>(
   len: usize,
   input: &mut Input,
 ) -> Fault {
-  let pointee = Waiting { value, len, hi: input.hi };
-  // SAFETY: A loop runs, so `loops` points to the loops of the check, in the frame of the first
-  // loop (`start`), which nothing else uses while this runs, with the loops that run and the
-  // entries, as `Loops::wait_below` requires.
-  let wait = unsafe { (*input.loops).wait_below::<P>(pointee) };
-  // SAFETY: The requirements of `run` and `full` are those of this call, and a loop runs, whose
-  // entries are those of the first loop (`start`).
+  let of = const { &Looped::<P>::LOOP };
+  // SAFETY: A loop runs, so `loops` points to the loops of the check, in the frame of `start`, and
+  // each loop that runs is in the frame of its `run`, with the one below it as its `outer`. Nothing
+  // else uses them while this runs. The requirements of `run` and `put` are those of this call.
   unsafe {
-    match wait {
-      Wait::Waits(window) => {
-        input.open = window;
-        VALID
-      }
-      Wait::NoLoop => {
-        // The loop of a type takes its parts from a budget of its own, as the first loop does: the
-        // loops that run at once are of different types, one frame each.
-        let parts = input.parts;
-        input.parts = AIM_PARTS;
-        let fault = run::<P, C::Loop<P>>(pointee, input);
-        input.parts = parts;
-        fault
-      }
-      Wait::Full => full::<C, P>(value, len, input),
+    let mut at = (*input.loops).running;
+    while !at.is_null() && !(*at).of.is(of) {
+      at = (*at).outer;
+    }
+    if at.is_null() {
+      run::<P, C::Loop<P>>(Waiting::new(value, len), input)
+    } else {
+      put::<P, C::Loop<P>>(at, value, len, input)
     }
   }
 }
 
-/// Returns where the pointee of type `P` at `value` is not valid ([`Fault`]), checked in place.
-/// Cold, so that the check of a value of a loop keeps a small frame.
+/// Puts the pointee of type `P` at `value` on top of the entries of the loop `of`, or in the place of
+/// an entry that it checks first where they are full ([`make_room`]), and returns where that one is
+/// not valid ([`Fault`]). The pointee is passed in registers: written to the stack in parts and read
+/// back whole, it would wait for these writes.
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`check_value`] for the pointee, and that a loop
-/// runs, whose value `C` checks.
-#[cold]
-#[inline(never)]
-const unsafe fn full<C: Checks, P: ?Sized + Pointee>(
+/// The caller must ensure that `of` is the loop of `P` that runs, in the frame of its [`run`],
+/// which nothing else uses while this runs, and that the pointee is the last claim of the check.
+#[cfg_attr(not(debug_assertions), inline(always))]
+const unsafe fn put<P: ?Sized + Pointee, L: Checks>(
+  of: *mut Running,
   value: *const u8,
   len: usize,
   input: &mut Input,
 ) -> Fault {
-  let parts = const { parts::<P>() };
-  if !input.nest(parts) {
-    return value;
+  // SAFETY: `of` is a loop that runs, by contract on the caller, and `waiting < WAITING` where an
+  // entry is written, so it is within the entries.
+  unsafe {
+    let waiting = (*of).waiting;
+    if waiting == WAITING {
+      return make_room::<P, L>(of, value, len, input);
+    }
+    let entry = Running::entries(of).add(waiting);
+    entry.write(Waiting::new(value, len));
+    (*of).waiting = waiting + 1;
+    input.open = &raw mut (*entry).hi;
   }
-  let pointee = ptr::from_raw_parts::<P::Value>(value, len);
-  // A loop runs, so `C` checks a value of a loop, and `P` holds an eager aim: `check_value` checks
-  // its value with `C::Whole`.
-  // SAFETY: The value of `P` at `value` is within the bytes of `input` or of a value within them,
-  // valid for reads and initialized, by contract on the caller, as `validate` requires, and
-  // `C::Whole` marks every part.
-  let fault = unsafe { validate::<C::Whole, Root, P::Value>(pointee, input) };
-  input.leave(parts);
-  fault
+  VALID
 }
 
-/// What [`Loops::wait_below`] did with a pointee.
-#[derive(Clone, Copy)]
-enum Wait {
-  /// It waits: the end of its window.
-  Waits(*mut usize),
-  /// A loop of its type runs, but no entry is left.
-  Full,
-  /// No loop of its type runs.
-  NoLoop,
+/// Returns where an entry of the loop `of`, whose entries are full, is not valid ([`Fault`]),
+/// checked at once, in loops of its own, and puts the pointee at `value` in its place.
+///
+/// It takes an entry of a small window, the last one or the smallest. The windows of the entries
+/// share no byte, so the smallest has at most a [`SPLIT`]th of the bytes that these loops check, and
+/// the loops that this nests are as deep as the logarithm of the bytes, whatever the data. An entry
+/// whose window is not known yet is not taken: each loop that runs keeps one at most.
+///
+/// In a check that claims nothing, the windows are those that the claims would have, which hold for
+/// pointees in the order of a copy only. In another order, any entry may be taken, and the check
+/// stops at a limit where these loops nest past that logarithm.
+///
+/// # Safety
+///
+/// The caller must ensure the requirements of [`put`].
+#[cold]
+#[inline(never)]
+const unsafe fn make_room<P: ?Sized + Pointee, L: Checks>(
+  of: *mut Running,
+  value: *const u8,
+  len: usize,
+  input: &mut Input,
+) -> Fault {
+  // SAFETY: `of` is a loop that runs, by contract on the caller, whose entries were all written.
+  // Each holds a pointee within the bytes of `input`, in one allocation, at or after their start,
+  // as `offset_from_unsigned` requires.
+  let (entry, first, from, span) = unsafe {
+    let (entries, span) = (Running::entries(of), (*input.loops).span / SPLIT);
+    // The last entry first: it is often the one put last, whose window is small, so that few calls
+    // look at every entry.
+    let mut entry = entries.add(WAITING - 1);
+    let mut from = (*entry).value.offset_from_unsigned(input.start);
+    let (mut least, mut i) = ((*entry).hi.wrapping_sub(from), WAITING - 1);
+    while least > span && i > 0 {
+      i -= 1;
+      let at = (*entries.add(i)).value.offset_from_unsigned(input.start);
+      let window = (*entries.add(i)).hi.wrapping_sub(at);
+      if window < least {
+        (entry, from, least) = (entries.add(i), at, window);
+      }
+    }
+    (entry, entry.read(), from, span)
+  };
+  if span == 0 || const { !L::SHARED } && first.hi >= Waiting::TAIL {
+    input.limit = true;
+    return value;
+  }
+  let Some(size) = const { <P::Value as Pun>::LAYOUT }.size_of_val(first.len) else {
+    // SAFETY: The size of the pointee was measured where it was claimed, and does not overflow.
+    unsafe { core::hint::unreachable_unchecked() }
+  };
+  let mut inner = Input {
+    loops: core::ptr::null_mut(),
+    cursor: from + size,
+    hi: first.hi,
+    open: core::ptr::null_mut(),
+    ..*input
+  };
+  // SAFETY: `inner` spans the bytes of `input`, and no loop runs in it. The pointee is a `P` within
+  // them, as `put` wrote it, whose own pointees are claimed from its end, in its window.
+  let fault = unsafe { start::<P, L>(first.value, first.len, span, &mut inner) };
+  (input.budget, input.limit) = (inner.budget, inner.limit);
+  // SAFETY: `entry` is an entry of `of`, as above, which the check of its pointee did not use.
+  unsafe {
+    entry.write(Waiting::new(value, len));
+    input.open = &raw mut (*entry).hi;
+  }
+  if fault.is_null() && const { !L::SHARED } {
+    fails(inner.cursor <= inner.hi, first.value)
+  } else {
+    fault
+  }
 }
 
 /// A pointee that waits for the loop of its type ([`run`]).
@@ -1407,7 +1464,7 @@ struct Waiting {
   value: *const u8,
   len: usize,
   /// Where the claims of its pointees must end: the start of the next claim of the sequence that
-  /// claimed it, the end of that sequence's window, or [`Waiting::OPEN`].
+  /// claimed it, the end of that sequence's window, [`Waiting::OPEN`] or [`Waiting::TAIL`].
   hi: usize,
 }
 
@@ -1415,122 +1472,35 @@ impl Waiting {
   /// No pointee.
   const NONE: Self = Self { value: core::ptr::null(), len: 0, hi: 0 };
 
-  /// The `hi` of the next pointee of a loop while no claim follows its own: past any byte.
+  /// The `hi` of a pointee while no claim follows its own: past any byte.
   const OPEN: usize = usize::MAX;
+
+  /// The `hi` of the last claim of the sequence in which a loop started, while the loop checks other
+  /// sequences: past any byte.
+  const TAIL: usize = usize::MAX - 1;
+
+  const fn new(value: *const u8, len: usize) -> Self {
+    Self { value, len, hi: Self::OPEN }
+  }
 }
 
-/// How many pointees may wait at once: 64 entries and links, 1.6 KiB on a 64-bit target.
-const WAITING: usize = 64;
+/// How many pointees may wait for one loop at once, but for the next one: 0.8 KiB on a 64-bit
+/// target. A balanced tree of two pointees for each value keeps as many as it is deep.
+const WAITING: usize = 32;
 
-/// No entry, as a link ([`Loops::links`]).
-const NO_ENTRY: u8 = WAITING as u8;
+/// What [`make_room`] divides the bytes of a check by, for the loops that it nests: how many of the
+/// [`WAITING`] entries have a window, where at most as many others, one for each loop that runs,
+/// have none.
+const SPLIT: usize = 16;
 
-/// The loops of a check ([`run`]), in the frame of the first loop. The entries of a loop are a list
-/// linked by index, so that they never move.
+/// The loops of a check ([`run`]), in the frame of [`start`].
 pub struct Loops {
   /// The innermost loop that runs, or null.
   running: *mut Running,
   /// The pointee that the innermost loop checks next, so that a chain takes no entry.
   next: Waiting,
-  /// The entries, in the frame of the first loop.
-  entries: *mut Waiting,
-  /// The next entry of each entry of a list or of the free list, or [`NO_ENTRY`].
-  links: [u8; WAITING],
-  /// The first free entry that was used, or [`NO_ENTRY`].
-  free: u8,
-  /// How many entries were ever used: those from this index on are free.
-  used: u8,
-  /// The [`Running::depth`] of the loop whose entry holds the pointee that waits since the last
-  /// claim.
-  waits_at: usize,
-  /// The entry of that pointee: a loop that takes it goes on in the sequence.
-  waits_in: u8,
-}
-
-impl Loops {
-  const fn take(&mut self) -> Option<usize> {
-    if self.free != NO_ENTRY {
-      let index = self.free as usize;
-      // SAFETY: `index < WAITING`, a free entry that was used, whose link is the next such one.
-      self.free = unsafe { self.links.as_ptr().add(index).read() };
-      Some(index)
-    } else if (self.used as usize) < WAITING {
-      self.used += 1;
-      Some(self.used as usize - 1)
-    } else {
-      None
-    }
-  }
-
-  /// Puts `pointee` on top of the entries of the loop `of`, and returns where the end of its window
-  /// is, if an entry is left.
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure that `of` points to a loop that runs, in the frame of its `run`, which
-  /// nothing else uses while this runs, and that `entries` is that of the first loop ([`start`]).
-  #[cfg_attr(not(debug_assertions), inline(always))]
-  const unsafe fn put(&mut self, of: *mut Running, pointee: Waiting) -> Option<*mut usize> {
-    let Some(index) = self.take() else { return None };
-    // SAFETY: `index < WAITING`, an entry that no list holds, within `entries`, and `of` is a loop
-    // that runs, by contract on the caller.
-    unsafe {
-      let entry = self.entries.add(index);
-      entry.write(pointee);
-      self.links.as_mut_ptr().add(index).write((*of).head);
-      (*of).head = index as u8;
-      (self.waits_at, self.waits_in) = ((*of).depth, index as u8);
-      Some(&raw mut (*entry).hi)
-    }
-  }
-
-  /// Puts `pointee` as the next pointee of the innermost loop, or on top of its entries, and
-  /// returns where the end of its window is, if an entry is left.
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure that a loop runs: `running` is the innermost one, in the frame of its
-  /// `run`, which nothing else uses while this runs, and `entries` is that of the first loop
-  /// ([`start`]).
-  #[cfg_attr(not(debug_assertions), inline(always))]
-  const unsafe fn wait(&mut self, pointee: Waiting) -> Option<*mut usize> {
-    if self.next.value.is_null() {
-      self.next = Waiting { hi: Waiting::OPEN, ..pointee };
-      return Some(&raw mut self.next.hi);
-    }
-    // SAFETY: The requirements of `put` for the innermost loop are those of this call.
-    unsafe { self.put(self.running, pointee) }
-  }
-
-  /// Puts `pointee`, of type `P`, on top of the entries of the innermost loop of its type, if one
-  /// runs and an entry is left.
-  ///
-  /// # Safety
-  ///
-  /// The caller must ensure that `running` is null or the innermost loop that runs, each loop in
-  /// the frame of its `run` with the loop below it as its `outer`, which nothing else uses while
-  /// this runs, and that `entries` is that of the first loop ([`start`]).
-  const unsafe fn wait_below<P: ?Sized + Pointee>(&mut self, pointee: Waiting) -> Wait {
-    let of = const { &Looped::<P>::LOOP };
-    let mut at = self.running;
-    loop {
-      if at.is_null() {
-        return Wait::NoLoop;
-      }
-      // SAFETY: `at` is a loop that runs, in the frame of its `run`, by contract on the caller.
-      let running = unsafe { &*at };
-      if running.of.is(of) {
-        break;
-      }
-      at = running.outer;
-    }
-    // SAFETY: `at` is a loop that runs, as above, and the entries are those of the first loop, by
-    // contract on the caller.
-    match unsafe { self.put(at, pointee) } {
-      Some(window) => Wait::Waits(window),
-      None => Wait::Full,
-    }
-  }
+  /// At most how many bytes the pointees of these loops may have in all.
+  span: usize,
 }
 
 /// The type of a pointee, as a proof of an aim tells it (`Aim::equals`).
@@ -1561,20 +1531,32 @@ impl PointeeType {
   }
 }
 
-/// A loop that runs, in the frame of its [`run`].
+/// A loop that runs, in the frame of its [`run`], with the pointees that wait for it.
 struct Running {
   of: &'static PointeeType,
-  /// The entry on top of its list, or [`NO_ENTRY`].
-  head: u8,
-  /// How many loops run below it.
-  depth: usize,
   /// The loop below it, or null.
   outer: *mut Running,
+  /// How many entries are in use, the first ones.
+  waiting: usize,
+  entries: MaybeUninit<[Waiting; WAITING]>,
+}
+
+impl Running {
+  /// Returns where the entries of `this` are.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure that `this` points to a `Running`.
+  #[cfg_attr(not(debug_assertions), inline(always))]
+  const unsafe fn entries(this: *mut Self) -> *mut Waiting {
+    // SAFETY: `this` points to a `Running`, by contract on the caller.
+    unsafe { (&raw mut (*this).entries).cast() }
+  }
 }
 
 /// Returns where the pointee of type `P` at `value`, or one that waits for a loop, is not valid
-/// ([`Fault`]): the first loop, whose frame holds the loops of the check ([`Loops`]) and their
-/// entries. Cold, so that they are on the stack only while loops run.
+/// ([`Fault`]): the first loop, whose frame holds the loops of the check ([`Loops`]). The pointees
+/// have at most `span` bytes in all. Cold, so that they are on the stack only while loops run.
 ///
 /// # Safety
 ///
@@ -1585,35 +1567,21 @@ struct Running {
 const unsafe fn start<P: ?Sized + Pointee, L: Checks>(
   value: *const u8,
   len: usize,
+  span: usize,
   input: &mut Input,
 ) -> Fault {
-  let mut entries = [MaybeUninit::<Waiting>::uninit(); WAITING];
-  let mut loops = Loops {
-    running: core::ptr::null_mut(),
-    next: Waiting::NONE,
-    entries: (&raw mut entries).cast(),
-    links: [NO_ENTRY; WAITING],
-    free: NO_ENTRY,
-    used: 0,
-    waits_at: 0,
-    waits_in: NO_ENTRY,
-  };
+  let mut loops = Loops { running: core::ptr::null_mut(), next: Waiting::NONE, span };
   input.loops = &raw mut loops;
-  // The loop takes parts of a budget of its own, since it starts where the check in place has taken
-  // its parts.
-  let parts = input.parts;
-  input.parts = AIM_PARTS;
-  // SAFETY: `entries` holds `WAITING` entries, of which none is in use, since no loop ran before
-  // this one, and the requirements of `run` for `pointee` are those of this call.
-  let fault = unsafe { run::<P, L>(Waiting { value, len, hi: input.hi }, input) };
-  input.parts = parts;
+  // SAFETY: No loop ran before this one, and the requirements of `run` for the pointee are those of
+  // this call.
+  let fault = unsafe { run::<P, L>(Waiting::new(value, len), input) };
   input.loops = core::ptr::null_mut();
   // No loop is below the first one, so no pointee waits once it returns.
   input.open = core::ptr::null_mut();
   fault
 }
 
-/// Returns where `pointee`, of type `P`, or a pointee that waits for this loop, is not valid
+/// Returns where `first`, of type `P`, or a pointee that waits for this loop, is not valid
 /// ([`Fault`]): the next pointee first, then the entries, the last first. Values of `P` are checked
 /// with [`Looped<P>`], so a chain takes one frame, and the loops that run at once are of different
 /// types.
@@ -1627,160 +1595,144 @@ const unsafe fn start<P: ?Sized + Pointee, L: Checks>(
 /// the end of its claim, whose window ends where the next claim of the sequence that claimed it
 /// starts, so windows and claims share no byte.
 ///
-/// The sequence in which a loop starts goes on in the entry of its last claim, and after the loop
-/// returns. Where it ends on a pointee that waits for a loop below, the loop keeps [`Input::open`],
-/// so that the next claim ends that pointee's window. It returns with the largest end of its claims
-/// as the cursor, since every other window ends at or before a claim of the sequence that its
-/// pointee waited in. A loop compares the cursor of a sequence with its window where the sequence
-/// ends, and returns the pointee whose sequence it is if its claims end past it. So the sequence
-/// in which a loop started is compared by the loop below, which names the pointee whose own
-/// pointees end past its window.
+/// The sequence in which a loop starts goes on in the entry of its last claim ([`Waiting::TAIL`]),
+/// and after the loop returns. Where it ends on a pointee that waits for a loop below, the loop
+/// gives [`Input::open`] back, so that the next claim ends that pointee's window. It returns with
+/// the largest end of its claims as the cursor, since every other window ends at or before a claim
+/// of the sequence that its pointee waited in. A loop compares the cursor of a sequence with its
+/// window where the sequence ends, and returns the pointee whose sequence it is if its claims end
+/// past it. So the sequence in which a loop started is compared by the loop below, which names the
+/// pointee whose own pointees end past its window.
+///
+/// A check that claims nothing (`L::SHARED`) ends the windows at the same places, for [`make_room`]
+/// alone, and compares nothing with them.
 ///
 /// # Safety
 ///
 /// The caller must ensure that a loop runs, the first one or this one ([`start`]), and the
-/// requirements of [`check_value`] for `pointee`, a `P`, the last claim of the check.
+/// requirements of [`check_value`] for `first`, a `P`, the last claim of the check.
 #[cfg_attr(not(debug_assertions), inline(always))]
-const unsafe fn run<P: ?Sized + Pointee, L: Checks>(pointee: Waiting, input: &mut Input) -> Fault {
-  let parts = const { parts::<P>() };
-  let of = const { &Looped::<P>::LOOP };
-  // The loops of the check, in the frame of the first loop, which nothing else uses while this
-  // runs, read and written through this pointer, which the checks within the loop use as well.
+const unsafe fn run<P: ?Sized + Pointee, L: Checks>(first: Waiting, input: &mut Input) -> Fault {
   let loops = input.loops;
-  // SAFETY: A loop runs, the first one or this one (`start`), so `loops` points to the loops, and
-  // the innermost loop, if any, is in the frame of its `run`, below this one.
-  let (below, depth) = unsafe {
-    let below = (*loops).running;
-    (below, if below.is_null() { 0 } else { (*below).depth + 1 })
+  let mut running = Running {
+    of: const { &Looped::<P>::LOOP },
+    // SAFETY: A loop runs, the first one or this one (`start`), so `loops` points to the loops, in
+    // the frame of `start`, which nothing else uses while this runs.
+    outer: unsafe { (*loops).running },
+    waiting: 0,
+    entries: MaybeUninit::uninit(),
   };
-  let mut running = Running { of, head: NO_ENTRY, depth, outer: below };
-  // The loop is read and written through this pointer only, which `Loops::running` holds while it
-  // runs: the checks within it put entries in its list.
+  // The loop and the loops are read and written through these pointers only, since the checks within
+  // the loop put pointees in them, and `Input::open` points into them.
   let this = &raw mut running;
-  // The next pointee of the loop below, which it takes again once this one returns.
-  // SAFETY: As above.
-  let outer = unsafe {
+  // SAFETY: As above. The next pointee is that of the loop below, which takes it once this returns.
+  let next_below = unsafe {
     (*loops).running = this;
-    let outer = (*loops).next;
+    let next = (*loops).next;
     (*loops).next = Waiting::NONE;
-    outer
+    next
   };
-  let mut pointee = pointee;
-  // The sequence in which the loop starts: the end of its window, whether the sequence of
-  // `pointee` is that one, and, from the first entry that the loop takes, the largest end of the
-  // claims of that sequence and the pointee below this loop that waits since the last of them.
+  // The loops that run at once are of different types, one frame each, so each has the parts of a
+  // budget of its own, of which each of its values takes the same.
+  let parts_below = input.parts;
+  input.parts = AIM_PARTS - const { parts::<P>() };
+  // The sequence in which the loop starts: the end of its window, whether the sequence of `pointee`
+  // is that one, and, from the first other sequence on, the largest end of its claims and the `hi`
+  // of the pointee that waits since the last of them.
   let window = input.hi;
-  let mut tail = true;
-  let mut aside: Option<(usize, *mut usize, usize, u8)> = None;
-  // Each value takes the same parts while it is checked, and gives them back.
-  let nested = input.nest(parts);
-  // The pointee whose sequence the check is in, once the loop takes an entry: before that, and in
-  // a tail, the sequence is that of a pointee of a loop below, or the first one.
-  let mut owner = pointee.value;
-  let fault = if nested {
-    loop {
-      let value = ptr::from_raw_parts::<P::Value>(pointee.value, pointee.len);
-      // SAFETY: The value of `pointee` is a `P` within the bytes of `input`, by contract on the
-      // caller for the first, and as `waits` put the others, and this loop is the innermost one, as
-      // `Looped<P>` requires of the pointees that wait for it.
-      let fault = unsafe { validate::<L, Root, P::Value>(value, input) };
-      if !fault.is_null() {
-        break fault;
-      }
-      // SAFETY: `this` points to this loop, in this frame, and `loops` to the loops, as above.
-      let (this, loops) = unsafe { (&mut *this, &mut *loops) };
-      let next = loops.next;
-      if !next.value.is_null() {
-        // A null value is no pointee: the rest of the entry is not read.
-        loops.next.value = core::ptr::null();
-        pointee = next;
-        if next.hi == Waiting::OPEN {
-          // Nothing was claimed since its claim: its pointees are claimed after it, in the same
-          // sequence, and `Input::open`, which pointed to it, points to nothing.
-          input.open = core::ptr::null_mut();
-          continue;
-        }
-      } else if this.head != NO_ENTRY {
-        let index = this.head as usize;
-        // SAFETY: `index < WAITING`, an entry of the list of this loop, which `Loops::put` wrote,
-        // within `entries` and `links`.
-        unsafe {
-          pointee = loops.entries.add(index).read();
-          this.head = loops.links.as_ptr().add(index).read();
-          loops.links.as_mut_ptr().add(index).write(loops.free);
-        }
-        loops.free = index as u8;
-        if !input.open.is_null() && loops.waits_at == depth && loops.waits_in == index as u8 {
-          // The entry is that of the pointee that waits since the last claim: a loop above put it
-          // while this loop had no next pointee. Nothing was claimed since its claim, so it goes
-          // on in the same sequence, as the next pointee does.
-          input.open = core::ptr::null_mut();
-          continue;
-        }
-      } else {
-        // The last sequence ends within its window, unless it is the one in which the loop
-        // started, which is not over.
-        break if tail { VALID } else { fails(input.cursor <= input.hi, owner) };
-      }
-      // The sequence ends within its window, likewise.
-      if !tail && input.cursor > input.hi {
-        break owner;
-      }
-      let (mut high, mut kept, mut kept_at, mut kept_in) = match aside {
-        Some(aside) => aside,
-        None => (0, core::ptr::null_mut(), 0, NO_ENTRY),
-      };
-      if !input.open.is_null() {
-        // A pointee waits since the last claim. After a sequence of an entry, its window ends
-        // where that sequence does, as it was put. After a tail, the sequence is not over: it goes
-        // on in the pointee if this loop checks it, or else where this loop returns.
-        if tail {
-          if loops.waits_at == depth {
-            // SAFETY: `open` is the end of the window of an entry of this loop, which nothing else
-            // uses while this runs, and entries do not move.
-            unsafe { *input.open = Waiting::OPEN };
-          } else {
-            (kept, kept_at, kept_in) = (input.open, loops.waits_at, loops.waits_in);
-          }
-        }
-        input.open = core::ptr::null_mut();
-      }
-      if input.cursor > high {
-        high = input.cursor;
-      }
-      aside = Some((high, kept, kept_at, kept_in));
-      // The sequence of `pointee` starts at the end of its claim.
-      // SAFETY: The value of `pointee` is within the bytes of `input`, in one allocation, at or
-      // after their start, as `offset_from_unsigned` requires.
-      let from = unsafe { pointee.value.offset_from_unsigned(input.start) };
-      let Some(size) = const { <P::Value as Pun>::LAYOUT }.size_of_val(pointee.len) else {
-        // SAFETY: The size of the pointee was measured where it was claimed, and does not
-        // overflow.
-        unsafe { core::hint::unreachable_unchecked() }
-      };
-      tail = pointee.hi == Waiting::OPEN;
-      (input.cursor, input.hi) = (from + size, if tail { window } else { pointee.hi });
-      owner = pointee.value;
+  let mut tail = const { !L::SHARED };
+  let mut aside: Option<(usize, *mut usize)> = None;
+  let mut pointee = first;
+  // The pointee whose sequence the check is in, once it is not the one in which the loop started.
+  let mut owner = first.value;
+  let fault = loop {
+    let value = ptr::from_raw_parts::<P::Value>(pointee.value, pointee.len);
+    // SAFETY: The value of `pointee` is a `P` within the bytes of `input`, by contract on the caller
+    // for the first, and as `waits` put the others, and this loop is the innermost one, as
+    // `Looped<P>` requires of the pointees that wait for it.
+    let fault = unsafe { validate::<L, Root, P::Value>(value, input) };
+    if !fault.is_null() {
+      break fault;
     }
-  } else {
-    pointee.value
+    // SAFETY: `this` points to this loop, in this frame, and `loops` to the loops, as above. The
+    // entries below `waiting` were written (`put`).
+    unsafe {
+      if !(*loops).next.value.is_null() {
+        pointee = (*loops).next;
+        (*loops).next.value = core::ptr::null();
+      } else if (*this).waiting > 0 {
+        (*this).waiting -= 1;
+        pointee = Running::entries(this).add((*this).waiting).read();
+      } else {
+        // The last sequence ends within its window, unless it is the one in which the loop started,
+        // which is not over.
+        break if tail || const { L::SHARED } {
+          VALID
+        } else {
+          fails(input.cursor <= input.hi, owner)
+        };
+      }
+    }
+    if pointee.hi == Waiting::OPEN {
+      // Nothing was claimed since its claim: its pointees are claimed after it, in the same
+      // sequence, and `Input::open`, which pointed to it, points to nothing.
+      input.open = core::ptr::null_mut();
+      continue;
+    }
+    // The sequence ends within its window, likewise.
+    if const { !L::SHARED } && !tail && input.cursor > input.hi {
+      break owner;
+    }
+    let (high, mut kept) = match aside {
+      Some(aside) => aside,
+      None => (0, core::ptr::null_mut()),
+    };
+    if !input.open.is_null() {
+      // A pointee waits since the last claim. Its window ends where this sequence does, unless it is
+      // the one in which the loop started, which goes on in that pointee.
+      // SAFETY: `open` is not null, so it is valid for writes, as the field says.
+      unsafe { *input.open = if tail { Waiting::TAIL } else { input.hi } };
+      if tail {
+        kept = input.open;
+      }
+      input.open = core::ptr::null_mut();
+    }
+    tail = pointee.hi == Waiting::TAIL;
+    if tail {
+      kept = core::ptr::null_mut();
+    }
+    aside = Some((if input.cursor > high { input.cursor } else { high }, kept));
+    // The sequence of `pointee` starts at the end of its claim.
+    // SAFETY: The value of `pointee` is within the bytes of `input`, in one allocation, at or after
+    // their start, as `offset_from_unsigned` requires.
+    let from = unsafe { pointee.value.offset_from_unsigned(input.start) };
+    let Some(size) = const { <P::Value as Pun>::LAYOUT }.size_of_val(pointee.len) else {
+      // SAFETY: The size of the pointee was measured where it was claimed, and does not overflow.
+      unsafe { core::hint::unreachable_unchecked() }
+    };
+    (input.cursor, input.hi) = (from + size, if tail { window } else { pointee.hi });
+    owner = pointee.value;
   };
-  if nested {
-    input.leave(parts);
-  }
-  // SAFETY: As above.
+  input.parts = parts_below;
+  // SAFETY: As above. `open` and `kept` are null or valid for writes, as `Input::open` says.
   unsafe {
-    if let Some((high, kept, kept_at, kept_in)) = aside {
-      // The loop took entries: the sequence in which it started goes on where it returns, from the
-      // largest end of its claims, with the pointee below this loop that its tail ended on.
-      if !tail || input.open.is_null() {
-        (input.open, (*loops).waits_at, (*loops).waits_in) = (kept, kept_at, kept_in);
+    if let Some((high, kept)) = aside {
+      // The sequence in which the loop started goes on where it returns, from the largest end of its
+      // claims, with the pointee that waits since the last of them.
+      if !tail {
+        if !input.open.is_null() {
+          *input.open = input.hi;
+        }
+        if !kept.is_null() {
+          *kept = Waiting::OPEN;
+        }
+        input.open = kept;
       }
       input.cursor = if input.cursor > high { input.cursor } else { high };
       input.hi = window;
     }
-    (*loops).running = running.outer;
-    (*loops).next = outer;
+    (*loops).running = (*this).outer;
+    (*loops).next = next_below;
   }
   fault
 }
@@ -2165,25 +2117,27 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 ///
 /// It bounds the stack of the functions that check bytes in place ([Bounds of a
 /// check](crate::reference::aims#bounds-of-a-check)), since a pointee whose type holds an eager aim
-/// and has an identity waits for a loop of its type rather than nest past it. The check returns
-/// [`Error::Limit`](crate::Error::Limit) where parts nest past this many in a chain of a type
-/// without an identity, which a loop cannot tell from another type, or in values of a type with
-/// more than 64 pointees of their type deeper than this, which all wait at once in the 64 entries
-/// of the loops.
+/// and has an identity waits for a loop of its type rather than nest past it.
+/// [`Error::Limit`](crate::Error::Limit) says which pointees never wait: the check fails where these
+/// nest past this many parts.
 ///
-/// A check that reaches no shared aim takes at most 36.7 KiB of stack on x86-64 and 38.1 KiB on
-/// aarch64 without optimizations, and 2.9 KiB and 3.0 KiB with them, at any depth. One that reaches
+/// A check that reaches no shared aim takes at most 38.0 KiB of stack on x86-64 and 39.3 KiB on
+/// aarch64 without optimizations, and 3.7 KiB and 3.8 KiB with them, at any depth. One that reaches
 /// a shared aim takes at most twice that, plus what the parts nest of one pointee without eager
-/// aims and of each loop of another type within a loop. The most, 49.2 KiB on x86-64 and 51.3 KiB
-/// on aarch64 without optimizations, or 5.2 KiB and 5.4 KiB with them, is for a cycle of three
-/// types whose last value lends another such cycle. One that takes no loop takes at most 30 KiB
-/// without optimizations, or 1.2 KiB with them.
+/// aims and of each loop of another type within a loop. The most, 47.9 KiB on x86-64 and 49.6 KiB
+/// on aarch64 without optimizations, or 4.7 KiB and 4.9 KiB with them, is for a cycle of three
+/// types whose last value lends another such cycle.
+///
+/// Where more pointees wait than the 32 that a loop holds, the check takes one of them at once, in
+/// loops of its own, which nest at most once for each factor of 16 in the number of bytes. For data
+/// of one type, each nesting takes 5.1 KiB more on x86-64 and 5.3 KiB on aarch64 without
+/// optimizations, and 1.1 KiB with them. It takes more for data of several types.
 ///
 /// These are the deepest byte of the stack that the check changed, on each shape of
-/// `tests/aims.rs`, 3 to 100,000 deep, on 2026-12-01 at commit `4afca0d` with Rust 1.99.1 on the
-/// Linux runners of GitHub. `tests/aims.rs` checks each shape past this many parts on a thread of
-/// 64 KiB. On `thumbv7em-none-eabihf`, the frames are about half as large, about 19 KiB without
-/// optimizations, which is not measured.
+/// `tests/aims.rs`, 3 to 100,000 deep, on 2026-12-24 with Rust 1.99.1 on the Linux runners of
+/// GitHub. `tests/aims.rs` checks each shape past this many parts on a thread of 64 KiB. On
+/// `thumbv7em-none-eabihf`, the frames are about half as large, about 20 KiB without optimizations,
+/// which is not measured.
 pub const AIM_PARTS: usize = 64;
 
 /// How many layout parts of a chain a check nests in place before a link waits for its loop,
@@ -2272,13 +2226,20 @@ impl Input {
     if from < self.cursor {
       return false;
     }
+    self.end_window(from, looped);
+    self.cursor = to;
+    true
+  }
+
+  /// If `looped`, ends the window of the pointee that waits since the last one, if any, at `from`,
+  /// where the next pointee starts.
+  #[cfg_attr(not(debug_assertions), inline(always))]
+  const fn end_window(&mut self, from: usize, looped: bool) {
     if looped && !self.open.is_null() {
       // SAFETY: `open` is not null, so it is valid for writes, as the field says.
       unsafe { *self.open = from };
       self.open = core::ptr::null_mut();
     }
-    self.cursor = to;
-    true
   }
 
   /// Takes `size` bytes, or 1 for none, from the budget of bytes, if enough are left.

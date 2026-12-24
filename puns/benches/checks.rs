@@ -40,9 +40,10 @@
 //!
 //! The cases named `aims` check the pointees of eager aims, which `from_head` checks with the value
 //! that holds them: 1 M items, each with a name and tags, wide data whose pointees hold no pointer,
-//! then trees of a type that points at itself, wide, small, and a chain of 100,000 nodes, which
-//! the check follows past `AIM_PARTS` with a loop. Their sides by hand follow the offsets with a
-//! list of what is still to check.
+//! then trees of a type that points at itself: wide, small, deep, a chain of 100,000 nodes, which
+//! the check follows past `AIM_PARTS` with a loop, and a chain at each node of which 63 others
+//! wait, more than a loop holds. Their sides by hand follow the offsets with a list of what is
+//! still to check.
 //!
 //! The second table is of the checks of the `AnyFrame` view enum (6 variants). The column "a call"
 //! is `from_bytes` behind a function that is not inlined, as the check by hand is. Where the bench
@@ -633,18 +634,39 @@ impl Image {
     image
   }
 
+  /// Gives the node at `at` a tree of `levels` levels below it, each node with `fan` children.
+  fn kids(&mut self, at: usize, levels: usize, fan: usize) {
+    let n = if levels == 0 { 0 } else { fan };
+    let list = self.list(at + 4, n, 8);
+    for i in 0..n {
+      self.kids(list + 8 * i, levels - 1, fan);
+    }
+  }
+
   /// A tree of `levels` levels below the root, each node with `fan` children.
   fn tree(levels: usize, fan: usize) -> Self {
-    fn kids(image: &mut Image, at: usize, levels: usize, fan: usize) {
-      let n = if levels == 0 { 0 } else { fan };
-      let list = image.list(at + 4, n, 8);
-      for i in 0..n {
-        kids(image, list + 8 * i, levels - 1, fan);
-      }
-    }
     let mut image = Self(vec![]);
     let root = image.reserve(8);
-    kids(&mut image, root, levels, fan);
+    image.kids(root, levels, fan);
+    image
+  }
+
+  /// A chain of `n` nodes, each the first of `fan` children, where the others hold two children
+  /// each and wait while the check goes down the chain.
+  fn crowd(n: usize, fan: usize) -> Self {
+    let mut image = Self(vec![]);
+    let mut at = image.reserve(8);
+    let mut lists = vec![];
+    for _ in 0..n {
+      at = image.list(at + 4, fan, 8);
+      lists.push(at);
+    }
+    image.list(at + 4, 0, 8);
+    for list in lists.into_iter().rev() {
+      for i in 1..fan {
+        image.kids(list + 8 * i, 1, 2);
+      }
+    }
     image
   }
 
@@ -861,14 +883,16 @@ fn main() {
     |w: &[u32]| w.iter().all(|&w| char::from_u32(w).is_some()),
   );
 
-  // Pointers: the pointees of eager aims, checked with the value that holds them. Wide data, whose
-  // pointees hold no pointer, then a tree of a type that points at itself, wide, small, and as deep
-  // as a chain, past `AIM_PARTS`.
+  // Pointers: the pointees of eager aims, checked with the value that holds them. Wide data,
+  // whose pointees hold no pointer, then a tree of a type that points at itself: wide, small, deep,
+  // as deep as a chain, past `AIM_PARTS`, and a chain at each node of which others wait.
   for (name, image, n) in [
     ("aims, 1 M items (a name, 4 tags)", Image::items(1 << 20), 1 << 20),
     ("aims, a tree of 1,000 x 1,000", Image::tree(2, 1000), 0),
     ("aims, a tree of 3 levels of 4", Image::tree(3, 4), 0),
+    ("aims, a tree of 19 levels of 2", Image::tree(19, 2), 0),
     ("aims, a chain of 100,000", Image::chain(100_000), 0),
+    ("aims, a chain of 1,000 x 64", Image::crowd(1000, 64), 0),
   ] {
     let words = image.aligned();
     let bytes = &puns::as_bytes(&words[..])[..image.0.len()];
