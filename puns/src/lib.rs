@@ -113,6 +113,22 @@ pub use layout::{crc32, sum16};
 /// Implements [`Pun`](trait@Pun) for a struct, an enum or a union, or the reading functions of a
 /// view, from its declaration and its `#[pun(..)]` attributes.
 ///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Listener {
+///   port: u16be,
+///   open: bool,
+/// }
+///
+/// let listener = puns::from_bytes::<Listener>(&[0x1f, 0x90, 1]).unwrap();
+/// assert_eq!((listener.port.get(), listener.open), (8080, true));
+/// // A byte of 2 is not a `bool`.
+/// assert!(puns::from_bytes::<Listener>(&[0x1f, 0x90, 2]).is_err());
+/// ```
+///
 /// The derive takes the layout from the compiler, and the [valid] values from the `Pun`
 /// implementations of the fields and from the attributes, whose expressions [The language of
 /// rules](crate::reference::rules) specifies. [What the derive
