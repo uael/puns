@@ -52,6 +52,30 @@ enum Shape {
   Byte(u8),
 }
 
+/// A value aligned to more than any integer: a tag of 1 byte in its `Option`, then 63 of padding.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C, align(64))]
+struct Line([u8; 64]);
+
+/// The layout that `puns` assumes of `Option<Line>`.
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+struct RawLine {
+  tag: u8,
+  line: MaybeUninit<Line>,
+}
+
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+enum Access {
+  Read(Line),
+  Write(Line),
+}
+
+/// A value aligned to 8, as a `u64` is on most targets, but not on `i686`.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C, align(8))]
+struct Eight([u8; 8]);
+
 /// A niche: `Free` is the value 0 of the `NonZero`.
 #[derive(Pun, Clone, Copy, Debug, PartialEq)]
 enum Ticket {
@@ -244,6 +268,33 @@ fn option_of_a_type_without_niche_is_a_tag_then_the_value() {
   bytes[0] = 1;
   bytes[1] = 0x1234;
   assert_eq!(puns::from_bytes::<Option<u16>>(puns::as_bytes(&bytes)), Ok(&Some(0x1234)));
+}
+
+#[test]
+fn a_tag_before_an_alignment_of_no_integer_is_one_byte() {
+  let line = Line([7; 64]);
+  let raw: RawLine = puns::pun(Some(line));
+  assert_eq!(raw.tag, 1);
+  // SAFETY: `Some` initializes the value.
+  assert_eq!(unsafe { raw.line.assume_init() }, line);
+  assert_eq!(puns::pun::<Option<Line>, RawLine>(None).tag, 0);
+  // Checked: the bytes after the tag are padding, so any are accepted.
+  let mut lines = [Line([9; 64]), line];
+  lines[0].0[0] = 1;
+  assert_eq!(puns::try_pun::<[Line; 2], Option<Line>>(lines), Ok(Some(line)));
+  assert_eq!(puns::try_pun::<[Line; 2], Access>(lines), Ok(Access::Write(line)));
+  lines[0].0[0] = 2;
+  assert_eq!(puns::try_pun::<[Line; 2], Access>(lines), Err(Error::Validity { at: 0 }));
+  // The least alignment is that of the `u32`s, though they have no byte: a tag of 4 bytes.
+  let mut words = [0u32; 16];
+  words[0] = 1;
+  assert_eq!(puns::try_pun::<[u32; 16], Result<[Line; 0], [u32; 0]>>(words), Ok(Err([])));
+  // A tag of 8 bytes where a `u64` is aligned to 8, and of 1 byte elsewhere.
+  #[cfg(target_endian = "little")]
+  assert_eq!(
+    puns::try_pun::<[Eight; 2], Option<Eight>>([Eight([1, 0, 0, 0, 0, 0, 0, 0]), Eight([9; 8])]),
+    Ok(Some(Eight([9; 8])))
+  );
 }
 
 #[test]

@@ -34,8 +34,8 @@ source holds there. Where that does not prove it, the whole string is checked at
 An enum with fields tells the variant of a value by one scalar at a fixed place, its *tag*. A check
 reads the tag first, then the fields of its variant. The tag is of one of two kinds:
 
-- A *direct tag* is all the bytes before the first field of any variant, with one value for each
-  variant.
+- A *direct tag* is an unsigned integer at the start of the enum, before the fields of every variant,
+  with one value for each variant.
 - A *niche* is a scalar of the largest variant whose values Rust restricts, and that no field of
   another variant covers. The other variants are the values that this scalar never holds.
 
@@ -364,10 +364,10 @@ An enum is laid out as follows:
 - **A direct tag** is an unsigned integer at offset 0 that holds the index of the variant. It is as
   wide as the least alignment of the first field of each variant (among those that are not of size 0
   and alignment 1), and at least wide enough for every index. If no integer of that width has that
-  alignment on the target, as for 8 on `i686`, the enum is not assumed. The fields of each variant
-  start at the first offset after the tag that their alignment allows. So `Option<u16>` is a `u16`
-  tag, 0 for `None` and 1 for `Some`, then the value, and `Result<u32, u8>` is a `u8` tag, with `Ok`
-  at 4 and `Err` at 1.
+  alignment on the target, as for 32, or for 8 on `i686`, it is the least integer that holds every
+  index. The fields of each variant start at the first offset after the tag that their alignment
+  allows. So `Option<u16>` is a `u16` tag, 0 for `None` and 1 for `Some`, then the value, and
+  `Result<u32, u8>` is a `u8` tag, with `Ok` at 4 and `Err` at 1.
 - **A niche** is in the largest variant, the last one if several are as large. The niche of a type
   is its scalar with the most free values, and that of an array is its first element's. Of several
   such scalars of a struct, it is the first in memory. It is the last one instead if the first is

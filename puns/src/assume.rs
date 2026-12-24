@@ -11,7 +11,7 @@
 //! values that the other variants take outside it are [`reserve`].
 
 use crate::{
-  discover::Desc,
+  discover::{Desc, int_align, tag_width},
   layout::{Endian, Field, Kind, Layout, Spec, Uniform, Valid, Variant, max_value, round_up},
 };
 
@@ -434,19 +434,6 @@ const fn shape(fields: &[Field]) -> Option<Shape> {
   }
 }
 
-/// Returns the alignment of the unsigned integer of `size` bytes on the target, or 0 if there is
-/// no such integer.
-const fn int_align(size: usize) -> usize {
-  match size {
-    1 => align_of::<u8>(),
-    2 => align_of::<u16>(),
-    4 => align_of::<u32>(),
-    8 => align_of::<u64>(),
-    16 => align_of::<u128>(),
-    _ => 0,
-  }
-}
-
 const fn larger(a: usize, b: usize) -> usize {
   if a > b { a } else { b }
 }
@@ -505,22 +492,7 @@ const fn assume<const V: usize>(fields: &[&[Field]; V], last_niche: bool) -> Opt
     }
     v += 1;
   }
-  let narrowest = if last < 0x100 {
-    1
-  } else if (last as u128) < 0x1_0000 {
-    2
-  } else {
-    4
-  };
-  let width = if start_align > 0 && int_align(start_align) == start_align {
-    larger(start_align, narrowest)
-  } else {
-    narrowest
-  };
-  if start_align > width {
-    // Padding between the tag and every field, which the experiments refuse.
-    return None;
-  }
+  let width = tag_width(start_align, last);
   let tag_align = int_align(width);
   let (mut tagged, mut end, mut v) = (Assumed { tag: (0, width), ..out }, width, 0);
   while v < V {
