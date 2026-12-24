@@ -483,40 +483,55 @@ const unsafe fn validate_fields<C: Checks, P: Path, T: ?Sized + Pun, F: Fields>(
   ptr: *const T,
   input: &mut Input,
 ) -> Fault {
-  if const { F::FIELD.is_none() } {
-    return VALID;
-  }
-  // The field as constants: its offset, and whether it is restricted. A copy of `F::FIELD` would be
-  // a local of this function, which is on the stack while the field is checked, in a build without
-  // optimizations.
-  let (offset, restricted) = const {
-    match F::FIELD {
-      Some(field) => (field.offset(), field.restriction().is_some()),
-      None => (0, false),
-    }
-  };
-  const { FieldAt::<P, F>::PLACED };
-  // SAFETY: `F` is a field of `T`, by contract on the caller, and `F::FIELD` is its place in the
-  // layout of `T` (`Fields`, section Safety). `ptr` points to the start of a `T` that is valid for
-  // reads, by the requirements of `validate`, so in one allocation, and `T` has a field of type
-  // `F::Type` at `offset`. These are the requirements of `ptr::field`, and that field is valid for
-  // reads.
-  // - A restricted field meets the requirements of `validate_restricted`.
-  // - Any other field is a `F::Type` at the place `F::Path<P>`, which the assertion above shows
-  //   is the leaf of the field. What `C` marks there is what it marks of the field in `T`. So the
-  //   field meets the requirements of `validate`.
-  // The requirements of the call for the next fields are those of this call.
-  unsafe {
-    let field = ptr::field::<T, F::Type>(ptr, offset);
-    let fault = if restricted {
-      fails(validate_restricted::<C, P, T, F>(ptr), field.cast())
-    } else {
-      validate::<C, F::Path<P>, F::Type>(field, input)
+  /// Returns from `validate_fields` where the field `$F` is not valid, or where no field is left.
+  macro_rules! check_field {
+    ($F:ty) => {
+      if const { <$F as Fields>::FIELD.is_none() } {
+        return VALID;
+      }
+      // The field as constants: its offset, and whether it is restricted. A copy of `FIELD` would be
+      // a local of this function, which is on the stack while the field is checked, in a build
+      // without optimizations.
+      let (offset, restricted) = const {
+        match <$F as Fields>::FIELD {
+          Some(field) => (field.offset(), field.restriction().is_some()),
+          None => (0, false),
+        }
+      };
+      const { FieldAt::<P, $F>::PLACED };
+      // SAFETY: `$F` is a field of `T`, by contract on the caller, and its `FIELD` is its place in
+      // the layout of `T` (`Fields`, section Safety). `ptr` points to the start of a `T` that is
+      // valid for reads, by the requirements of `validate`, so in one allocation, and `T` has a
+      // field of type `Type` at `offset`. These are the requirements of `ptr::field`, and that field
+      // is valid for reads.
+      // - A restricted field meets the requirements of `validate_restricted`.
+      // - Any other field is a `Type` at the place `Path<P>`, which the assertion above shows is the
+      //   leaf of the field. What `C` marks there is what it marks of the field in `T`. So the field
+      //   meets the requirements of `validate`.
+      let fault = unsafe {
+        let field = ptr::field::<T, <$F as Fields>::Type>(ptr, offset);
+        if restricted {
+          fails(validate_restricted::<C, P, T, $F>(ptr), field.cast())
+        } else {
+          validate::<C, <$F as Fields>::Path<P>, <$F as Fields>::Type>(field, input)
+        }
+      };
+      if !fault.is_null() {
+        return fault;
+      }
     };
-    if !fault.is_null() {
-      return fault;
-    }
-    validate_fields::<C, P, T, F::Next>(ptr, input)
+  }
+  // Four fields in one instance, since instances nest at most `recursion_limit` deep, 128 by
+  // default, and a type that points at itself nests those of its fields in place and in a loop.
+  check_field!(F);
+  check_field!(F::Next);
+  check_field!(<F::Next as Fields>::Next);
+  check_field!(<<F::Next as Fields>::Next as Fields>::Next);
+  // SAFETY: The requirements of the call for the next fields are those of this call.
+  unsafe {
+    validate_fields::<C, P, T, <<<F::Next as Fields>::Next as Fields>::Next as Fields>::Next>(
+      ptr, input,
+    )
   }
 }
 
@@ -1130,13 +1145,31 @@ const fn frames<T: ?Sized + Pun>() -> (usize, usize) {
 
 /// Returns [`frames`] through the field `F` and those after it, from `at` frames deep.
 const fn fields_frames<F: Fields>(at: usize) -> (usize, usize) {
-  let this = match F::FIELD {
-    None => return (0, at),
-    // A scalar, checked by `validate_restricted`, which `RESERVED` counts.
-    Some(field) if field.restriction().is_some() => (0, at),
-    Some(_) => below(at, frames::<F::Type>()),
-  };
-  deeper(this, fields_frames::<F::Next>(at + 1))
+  /// The frames of the field `$F`, `$rest` for those after it.
+  macro_rules! field_frames {
+    ($F:ty, $rest:expr) => {
+      match <$F as Fields>::FIELD {
+        None => (0, at),
+        // A scalar, checked by `validate_restricted`, which `RESERVED` counts.
+        Some(field) if field.restriction().is_some() => deeper((0, at), $rest),
+        Some(_) => deeper(below(at, frames::<<$F as Fields>::Type>()), $rest),
+      }
+    };
+  }
+  // The four fields that one instance of `validate_fields` checks.
+  field_frames!(
+    F,
+    field_frames!(
+      F::Next,
+      field_frames!(
+        <F::Next as Fields>::Next,
+        field_frames!(
+          <<F::Next as Fields>::Next as Fields>::Next,
+          fields_frames::<<<<F::Next as Fields>::Next as Fields>::Next as Fields>::Next>(at + 1)
+        )
+      )
+    )
+  )
 }
 
 /// Returns [`frames`] through the variant `V` and those after it, from `at` frames deep.
