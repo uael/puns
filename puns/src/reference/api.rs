@@ -23,6 +23,7 @@
 //! [`try_pun_ref`]: try_pun_ref
 //! [aims]: super::aims
 //! [aims#bounds-of-a-check]: super::aims#bounds-of-a-check
+//! [crate#going-further]: crate#going-further
 //! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
 //! [how_puns_decides#requirements]: super::how_puns_decides#requirements
 //! [how_puns_decides#the-analysis]: super::how_puns_decides#the-analysis

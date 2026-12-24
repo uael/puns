@@ -7,6 +7,7 @@
 //! [aims]: super::aims
 //! [aims#regions]: super::aims#regions
 //! [api#compile-time-errors]: super::api#compile-time-errors
+//! [crate]: crate
 //! [layouts]: super::layouts
 //! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [layouts#patterns]: super::layouts#patterns
