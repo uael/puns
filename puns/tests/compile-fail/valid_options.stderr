@@ -5,19 +5,14 @@ error[E0080]: evaluation panicked: empty range
   |          ^^^^^^^^^ evaluation of `_::<impl puns::Pun for EmptyRange>::LAYOUT::{constant#0}::{constant#0}::{constant#0}` failed inside this call
   |
 note: inside `Spec::range::<u8>`
- --> src/layout.rs
-  |
-  |     range::<T>(start, end, inclusive)
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: inside `puns::layout::range::<u8>`
  --> $RUST/core/src/panic.rs
   |
   = note: the failure occurred here
   |
  ::: src/layout.rs
   |
-  |       assert!(end > start, "empty range");
-  |       ----------------------------------- in this macro invocation
+  |         assert!(end > start, "empty range");
+  |         ----------------------------------- in this macro invocation
 
 note: erroneous constant encountered
  --> tests/compile-fail/valid_options.rs:4:10
@@ -34,19 +29,14 @@ error[E0080]: evaluation panicked: empty range
    |          ^^^^^^^^^ evaluation of `_::<impl puns::Pun for EmptyInclusiveRange>::LAYOUT::{constant#0}::{constant#0}::{constant#0}` failed inside this call
    |
 note: inside `Spec::range::<u8>`
-  --> src/layout.rs
-   |
-   |     range::<T>(start, end, inclusive)
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: inside `puns::layout::range::<u8>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here
    |
   ::: src/layout.rs
    |
-   |   assert!(start <= end, "empty range");
-   |   ------------------------------------ in this macro invocation
+   |     assert!(start <= end, "empty range");
+   |     ------------------------------------ in this macro invocation
 
 note: erroneous constant encountered
   --> tests/compile-fail/valid_options.rs:11:10

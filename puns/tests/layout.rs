@@ -15,9 +15,9 @@
 
 #[test]
 fn sorted_ranges() {
-  use puns::layout::sorted_ranges;
+  use puns::layout::Spec;
 
-  assert_eq!(sorted_ranges([7, 1, 0, 2]), ([(0, 2), (7, 7), (0, 0), (0, 0)], 2));
+  assert_eq!(Spec::sorted_ranges([7, 1, 0, 2]), ([(0, 2), (7, 7), (0, 0), (0, 0)], 2));
 }
 
 #[test]

@@ -756,7 +756,7 @@ const unsafe fn try_tag<E, const V: usize>(
     }
     v += 1;
   }
-  let (singles, n) = crate::layout::sorted_ranges(values);
+  let (singles, n) = crate::layout::Spec::sorted_ranges(values);
   if dataful == V {
     let mut i = 0;
     while i < n {
