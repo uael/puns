@@ -1659,6 +1659,49 @@ fn a_deep_list_is_checked_when_compiling() {
   assert_eq!(chain_rest(core::hint::black_box(&links)), LIST);
 }
 
+/// Declares types that each point at the next one, the last of which holds a `bool`. None leads back
+/// to itself.
+macro_rules! one_way {
+  ($This:ident $Next:ident $($Rest:ident)*) => {
+    #[derive(Pun)]
+    #[repr(C)]
+    struct $This {
+      #[pun(pointer(to: $Next = next as u128))]
+      next: InPlace<u8>,
+    }
+    one_way!($Next $($Rest)*);
+  };
+  ($Last:ident) => {
+    #[derive(Pun)]
+    #[repr(transparent)]
+    struct $Last(bool);
+  };
+}
+
+one_way!(W0 W1 W2 W3 W4 W5 W6 W7 W8 W9 W10 W11 W12 W13 W14 W15 W16);
+
+/// Returns what `from_head` finds of a `W0` in 17 bytes: 16 pointers, each to the next byte, then
+/// `last`.
+const fn one_way(last: u8) -> Result<(), Error> {
+  let mut bytes = [1; 17];
+  bytes[16] = last;
+  match puns::from_head::<W0>(&bytes) {
+    Ok(_) => Ok(()),
+    Err(error) => Err(error),
+  }
+}
+
+/// The check when compiling of a value of each type. No type waits for a loop, whose frames would
+/// add up for each: the evaluation would pass the frames that Rust allows by default.
+const ONE_WAY: [Result<(), Error>; 2] = [one_way(1), one_way(2)];
+
+#[test]
+fn types_that_do_not_lead_back_to_themselves_take_no_loop() {
+  assert_eq!(ONE_WAY, [Ok(()), Err(Error::Validity { at: 16 })]);
+  let last = core::hint::black_box([1, 2]);
+  assert_eq!(last.map(one_way), ONE_WAY);
+}
+
 /// The loop of a type takes no pointee of another. The links of this chain have the magics `1 << 64`
 /// and 0 in turn, which only the high half of a `u128` tells apart.
 #[test]

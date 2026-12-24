@@ -990,7 +990,7 @@ const unsafe fn check_placed<C: Whole, P: ?Sized + Pointee>(
 /// Returns where the value of the pointee `P` at `addr`, of tail length `len` and size `size`, is
 /// not valid ([`Fault`]).
 ///
-/// It waits for the loop of its type ([`waits`]) if its own pointees nest others ([`nests`]), its
+/// It waits for the loop of its type ([`waits`]) if it may lead to another `P` ([`cycles`]), its
 /// type has an identity, and it is at a stored place (`STORED`): just claimed, or within what a
 /// shared aim reaches, where nothing is claimed. Any other is checked in place.
 ///
@@ -1032,9 +1032,9 @@ const unsafe fn check_value<C: Whole, P: ?Sized + Pointee, const STORED: bool>(
   // within `input` too. The requirements of `waits` are those of this call, and the pointee was
   // claimed just before, or nothing is claimed in this check (`STORED`).
   unsafe {
-    if const { STORED && nests::<P::Value>() && P::POINTEE_ID.known() } {
+    if const { STORED && cycles::<P>() && P::POINTEE_ID.known() } {
       waits::<C, P>(addr, len, input)
-    } else if const { nests::<P::Value>() } {
+    } else if const { cycles::<P>() } {
       let parts = const { parts::<P>() };
       if !input.nest(parts) {
         return addr;
@@ -1050,52 +1050,103 @@ const unsafe fn check_value<C: Whole, P: ?Sized + Pointee, const STORED: bool>(
   }
 }
 
-/// Returns whether the pointee of an eager aim of a value of `T` holds an eager aim too. Where none
-/// does, the check in place of the value ends at its pointees, so it needs no loop. A constant, which
-/// `rustc` computes once for each type.
-const fn nests<T: ?Sized + Pun>() -> bool {
+/// Returns whether a value of the pointee `P` may lead to another `P` through eager aims, so that
+/// only the data bounds how deep these nest. A `P` that cannot nests once at most on a path, so its
+/// check in place needs no loop. Also `true` where the search meets a type without an identity,
+/// which may be a `P`, or one of its own bounds ([`SEEN`], [`NESTED`]). A constant, which `rustc`
+/// computes once for each type.
+const fn cycles<P: ?Sized + Pointee>() -> bool {
   const {
-    T::LAYOUT.holds_eager_aims()
-      && match T::LAYOUT.shape() {
-        Shape::Scalar(_) | Shape::Pattern(_) => false,
-        Shape::Array(_) | Shape::Slice => nests::<T::Elem>(),
-        Shape::Struct => fields_nest::<T::Fields>() || rules_nest::<T, T::Rules>(),
-        Shape::Enum(_) => variants_nest::<T::Variants>(),
-      }
+    let mut seen = Seen { types: [const { PointeeType::of::<P>() }; SEEN], len: 1 };
+    leads::<P::Value>(&mut seen, NESTED) || leads::<P::Prefix>(&mut seen, NESTED)
   }
 }
 
-/// Returns [`nests`] for the field `F` and those after it, four in one call, since a constant nests
-/// 128 calls at most by default.
-const fn fields_nest<F: Fields>() -> bool {
+/// The types of pointees that [`cycles`] met, the one that it looks for first.
+struct Seen {
+  types: [PointeeType; SEEN],
+  len: usize,
+}
+
+/// How many types of pointees [`cycles`] meets at most.
+const SEEN: usize = 32;
+
+/// How many calls that take one from `left` [`cycles`] nests at most. At most two of three calls on a
+/// path do, so these take 96 of the 128 frames that Rust allows by default.
+const NESTED: usize = 64;
+
+/// Returns whether an eager aim of a value of `T` leads to the type that `seen` looks for, at any
+/// depth ([`cycles`]).
+const fn leads<T: ?Sized + Pun>(seen: &mut Seen, left: usize) -> bool {
+  if const { !T::LAYOUT.holds_eager_aims() } {
+    return false;
+  }
+  left == 0
+    || match T::LAYOUT.shape() {
+      Shape::Scalar(_) | Shape::Pattern(_) => false,
+      Shape::Array(_) | Shape::Slice => leads::<T::Elem>(seen, left - 1),
+      Shape::Struct => {
+        fields_lead::<T::Fields>(seen, left - 1) || rules_lead::<T, T::Rules>(seen, left - 1)
+      }
+      Shape::Enum(_) => variants_lead::<T::Variants>(seen, left - 1),
+    }
+}
+
+/// Returns [`leads`] for the field `F` and those after it, four in one call.
+const fn fields_lead<F: Fields>(seen: &mut Seen, left: usize) -> bool {
   type Next<F> = <F as Fields>::Next;
-  field_nests::<F>()
-    || field_nests::<Next<F>>()
-    || field_nests::<Next<Next<F>>>()
-    || field_nests::<Next<Next<Next<F>>>>()
+  left == 0
+    || field_leads::<F>(seen, left - 1)
+    || field_leads::<Next<F>>(seen, left - 1)
+    || field_leads::<Next<Next<F>>>(seen, left - 1)
+    || field_leads::<Next<Next<Next<F>>>>(seen, left - 1)
     || <Next<Next<Next<F>>> as Fields>::FIELD.is_some()
-      && fields_nest::<Next<Next<Next<Next<F>>>>>()
+      && fields_lead::<Next<Next<Next<Next<F>>>>>(seen, left - 1)
 }
 
-const fn field_nests<F: Fields>() -> bool {
-  F::FIELD.is_some() && nests::<F::Type>()
+const fn field_leads<F: Fields>(seen: &mut Seen, left: usize) -> bool {
+  F::FIELD.is_some() && leads::<F::Type>(seen, left)
 }
 
-/// Returns [`nests`] for the variant `V` and those after it, four in one call, as [`fields_nest`].
-const fn variants_nest<V: Variants>() -> bool {
+/// Returns [`leads`] for the variant `V` and those after it, four in one call.
+const fn variants_lead<V: Variants>(seen: &mut Seen, left: usize) -> bool {
   type Next<V> = <V as Variants>::Next;
-  fields_nest::<V::Fields>()
-    || fields_nest::<<Next<V> as Variants>::Fields>()
-    || fields_nest::<<Next<Next<V>> as Variants>::Fields>()
-    || fields_nest::<<Next<Next<Next<V>>> as Variants>::Fields>()
+  left == 0
+    || fields_lead::<V::Fields>(seen, left - 1)
+    || fields_lead::<<Next<V> as Variants>::Fields>(seen, left - 1)
+    || fields_lead::<<Next<Next<V>> as Variants>::Fields>(seen, left - 1)
+    || fields_lead::<<Next<Next<Next<V>>> as Variants>::Fields>(seen, left - 1)
     || <Next<Next<Next<V>>> as Variants>::TAG.is_some()
-      && variants_nest::<Next<Next<Next<Next<V>>>>>()
+      && variants_lead::<Next<Next<Next<Next<V>>>>>(seen, left - 1)
 }
 
-/// Returns [`nests`] for the rule `L` of `T` and those after it.
-const fn rules_nest<T: ?Sized + Pun, L: Rules>() -> bool {
+/// Returns [`leads`] for the rule `L` of `T` and those after it.
+const fn rules_lead<T: ?Sized + Pun, L: Rules>(seen: &mut Seen, left: usize) -> bool {
   L::RULE != usize::MAX
-    && (is_eager::<T, L>() && holds_aims::<L::Pointee>() || rules_nest::<T, L::Next>())
+    && (left == 0
+      || is_eager::<T, L>() && pointee_leads::<L::Pointee>(seen, left - 1)
+      || rules_lead::<T, L::Next>(seen, left - 1))
+}
+
+/// Returns whether `P` is the type that `seen` looks for, or leads to it.
+const fn pointee_leads<P: ?Sized + Pointee>(seen: &mut Seen, left: usize) -> bool {
+  if const { !holds_aims::<P>() } {
+    return false;
+  }
+  let of = const { PointeeType::of::<P>() };
+  let mut i = 0;
+  while i < seen.len {
+    if seen.types[i].is(&of) {
+      return i == 0;
+    }
+    i += 1;
+  }
+  if i == SEEN || const { !P::POINTEE_ID.known() } {
+    return true;
+  }
+  seen.types[i] = of;
+  seen.len += 1;
+  leads::<P::Value>(seen, left) || leads::<P::Prefix>(seen, left)
 }
 
 /// Returns whether `C` checks a value of the loop of `P`.
@@ -1390,7 +1441,8 @@ impl Running {
 
 /// Returns where the pointee of type `P` at `value`, or one that waits for a loop, is not valid
 /// ([`Fault`]): the first loop, whose frame holds the loops of the check ([`Loops`]). The pointees
-/// have at most `span` bytes in all. Cold, so that they are on the stack only while loops run.
+/// have at most `span` bytes in all. Never inlined, so that they are on the stack only while loops
+/// run.
 ///
 /// # Safety
 ///
@@ -1946,16 +1998,17 @@ pub const unsafe fn value_of<T: ?Sized + Pun, L: Rules>(
 }
 
 /// How many layout parts of pointees the check of eager aims nests in place, one within another, at
-/// most: from the value at the top, and again from a value of each of its loops.
+/// most: from the value at the top, and again from a value of each of its loops. Only the pointees
+/// whose type may lead back to itself count, since the types bound how deep the others nest.
 ///
 /// It bounds the stack of the functions that check bytes in place ([Bounds of a
-/// check](crate::reference::aims#bounds-of-a-check)), since a pointee whose type holds an eager aim
-/// and has an identity waits for a loop of its type rather than nest past it.
+/// check](crate::reference::aims#bounds-of-a-check)), since a pointee whose type may lead back to
+/// itself and has an identity waits for a loop of its type rather than nest past it.
 /// [`Error::Limit`](crate::Error::Limit) says which pointees never wait: the check fails where these
 /// nest past this many parts.
 ///
 /// The stack of a check does not grow with the depth of the data. It grows with the number of types
-/// of pointees that lead to one another, since each has a loop of its own:
+/// of pointees that lead to one another in a cycle, since each has a loop of its own:
 ///
 /// | | x86-64 | aarch64 | x86-64, optimized | aarch64, optimized |
 /// | --- | --- | --- | --- | --- |

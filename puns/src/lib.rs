@@ -2051,8 +2051,9 @@ pub enum Error {
   ///   plus [`AIM_PARTS`], a pointee of no byte that holds an eager aim counting as 1. This bound
   ///   ends the check of a cycle through shared aims.
   /// - The pointees that the check nests in place, one within another, have more than [`AIM_PARTS`]
-  ///   layout parts: those at the cursor of their struct, and those of a type without an
-  ///   [identity], which the check cannot tell from another type.
+  ///   layout parts. Only those whose type may lead back to itself count. Such a pointee nests in
+  ///   place at the cursor of its struct, or where its type has no [identity], since the check
+  ///   cannot tell that type from another one.
   /// - More than 32 pointees wait for others in a way that hides how many bytes each reaches: through
   ///   more than 16 types that point at one another, or behind a shared aim, in another order than
   ///   the [order of a copy]. Otherwise any number may wait ([Bounds of a check]).
