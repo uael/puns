@@ -4,7 +4,7 @@
 //! The tests that read pointees through a reference to the value are in `reads`, which Miri runs
 //! with tree borrows only.
 
-use core::marker::PhantomData;
+use core::{marker::PhantomData, num::NonZero};
 
 #[path = "support/aims.rs"]
 mod aims;
@@ -12,7 +12,7 @@ mod aims;
 use aims::{Expr, Near, Pair, Tree};
 use puns::{
   Error, InPlace, Pointee, Pun, Thin,
-  num::{i32be, i32le, u8c},
+  num::{i32be, i32le, u8c, u128lec},
 };
 
 fn row(name: &str, values: &[u32]) -> (String, Vec<u32>) {
