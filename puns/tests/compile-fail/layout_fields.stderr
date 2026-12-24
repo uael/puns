@@ -146,5 +146,5 @@ note: inside `puns::layout::Layout::array`
    |
   ::: src/layout.rs
    |
-   |         None => panic!("array is too large"),
-   |                 ---------------------------- in this macro invocation
+   |     let Some(size) = elem.size.checked_mul(len) else { panic!("array is too large") };
+   |                                                        ---------------------------- in this macro invocation

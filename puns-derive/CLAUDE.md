@@ -15,3 +15,10 @@ with musl. The rest of the derive is tested from the other crates: by the tests 
 compile-fail cases of `puns`, by the model check, and against a `core` whose items give wrong
 answers and an attribute that changes the item after the derive has read it
 ([`puns-model/CLAUDE.md`](../puns-model/CLAUDE.md)).
+
+The code that the derive writes names each item that is not its own by its whole path, such as
+`::core::primitive::usize`, since a name means what the module of the type gives it. The case
+`names_shadowed` in `puns/tests/compile-pass/` derives each kind of type where no short name means
+what it usually does. Where a literal, a method of a primitive type or a type that `rustc` infers
+does the same, the derive writes that, since `extern crate .. as core` replaces what a path names.
+The cases `core_usize_max` and `enum_discriminant_through_a_macro` rest on that.

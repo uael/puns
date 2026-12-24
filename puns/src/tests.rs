@@ -817,20 +817,16 @@ fn a_tuple_of_twelve_is_named_by_each_element() {
   assert!(!<(Eleven, u8)>::LAYOUT.id.equals(&Twelve::LAYOUT.id));
 }
 
-/// Each value of a const parameter has an identity of its own, and one that a `usize` cannot hold
-/// once its sign is folded in has none.
+/// Each value of a const parameter has an identity of its own, those that a `usize` cannot hold
+/// included.
 #[test]
 fn each_value_of_a_const_parameter_is_another_type() {
   use crate::layout::Id;
-  let (max, min) = (isize::MAX as i128, isize::MIN as i128);
-  let values = [0, 1, -1, 2, -2, max, min];
+  let values = [0, 1, -1, 2, -2, 1 << 64, -1 << 64, i128::MAX, i128::MIN];
   for (i, a) in values.iter().enumerate() {
     for (j, b) in values.iter().enumerate() {
       assert_eq!(Id::value(*a).equals(&Id::value(*b)), i == j, "{a} and {b}");
     }
-  }
-  for beyond in [max + 1, min - 1, i128::MAX, i128::MIN] {
-    assert!(!Id::value(beyond).equals(&Id::value(beyond)), "{beyond}");
   }
 }
 

@@ -113,6 +113,20 @@ pub(crate) const fn max_value(size: usize) -> u128 {
 }
 
 impl Spec {
+  /// Returns the scalar of `size` bytes in the target's byte order, which accepts `valid` and is
+  /// known to hold it.
+  const fn new(size: usize, valid: Valid) -> Self {
+    Self {
+      size,
+      endian: Endian::NATIVE,
+      valid,
+      known: valid,
+      number: Number::Unsigned,
+      validity: false,
+      stored: None,
+    }
+  }
+
   /// Returns the scalar of the size of `T` that accepts any initialized bytes, in the target's byte
   /// order.
   ///
@@ -127,16 +141,7 @@ impl Spec {
   #[inline]
   #[must_use]
   pub const fn any<T>() -> Self {
-    let size = size_of::<T>();
-    Self {
-      size,
-      endian: Endian::NATIVE,
-      valid: Valid::Any,
-      known: Valid::Any,
-      number: Number::Unsigned,
-      validity: false,
-      stored: None,
-    }
+    Self::new(size_of::<T>(), Valid::Any)
   }
 
   /// Returns the scalar of a tag of `size` bytes of an enum of the `Rust` representation.
@@ -146,15 +151,7 @@ impl Spec {
   /// Panics if `size` is greater than 16.
   pub(crate) const fn of_size(size: usize) -> Self {
     assert!(size <= 16, "a scalar is at most 16 bytes wide");
-    Self {
-      size,
-      endian: Endian::NATIVE,
-      valid: Valid::Any,
-      known: Valid::Any,
-      number: Number::Unsigned,
-      validity: false,
-      stored: None,
-    }
+    Self::new(size, Valid::Any)
   }
 
   /// Returns the scalar of the size of `T` that accepts any bytes, uninitialized ones included.
@@ -185,16 +182,7 @@ impl Spec {
   #[inline]
   #[must_use]
   pub const fn uninit<T>() -> Self {
-    let (size, endian) = (size_of::<T>(), Endian::NATIVE);
-    Self {
-      size,
-      endian,
-      valid: Valid::Uninit,
-      known: Valid::Uninit,
-      number: Number::Unsigned,
-      validity: false,
-      stored: None,
-    }
+    Self::new(size_of::<T>(), Valid::Uninit)
   }
 
   /// Returns the scalar of the size of `T` whose value, in the byte order `endian`, is in one of
@@ -214,17 +202,7 @@ impl Spec {
   /// ```
   #[must_use]
   pub const fn ranges<T>(endian: Endian, ranges: &'static [(u128, u128)]) -> Self {
-    let size = size_of::<T>();
-    Self {
-      size,
-      endian,
-      valid: Valid::Any,
-      known: Valid::Any,
-      number: Number::Unsigned,
-      validity: false,
-      stored: None,
-    }
-    .with_ranges(ranges)
+    Self::any::<T>().with_endian(endian).with_ranges(ranges)
   }
 
   /// Returns the same scalar, whose values are those of `ranges`.
@@ -794,8 +772,9 @@ pub struct Id {
   name: &'static str,
   args: &'static [Id],
   /// The length of an array, or the value that tells apart types of one name, such as that of a
-  /// const parameter.
-  len: usize,
+  /// const parameter. An aim compares nothing else of two pointees of one size and alignment, so it
+  /// is the whole value.
+  len: u128,
 }
 
 impl Id {
@@ -811,27 +790,21 @@ impl Id {
     Self { name, args, len: 0 }
   }
 
-  /// Returns the identity of the array type `name` of length `len`, whose parameters have the
-  /// identities `args`.
+  /// Returns the identity of the type `name` of the length or the value `len`, whose parameters have
+  /// the identities `args`.
   #[doc(hidden)]
   #[must_use]
-  pub const fn sized(name: &'static str, args: &'static [Id], len: usize) -> Self {
+  pub const fn sized(name: &'static str, args: &'static [Id], len: u128) -> Self {
     Self { name, args, len }
   }
 
-  /// Returns the identity of the value of a const parameter, or [`Id::NONE`] if it does not fit in
-  /// a `usize` once its sign is folded in (`-n` is `2n - 1` and `n` is `2n`), which only refuses.
-  /// On stable Rust, a const parameter is an integer, a `bool` or a `char`, whose type the generic
-  /// type declares, so distinct values of one parameter are distinct `i128`s and identities.
+  /// Returns the identity of the value of a const parameter. On stable Rust, a const parameter is an
+  /// integer, a `bool` or a `char`, whose type the generic type declares, so distinct values of one
+  /// parameter are distinct `i128`s and identities.
   #[doc(hidden)]
   #[must_use]
   pub const fn value(value: i128) -> Self {
-    // The sign folded into the lowest bit: every `i128` is another `u128`.
-    let folded = ((value << 1) ^ (value >> 127)).cast_unsigned();
-    if folded > usize::MAX as u128 {
-      return Self::NONE;
-    }
-    Self { name: "const", args: &[], len: folded as usize }
+    Self::sized("const", &[], value.cast_unsigned())
   }
 
   pub(crate) const fn known(&self) -> bool {
@@ -878,6 +851,7 @@ impl Id {
       i += 1;
     }
     h = (h ^ self.len as u64).wrapping_mul(PRIME);
+    h = (h ^ (self.len >> 64) as u64).wrapping_mul(PRIME);
     let mut i = 0;
     while i < self.args.len() {
       h = self.args[i].hash(h);
@@ -1239,13 +1213,17 @@ impl Variant {
 
   /// Returns whether some value of the tag selects the variant, and its fields have values.
   pub(crate) const fn is_present(&self) -> bool {
-    !matches!(self.ranges, Some(ranges) if ranges.is_empty()) && self.layout.is_inhabited()
+    self.has_value(false)
   }
 
   /// Returns whether some value of the tag selects the variant, and a value of its fields may
   /// exist.
   pub(crate) const fn may_exist(&self) -> bool {
-    !matches!(self.ranges, Some(ranges) if ranges.is_empty()) && self.layout.may_exist()
+    self.has_value(true)
+  }
+
+  const fn has_value(&self, unions: bool) -> bool {
+    !matches!(self.ranges, Some(ranges) if ranges.is_empty()) && self.layout.has_value(unions)
   }
 
   /// Returns the fields of the variant, sorted by offset from the start of the enum.
@@ -1703,23 +1681,30 @@ impl Layout {
     Self::of_scalar(spec, 1)
   }
 
-  const fn of_scalar(spec: Spec, align: usize) -> Self {
+  /// Returns the layout of a sized type that has no rules and no identity, and is the same in every
+  /// layout that Rust allows.
+  const fn node(kind: Kind, size: usize, align: usize, leaves: usize, uniform: Uniform) -> Self {
     Self {
-      kind: Kind::Scalar(spec),
-      size: spec.size,
+      kind,
+      size,
       align,
       tail: 0,
       unsized_: false,
-      leaves: spec.is_constrained() as usize,
-      uniform: match spec.valid {
-        Valid::Uninit => Uniform::Pad,
-        Valid::Any => Uniform::Any,
-        Valid::In(_) => Uniform::No,
-      },
+      leaves,
+      uniform,
       has_rules: false,
       stable: Stable::FIXED,
       id: Id::NONE,
     }
+  }
+
+  const fn of_scalar(spec: Spec, align: usize) -> Self {
+    let uniform = match spec.valid {
+      Valid::Uninit => Uniform::Pad,
+      Valid::Any => Uniform::Any,
+      Valid::In(_) => Uniform::No,
+    };
+    Self::node(Kind::Scalar(spec), spec.size, align, spec.is_constrained() as usize, uniform)
   }
 
   /// Returns the same scalar, which requires its value to be in one of `ranges`, as a field with
@@ -1740,7 +1725,8 @@ impl Layout {
            restricted"
         )
       };
-      return Self { id: self.id, stable: self.stable, ..number.restricted(ranges) };
+      let Self { align, id, stable, .. } = *self;
+      return Self { align, stable, id, ..number.restricted(ranges) };
     }
     let Kind::Scalar(spec) = self.kind else { panic!("only scalars can be restricted") };
     assert!(!matches!(spec.valid, Valid::Uninit), "only initialized scalars can be restricted");
@@ -1803,36 +1789,14 @@ impl Layout {
     //     `isize`.
     assert!(unsafe { mem::size_of_val_raw(probe) } == ptr::PROBE_LEN, "not a byte string");
     dfa.check();
-    Self {
-      kind: Kind::Pattern(dfa),
-      size: 0,
-      align: 1,
-      tail: 1,
-      unsized_: true,
-      leaves: 1,
-      uniform: Uniform::No,
-      has_rules: false,
-      stable: Stable::FIXED,
-      id: Id::NONE,
-    }
+    Self { tail: 1, unsized_: true, ..Self::node(Kind::Pattern(dfa), 0, 1, 1, Uniform::No) }
   }
 
   /// Returns the layout of a type with the size and alignment of `T`, whose bytes are all padding,
   /// as those of `MaybeUninit<T>` are.
   #[must_use]
   pub const fn padding<T>() -> Self {
-    Self {
-      kind: Kind::Struct(&[], &[]),
-      size: size_of::<T>(),
-      align: align_of::<T>(),
-      tail: 0,
-      unsized_: false,
-      leaves: 0,
-      uniform: Uniform::Pad,
-      has_rules: false,
-      stable: Stable::FIXED,
-      id: Id::NONE,
-    }
+    Self::node(Kind::Struct(&[], &[]), size_of::<T>(), align_of::<T>(), 0, Uniform::Pad)
   }
 
   /// Returns whether a check of a value of the layout has nothing to read.
@@ -1845,24 +1809,7 @@ impl Layout {
   /// that a value can be read as bytes.
   #[must_use]
   pub const fn is_plain(&self) -> bool {
-    match self.kind {
-      Kind::Scalar(spec) => !spec.may_be_uninit(),
-      Kind::Array(elem, _) => elem.is_plain(),
-      Kind::Struct(fields, _) => {
-        let (mut i, mut covered) = (0, 0);
-        while i < fields.len() {
-          // The fields are sorted by offset, so a field that does not start where the bytes covered
-          // so far end leaves a hole.
-          if fields[i].offset != covered || !fields[i].layout.is_plain() {
-            return false;
-          }
-          covered += fields[i].layout.size;
-          i += 1;
-        }
-        !self.unsized_ && covered == self.size
-      }
-      Kind::Slice(_) | Kind::Pattern(_) | Kind::Enum(_) => false,
-    }
+    !self.unsized_ && self.initialized()
   }
 
   /// Returns the layout of an array of `len` elements of the layout `elem`, one after another, the
@@ -1874,21 +1821,12 @@ impl Layout {
   #[must_use]
   pub const fn array(elem: &'static Layout, len: usize) -> Self {
     assert!(!elem.unsized_);
+    let Some(size) = elem.size.checked_mul(len) else { panic!("array is too large") };
     Self {
-      kind: Kind::Array(elem, len),
-      size: match elem.size.checked_mul(len) {
-        Some(size) => size,
-        None => panic!("array is too large"),
-      },
-      align: elem.align,
-      tail: 0,
-      unsized_: false,
-      leaves: elem.leaves,
-      uniform: elem.uniform,
       has_rules: elem.has_rules,
       // Its elements are at multiples of their size.
       stable: Stable::of_part(elem),
-      id: Id::NONE,
+      ..Self::node(Kind::Array(elem, len), size, elem.align, elem.leaves, elem.uniform)
     }
   }
 
@@ -1910,16 +1848,11 @@ impl Layout {
     // which is `slice_from_raw_parts(null(), PROBE_LEN)`. These are the requirements of `verify`.
     unsafe { ptr::verify::<[T]>(probe) };
     Self {
-      kind: Kind::Slice(elem),
-      size: 0,
-      align: elem.align,
       tail: elem.size,
       unsized_: true,
-      leaves: elem.leaves,
-      uniform: elem.uniform,
       has_rules: elem.has_rules,
       stable: Stable::of_part(elem),
-      id: Id::NONE,
+      ..Self::node(Kind::Slice(elem), 0, elem.align, elem.leaves, elem.uniform)
     }
   }
 
@@ -2010,16 +1943,8 @@ impl Layout {
         };
         check_rules(rules, end);
         let this = Self {
-          kind: Kind::Struct(fields, rules),
-          size,
-          align,
-          tail: 0,
-          unsized_: false,
-          leaves,
-          uniform,
           has_rules,
-          stable: Stable::FIXED,
-          id: Id::NONE,
+          ..Self::node(Kind::Struct(fields, rules), size, align, leaves, uniform)
         };
         let this = Self { stable: this.specified_stable(), ..this };
         let mut i = 0;
@@ -2047,16 +1972,16 @@ impl Layout {
         let align = unsafe { mem::align_of_val_raw(probe) };
         check_rules(rules, end);
         let this = Self {
-          kind: Kind::Struct(fields, rules),
-          size: field.offset + field.layout.size,
-          align,
           tail: field.layout.tail,
           unsized_: true,
-          leaves,
-          uniform: Uniform::No,
           has_rules,
-          stable: Stable::FIXED,
-          id: Id::NONE,
+          ..Self::node(
+            Kind::Struct(fields, rules),
+            field.offset + field.layout.size,
+            align,
+            leaves,
+            Uniform::No,
+          )
         };
         let this = Self { stable: this.specified_stable(), ..this };
         // Check the size model against the compiler.
@@ -2091,16 +2016,9 @@ impl Layout {
       i += 1;
     }
     Self {
-      kind: Kind::Struct(fields, &[]),
-      size: size_of::<T>(),
-      align: align_of::<T>(),
-      tail: 0,
-      unsized_: false,
-      leaves,
-      uniform: Uniform::No,
       has_rules,
       stable: Stable::of_parts(fields),
-      id: Id::NONE,
+      ..Self::node(Kind::Struct(fields, &[]), size_of::<T>(), align_of::<T>(), leaves, Uniform::No)
     }
   }
 
@@ -2188,17 +2106,9 @@ impl Layout {
     }
     assert!(holders <= 1, "the tag is in the fields of two variants");
     Self {
-      kind: Kind::Enum(layout),
-      size,
-      align: align_of::<T>(),
-      tail: 0,
-      unsized_: false,
-      leaves: 1,
-      uniform: Uniform::No,
-      // What the fields of the variants require is a matter of the enum as a whole.
-      has_rules: false,
+      // `has_rules` is `false`: what the variants require is a matter of the enum as a whole.
       stable: Stable::of_variants(layout.variants),
-      id: Id::NONE,
+      ..Self::node(Kind::Enum(layout), size, align_of::<T>(), 1, Uniform::No)
     }
   }
 
@@ -2228,36 +2138,31 @@ impl Layout {
     Self { id, ..self }
   }
 
+  /// Returns the `index`th part of the layout: the element of an array or a slice, a field of a
+  /// struct, by offset, or a variant of an enum.
+  const fn part(&self, index: usize) -> Option<&'static Layout> {
+    match self.kind {
+      Kind::Array(part, _) | Kind::Slice(part) if index == 0 => Some(part),
+      Kind::Struct(fields, _) if index < fields.len() => Some(fields[index].layout),
+      Kind::Enum(layout) if index < layout.variants.len() => Some(layout.variants[index].layout),
+      _ => None,
+    }
+  }
+
   /// Returns whether a part of the layout that only the same type proves, at any depth, has no
   /// identity, so that nothing proves it, not even the same type.
   pub(crate) const fn unidentified(&self) -> bool {
     if !self.stable.fixed {
       return !self.id.known();
     }
-    match self.kind {
-      Kind::Scalar(_) | Kind::Pattern(_) => false,
-      Kind::Array(part, _) | Kind::Slice(part) => part.unidentified(),
-      Kind::Struct(fields, _) => {
-        let mut i = 0;
-        while i < fields.len() {
-          if fields[i].layout.unidentified() {
-            return true;
-          }
-          i += 1;
-        }
-        false
+    let mut i = 0;
+    while let Some(part) = self.part(i) {
+      if part.unidentified() {
+        return true;
       }
-      Kind::Enum(layout) => {
-        let mut i = 0;
-        while i < layout.variants.len() {
-          if layout.variants[i].layout.unidentified() {
-            return true;
-          }
-          i += 1;
-        }
-        false
-      }
+      i += 1;
     }
+    false
   }
 
   /// Returns the same layout, marked as one that Rust leaves to the compiler, except for a size of
@@ -2325,7 +2230,8 @@ impl Layout {
   /// `pack`, or `usize::MAX` if it is not packed.
   ///
   /// The layout is kept whole if every order of the fields makes the same bytes: no rule reads the
-  /// bytes by offset, the size is the sum of the fields' sizes rounded up to the alignment, and
+  /// bytes by offset, no field of size 0 beside one with a size has a rule, which is checked where
+  /// the field is, the size is the sum of the fields' sizes rounded up to the alignment, and
   /// either one field has a size, or the struct has no rule, is [`Layout::tiled`], and its fields
   /// with a size are all of any value without rules, as in `(u8, [u8; 3])`, or all the same layout
   /// fixed at any depth, as in `(bool, bool)`. A rule names fields, and `a < b` holds for other
@@ -2350,7 +2256,7 @@ impl Layout {
     // The fields that matter to the order are those with a size, or with an alignment greater than
     // 1.
     let (mut sized, mut sum, mut init, mut i) = (0, 0, true, 0);
-    let (mut all_any, mut all_same) = (true, true);
+    let (mut all_any, mut all_same, mut empty_rules) = (true, true, false);
     let mut first: Option<&Layout> = None;
     while i < fields.len() {
       let field = fields[i].layout;
@@ -2370,6 +2276,8 @@ impl Layout {
           // otherwise.
           Some(first) => all_same &= first.stable.deep && field.stable.deep && first.equals(field),
         }
+      } else {
+        empty_rules |= field.has_rules;
       }
       i += 1;
     }
@@ -2378,6 +2286,7 @@ impl Layout {
     let same_bytes = !self.rules_read_bytes()
       && match sized {
         0 => true,
+        _ if empty_rules => false,
         // The one field with a size is at 0 in every layout, since nothing with a size can come
         // before it.
         1 => {
@@ -2512,72 +2421,42 @@ impl Layout {
     if self.leaves == 0 {
       return false;
     }
-    match self.kind {
+    let requires = match self.kind {
       Kind::Scalar(spec) => !same_valid(spec.valid, spec.known, spec.endian, spec.endian),
-      Kind::Pattern(_) => false,
-      Kind::Array(elem, _) | Kind::Slice(elem) => elem.holds_requirement(),
-      Kind::Struct(fields, rules) => {
-        let mut i = 0;
-        while i < fields.len() {
-          if fields[i].layout.holds_requirement() {
-            return true;
-          }
-          i += 1;
-        }
-        !rules.is_empty()
-      }
-      Kind::Enum(layout) => {
-        if !layout.union && layout.tag.layout.holds_requirement() {
-          return true;
-        }
-        let mut i = 0;
-        while i < layout.variants.len() {
-          if layout.variants[i].layout.holds_requirement() {
-            return true;
-          }
-          i += 1;
-        }
-        false
-      }
+      Kind::Struct(_, rules) => !rules.is_empty(),
+      Kind::Enum(layout) => !layout.union && layout.tag.layout.holds_requirement(),
+      Kind::Array(..) | Kind::Slice(_) | Kind::Pattern(_) => false,
+    };
+    if requires {
+      return true;
     }
+    let mut i = 0;
+    while let Some(part) = self.part(i) {
+      if part.holds_requirement() {
+        return true;
+      }
+      i += 1;
+    }
+    false
   }
 
   /// Returns whether the `unstable` feature is enabled, or no part that is not `fixed` has
   /// something to check, so that a check of every part does the same in every layout.
   pub(crate) const fn checks_kept(&self) -> bool {
-    if UNSTABLE {
-      return true;
-    }
-    if self.stable.deep {
+    if UNSTABLE || self.stable.deep {
       return true;
     }
     if !self.stable.fixed {
       return self.leaves == 0;
     }
-    match self.kind {
-      Kind::Array(elem, _) | Kind::Slice(elem) => elem.checks_kept(),
-      Kind::Struct(fields, _) => {
-        let mut i = 0;
-        while i < fields.len() {
-          if !fields[i].layout.checks_kept() {
-            return false;
-          }
-          i += 1;
-        }
-        true
+    let mut i = 0;
+    while let Some(part) = self.part(i) {
+      if !part.checks_kept() {
+        return false;
       }
-      Kind::Enum(layout) => {
-        let mut i = 0;
-        while i < layout.variants.len() {
-          if !layout.variants[i].layout.checks_kept() {
-            return false;
-          }
-          i += 1;
-        }
-        true
-      }
-      Kind::Scalar(_) | Kind::Pattern(_) => true,
+      i += 1;
     }
+    true
   }
 
   pub(crate) const fn rule_ops(&self, rule: usize, which: usize) -> &'static [Op] {
@@ -2633,77 +2512,47 @@ impl Layout {
   #[must_use]
   pub const fn uninhabited<T>() -> Self {
     assert!(size_of::<T>() == 0, "an enum without variants must have size 0");
-    Self {
-      kind: Kind::Enum(&Enum::NEVER),
-      size: size_of::<T>(),
-      align: align_of::<T>(),
-      tail: 0,
-      unsized_: false,
-      leaves: 1,
-      uniform: Uniform::No,
-      has_rules: false,
-      stable: Stable::FIXED,
-      id: Id::NONE,
-    }
+    Self::node(Kind::Enum(&Enum::NEVER), 0, align_of::<T>(), 1, Uniform::No)
   }
 
   /// Returns whether a value of the layout can be made, valid under every proposal for the validity
   /// of unions.
   #[must_use]
   pub const fn is_inhabited(&self) -> bool {
-    match self.kind {
-      Kind::Scalar(_) | Kind::Pattern(_) | Kind::Slice(_) => true,
-      Kind::Array(elem, len) => len == 0 || elem.is_inhabited(),
-      Kind::Struct(fields, _) => {
-        let mut i = 0;
-        while i < fields.len() {
-          if !fields[i].layout.is_inhabited() {
-            return false;
-          }
-          i += 1;
-        }
-        true
-      }
-      Kind::Enum(layout) => {
-        let mut i = 0;
-        while i < layout.variants.len() {
-          if layout.variants[i].is_present() {
-            return true;
-          }
-          i += 1;
-        }
-        false
-      }
-    }
+    self.has_value(false)
   }
 
   /// Returns whether a value of the layout may exist, under some proposal for the validity of
   /// unions that the language may adopt.
   #[must_use]
   pub(crate) const fn may_exist(&self) -> bool {
+    self.has_value(true)
+  }
+
+  /// Returns whether the layout has a value, where with `unions` every union has one.
+  const fn has_value(&self, unions: bool) -> bool {
     match self.kind {
       Kind::Scalar(_) | Kind::Pattern(_) | Kind::Slice(_) => true,
-      Kind::Array(elem, len) => len == 0 || elem.may_exist(),
+      Kind::Array(elem, len) => len == 0 || elem.has_value(unions),
       Kind::Struct(fields, _) => {
         let mut i = 0;
         while i < fields.len() {
-          if !fields[i].layout.may_exist() {
+          if !fields[i].layout.has_value(unions) {
             return false;
           }
           i += 1;
         }
         true
       }
-      Kind::Enum(layout) if layout.union => true,
       Kind::Enum(layout) => {
         let mut i = 0;
         while i < layout.variants.len() {
-          if layout.variants[i].may_exist() {
+          if layout.variants[i].has_value(unions) {
             return true;
           }
           i += 1;
         }
-        false
+        unions && layout.union
       }
     }
   }
@@ -2752,16 +2601,8 @@ impl Layout {
       i += 1;
     }
     Self {
-      kind: Kind::Enum(layout),
-      size,
-      align: align_of::<T>(),
-      tail: 0,
-      unsized_: false,
-      leaves: 1,
-      uniform: Uniform::No,
-      has_rules: false,
       stable: Stable::of_variants(layout.variants),
-      id: Id::NONE,
+      ..Self::node(Kind::Enum(layout), size, align_of::<T>(), 1, Uniform::No)
     }
   }
 
@@ -2880,6 +2721,23 @@ impl Layout {
       i += 1;
     }
     fields
+  }
+
+  /// Returns the fields of `T`, a struct, a tuple or a variant of an enum of the `Rust`
+  /// representation, as [`sort_fields`](Self::sort_fields) does, with each field of size 0 at the
+  /// end of `T`. `rustc` may put such a field at any offset, and it has no byte to find there. So
+  /// two layouts do not differ by the offset that it chose. A field that has rules stays where it
+  /// is, since they are checked there.
+  #[must_use]
+  pub const fn sort_rust_fields<T, const N: usize>(mut fields: [Field; N]) -> [Field; N] {
+    let mut i = 0;
+    while i < N {
+      if fields[i].layout.size == 0 && !fields[i].layout.has_rules {
+        fields[i].offset = size_of::<T>();
+      }
+      i += 1;
+    }
+    Self::sort_fields(fields)
   }
 
   /// Returns the alignment of the type.
@@ -3135,64 +2993,33 @@ impl Layout {
     if self.leaves == 0 {
       return false;
     }
-    match self.kind {
-      Kind::Scalar(_) | Kind::Pattern(_) => false,
-      Kind::Array(elem, _) | Kind::Slice(elem) => elem.holds_eager(unidentified),
-      Kind::Struct(fields, rules) => {
-        let mut i = 0;
-        while i < rules.len() {
-          if let Some(aim) = rules[i].aim()
-            && matches!(aim.check(), Check::Eager)
-            && (!unidentified || !aim.id.known())
-          {
-            return true;
-          }
-          i += 1;
-        }
-        let mut i = 0;
-        while i < fields.len() {
-          if fields[i].layout.holds_eager(unidentified) {
-            return true;
-          }
-          i += 1;
-        }
-        false
+    let (rules, mut i) = (self.rules(), 0);
+    while i < rules.len() {
+      if let Some(aim) = rules[i].aim()
+        && matches!(aim.check(), Check::Eager)
+        && (!unidentified || !aim.id.known())
+      {
+        return true;
       }
-      Kind::Enum(layout) => {
-        let mut i = 0;
-        while i < layout.variants.len() {
-          if layout.variants[i].layout.holds_eager(unidentified) {
-            return true;
-          }
-          i += 1;
-        }
-        false
-      }
+      i += 1;
     }
+    let mut i = 0;
+    while let Some(part) = self.part(i) {
+      if part.holds_eager(unidentified) {
+        return true;
+      }
+      i += 1;
+    }
+    false
   }
 
   /// Returns the number of parts of the layout: itself, and the parts of its fields, rules, element
   /// and variants. The stack of a check grows with the parts ([`AIM_PARTS`](crate::AIM_PARTS)).
   pub(crate) const fn parts(&self) -> usize {
-    let mut parts = 1;
-    match self.kind {
-      Kind::Scalar(_) | Kind::Pattern(_) => {}
-      Kind::Array(elem, _) | Kind::Slice(elem) => parts += elem.parts(),
-      Kind::Struct(fields, rules) => {
-        parts += rules.len();
-        let mut i = 0;
-        while i < fields.len() {
-          parts = parts.saturating_add(fields[i].layout.parts());
-          i += 1;
-        }
-      }
-      Kind::Enum(layout) => {
-        let mut i = 0;
-        while i < layout.variants.len() {
-          parts = parts.saturating_add(layout.variants[i].layout.parts());
-          i += 1;
-        }
-      }
+    let (mut parts, mut i) = (1 + self.rules().len(), 0);
+    while let Some(part) = self.part(i) {
+      parts = parts.saturating_add(part.parts());
+      i += 1;
     }
     parts
   }
@@ -3244,9 +3071,9 @@ impl Layout {
   }
 
   /// Returns the scalar that ends a sized layout, if it is an integer of 1 to 8 bytes with no
-  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. Its
-  /// valid values may be fewer than its type's, since what is stored before a value is checked
-  /// before its length is read.
+  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. A field
+  /// of no byte after it, such as a `PhantomData`, changes nothing. Its valid values may be fewer
+  /// than its type's, since what is stored before a value is checked before its length is read.
   pub(crate) const fn last_integer(&self) -> Option<Spec> {
     match self.kind {
       Kind::Scalar(spec)
@@ -3257,12 +3084,39 @@ impl Layout {
       {
         Some(spec)
       }
-      Kind::Struct(fields, _) if !self.unsized_ && !fields.is_empty() => {
-        let last = &fields[fields.len() - 1];
-        if last.offset + last.layout.size == self.size { last.layout.last_integer() } else { None }
+      Kind::Struct(fields, _) if !self.unsized_ => {
+        let mut i = fields.len();
+        while i > 0 {
+          i -= 1;
+          let Field { offset, layout, .. } = fields[i];
+          if layout.size > 0 {
+            return if offset + layout.size == self.size { layout.last_integer() } else { None };
+          }
+        }
+        None
       }
       _ => None,
     }
+  }
+
+  /// Returns the layout of the one field with a size of a sized struct, if it is as large as the
+  /// struct, and `None` for any other layout.
+  const fn only_field(&self) -> Option<&'static Layout> {
+    if self.unsized_ {
+      return None;
+    }
+    let (fields, mut only, mut i) = (self.struct_fields(), None::<&'static Layout>, 0);
+    while i < fields.len() {
+      let field = &fields[i];
+      if field.layout.size > 0 {
+        if only.is_some() || field.offset != 0 || field.layout.size != self.size {
+          return None;
+        }
+        only = Some(field.layout);
+      }
+      i += 1;
+    }
+    only
   }
 
   pub(crate) const fn as_number(&self) -> Option<Spec> {
@@ -3272,48 +3126,22 @@ impl Layout {
       {
         Some(spec)
       }
-      Kind::Struct(fields, _) if !self.unsized_ => {
-        let (mut inner, mut i): (Option<&Layout>, usize) = (None, 0);
-        while i < fields.len() {
-          let field = &fields[i];
-          if field.layout.size > 0 {
-            if inner.is_some() || field.offset != 0 || field.layout.size != self.size {
-              return None;
-            }
-            inner = Some(field.layout);
-          }
-          i += 1;
-        }
-        match inner {
-          Some(inner) => inner.as_number(),
-          None => None,
-        }
-      }
-      _ => None,
+      _ => match self.only_field() {
+        Some(field) => field.as_number(),
+        None => None,
+      },
     }
   }
 
   const fn number_field(&self) -> Option<&'static Layout> {
-    let Kind::Struct(fields, _) = self.kind else { return None };
-    if self.unsized_ || !self.is_free() || !(self.is_specified() || UNSTABLE) {
+    if !self.is_free() || !(self.is_specified() || UNSTABLE) {
       return None;
     }
-    let (mut inner, mut i): (Option<&'static Layout>, usize) = (None, 0);
-    while i < fields.len() {
-      let field = &fields[i];
-      if field.layout.size > 0 {
-        if inner.is_some() || field.offset != 0 || field.layout.size != self.size {
-          return None;
-        }
-        inner = Some(field.layout);
+    match self.only_field() {
+      Some(field) if matches!(field.kind, Kind::Scalar(_)) && field.as_number().is_some() => {
+        Some(field)
       }
-      i += 1;
-    }
-    match inner {
-      Some(layout) if matches!(layout.kind, Kind::Scalar(_)) && layout.as_number().is_some() => {
-        Some(layout)
-      }
-      Some(layout) => layout.number_field(),
+      Some(field) => field.number_field(),
       None => None,
     }
   }
@@ -3326,6 +3154,8 @@ impl Layout {
       Kind::Array(elem, _) | Kind::Slice(elem) => elem.initialized(),
       Kind::Pattern(_) => true,
       Kind::Struct(fields, _) => {
+        // The fields are sorted by offset, so one that does not start where the bytes covered so far
+        // end leaves a hole before it.
         let (mut i, mut covered) = (0, 0);
         while i < fields.len() {
           if fields[i].offset != covered || !fields[i].layout.initialized() {
@@ -3432,6 +3262,12 @@ impl Layout {
     }
   }
 
+  /// Returns whether the values of the layout are any initialized bytes, as many in every layout
+  /// that Rust allows, whatever its parts and their order.
+  pub(crate) const fn is_any_bytes(&self) -> bool {
+    self.leaves == 0 && self.stable.size && matches!(self.uniform, Uniform::Any)
+  }
+
   /// Returns whether two structs compute their rules over the same extent, so that a rule of one is
   /// the same function of the bytes of each as the same rule of the other (`Layout::has_rule`).
   pub(crate) const fn same_extent(&self, other: &Layout) -> bool {
@@ -3497,6 +3333,9 @@ impl Layout {
     {
       return false;
     }
+    if self.is_any_bytes() && other.is_any_bytes() {
+      return true;
+    }
     match (self.kind, other.kind) {
       // Both what a scalar requires and what it is known to hold are compared, so a layout that
       // only requires what another guarantees (`valid(..)` on a `u8`, and a `bool`) is not the
@@ -3513,7 +3352,10 @@ impl Layout {
       (Kind::Array(a, n), Kind::Array(b, m)) => n == m && a.equals(b),
       (Kind::Slice(a), Kind::Slice(b)) => a.equals(b),
       (Kind::Struct(a, ra), Kind::Struct(b, rb)) => {
-        if a.len() != b.len() || ra.len() != rb.len() {
+        // A rule may read where the tail starts and how long it is, which the fields alone do not
+        // tell: which one is the last is a matter of their declaration.
+        if a.len() != b.len() || ra.len() != rb.len() || !(ra.is_empty() || self.same_extent(other))
+        {
           return false;
         }
         let mut i = 0;
@@ -4241,6 +4083,9 @@ impl Op {
     reason = "`a`, `b`, `c` of one side are compared with `x`, `y`, `z` of the other"
   )]
   const fn equals(&self, other: &Op) -> bool {
+    if self.code() != other.code() {
+      return false;
+    }
     match (*self, *other) {
       (Op::Lit(a), Op::Lit(b)) => a == b,
       (
@@ -4260,42 +4105,8 @@ impl Op {
       (Op::Walk { var: a, cond: b, next: c }, Op::Walk { var: x, cond: y, next: z }) => {
         a == x && same_ops(b, y) && same_ops(c, z)
       }
-      (
-        Op::Lit(_)
-        | Op::Load { .. }
-        | Op::At { .. }
-        | Op::Varint { .. }
-        | Op::Crc(_)
-        | Op::CrcZeros(_)
-        | Op::Checksum(_)
-        | Op::Matches(_)
-        | Op::Set(_)
-        | Op::Get(_)
-        | Op::Shortcut { .. }
-        | Op::Then(_)
-        | Op::Else(_)
-        | Op::Walk { .. },
-        _,
-      )
-      | (
-        _,
-        Op::Lit(_)
-        | Op::Load { .. }
-        | Op::At { .. }
-        | Op::Varint { .. }
-        | Op::Crc(_)
-        | Op::CrcZeros(_)
-        | Op::Checksum(_)
-        | Op::Matches(_)
-        | Op::Set(_)
-        | Op::Get(_)
-        | Op::Shortcut { .. }
-        | Op::Then(_)
-        | Op::Else(_)
-        | Op::Walk { .. },
-      ) => false,
-      // Other operations hold no data.
-      (a, b) => a.code() == b.code(),
+      // The other operations hold no data.
+      _ => true,
     }
   }
 
@@ -5577,27 +5388,17 @@ pub(crate) const fn binary(op: Op, a: u128, b: u128) -> Option<u128> {
     Op::And => Some(a & b),
     Op::Or => Some(a | b),
     Op::Xor => Some(a ^ b),
-    Op::Shl => {
-      if b < 128 {
-        Some(a << b)
-      } else {
-        None
-      }
-    }
-    Op::Shr => {
-      if b < 128 {
-        Some(a >> b)
-      } else {
-        None
-      }
-    }
+    Op::Shl if b < 128 => Some(a << b),
+    Op::Shr if b < 128 => Some(a >> b),
     Op::Eq => Some((a == b) as u128),
     Op::Ne => Some((a != b) as u128),
     Op::Lt => Some((a < b) as u128),
     Op::Le => Some((a <= b) as u128),
     Op::Gt => Some((a > b) as u128),
     Op::Ge => Some((a >= b) as u128),
-    Op::Lit(_)
+    Op::Shl
+    | Op::Shr
+    | Op::Lit(_)
     | Op::Load { .. }
     | Op::Size
     | Op::Not

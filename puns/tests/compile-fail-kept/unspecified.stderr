@@ -206,9 +206,14 @@ error[E0080]: evaluation panicked:
 
     --> src/lib.rs
      |
-     |       Message::new(Self::NOT_MUTABLE).panic();
-     |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `puns::Plan::<(bool, u8), [u8; 2]>::BY_MUT` failed inside this call
+     |     Self::require(Self::check_mut(Self::MUTABLE));
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `puns::Plan::<(bool, u8), [u8; 2]>::BY_MUT` failed inside this call
      |
+note: inside `puns::Plan::<(bool, u8), [u8; 2]>::require`
+ --> src/lib.rs
+  |
+  |       message.panic();
+  |       ^^^^^^^^^^^^^^^
 note: inside `puns::Message::panic`
  --> $RUST/core/src/panic.rs
   |

@@ -34,7 +34,7 @@
 //! # What a check reads
 //!
 //! A proven part is still checked where it [shares a
-//! check](crate::reference::how_puns_decides#parts-that-share-a-check), where a source pattern
+//! check](crate::reference::how_puns_decides#proven-checked-and-refused), where a source pattern
 //! lies under something that is not one, which marks every leaf, and past the capacity of
 //! [`Marks`]. So each proof records whether such a check would read a byte that may be
 //! uninitialized in the source ([`Relation::unreadable`]), and a leaf both marked and unreadable is
@@ -918,7 +918,7 @@ const fn equal(a: &Layout, b: &Layout) -> bool {
 /// Returns whether what Rust leaves to the compiler in `a` and `b`, two layouts equal as `rustc`
 /// chose them, is of the same type.
 const fn alike(a: &Layout, b: &Layout) -> bool {
-  if a.stable.deep && b.stable.deep {
+  if a.stable.deep && b.stable.deep || a.is_any_bytes() && b.is_any_bytes() {
     return true;
   }
   if !a.stable.fixed || !b.stable.fixed {
@@ -1922,9 +1922,9 @@ const fn pattern_target(
 ) {
   // The automaton is in one of the states of `set`.
   let mut set = 1u64;
-  // The `set` at the start of the previous element of the repetitions of `a`.
-  let mut memo = [((0, 0), 0u64); MAX_DEPTH + 1];
-  let mut memo_len = 0;
+  // Where the repetition at each depth of the stack of `a` starts, and the `set` at the start of its
+  // previous element.
+  let mut memo = [(usize::MAX, 0u64); MAX_DEPTH];
   let mut budget = 1usize << 12;
   'runs: while pos < end {
     if budget == 0 {
@@ -1944,19 +1944,13 @@ const fn pattern_target(
       if repeat.end == usize::MAX && !dfa.accepts(set) {
         return mark_pattern(a, leaf, pos, end, out);
       }
-      let mut j = 0;
-      while j < memo_len && !(memo[j].0.0 == repeat.id.0 && memo[j].0.1 == repeat.id.1) {
-        j += 1;
-      }
-      if j < memo_len && memo[j].1 == set {
+      let (depth, start) = repeat.id;
+      if memo[depth].0 == start && memo[depth].1 == set {
         // An element changes nothing: neither will the next ones.
         pos = min(repeat.end, end);
         continue 'runs;
       }
-      memo[j] = (repeat.id, set);
-      if j == memo_len {
-        memo_len += 1;
-      }
+      memo[depth] = (start, set);
     }
     let stop = min(run.end, end);
     match run.kind.seen() {
