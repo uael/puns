@@ -2331,6 +2331,17 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     Self::require(Self::check_mut(Self::MUTABLE));
   };
 
+  /// Whether the target has the tail length of the source, which no extent tells: the elements of
+  /// both have size 0, and those of the target have values.
+  const KEEPS_LEN: bool = {
+    let (source, target) = (S::LAYOUT, D::LAYOUT);
+    source.is_unsized()
+      && target.is_unsized()
+      && source.stride() == 0
+      && target.stride() == 0
+      && !target.ends_empty()
+  };
+
   /// Pointer to the target at `source`, when there is nothing to check (`BY_REF`,
   /// `HEAD_REF`). Its tail length gives the target the extent of `source`, or, where the fit is not
   /// exact, as many elements as fit.
@@ -2340,7 +2351,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
       // The slice length of the target is `head + len * stride`, exactly or rounded down.
       let (source, target) = (S::LAYOUT, D::LAYOUT);
       match (target.stride(), Self::ANALYSIS.fit.exact) {
-        (0, _) => (0, 0, true),
+        (0, _) => (0, Self::KEEPS_LEN as usize, true),
         (by, Exact::Always) => ((source.head() - target.head()) / by, source.stride() / by, true),
         _ => (0, 0, false),
       }
@@ -2416,7 +2427,17 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     }
     let rest = extent - target.head();
     let len = match target.stride() {
-      0 if rest == 0 => 0,
+      0 if rest == 0 => {
+        let other = if const { Self::KEEPS_LEN } { ptr::metadata(source) } else { 0 };
+        // SAFETY: `addr` is valid for reads of the `extent` bytes of the source, by contract on the
+        // caller, and the sized fields of `D` are that long. The bytes that a `len` rule of `D`
+        // reads are initialized: `C` marks the rule, or the same rule of the source, which read
+        // them, proves it.
+        match unsafe { validate::counted::<D>(addr, extent, other) } {
+          Some(len) => len,
+          None => return Err(Error::Validity { at: 0 }),
+        }
+      }
       stride if stride != 0 && rest.is_multiple_of(stride) => rest / stride,
       _ => return Err(Error::Size),
     };
@@ -2754,8 +2775,10 @@ const unsafe fn pun_unchecked<S: Copy, D: Copy>(value: S) -> D {
 /// The returned reference points to the same bytes as `value`. If `D` ends with a slice, its length
 /// is chosen so that the result covers the same bytes as `value`, up to the end of the slice of
 /// `value`. Padding after that slice is not included. If the elements of the slice have size 0,
-/// every length covers these bytes, and the length is 0. Nothing is checked at run time. A pun that
-/// needs a check is refused, and [`try_pun_ref`] makes that check.
+/// every length covers these bytes. Then the length is what a [`len`](macro@Pun#len) rule of `D`
+/// gives, or without one that of the slice of `value` if its elements have size 0 too, else 0.
+/// Nothing is checked at run time. A pun that needs a check is refused, and [`try_pun_ref`] makes
+/// that check.
 ///
 /// # Compile-time errors
 ///
@@ -2767,9 +2790,9 @@ const unsafe fn pun_unchecked<S: Copy, D: Copy>(value: S) -> D {
 /// ```
 /// let bytes: &[u8] = puns::pun_ref(&[0x0102u16, 0x0304][..]);
 /// assert_eq!(bytes.len(), 4);
-/// // Any length of a slice of `()` covers the same bytes, and the result has none.
+/// // Any length of a slice of `()` covers the same bytes, so the result has that of the source.
 /// let units: &[()] = puns::pun_ref(&[(); 3][..]);
-/// assert_eq!(units.len(), 0);
+/// assert_eq!(units.len(), 3);
 /// ```
 ///
 /// A target more aligned than the source is refused ([its message and fix][alignment]):
@@ -2869,7 +2892,8 @@ pub const fn pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D 
 ///
 /// The returned reference points to the start of `value`. A sized `D` covers the first
 /// `size_of::<D>()` bytes. A `D` that ends with a slice takes as many elements as fit in the
-/// [extent] of `value`, or none if they have size 0. Nothing is checked at run time.
+/// [extent] of `value`, or, if they have size 0, the number that [`pun_ref`] gives. Nothing is
+/// checked at run time.
 ///
 /// # Compile-time errors
 ///
@@ -3578,7 +3602,12 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
       return Err(Error::Alignment);
     }
     let len = match rule {
-      _ if stride == 0 => 0,
+      // SAFETY: `addr` is valid for reads of `n` initialized bytes, by contract on the caller, which
+      // cover the `head` bytes of the sized fields of `D`.
+      _ if stride == 0 => match unsafe { validate::counted::<D>(addr, n, 0) } {
+        Some(len) => len,
+        None => return Err(Error::Validity { at: 0 }),
+      },
       // As many elements as fit, trailing padding included.
       None => match n & !(layout.align() - 1) {
         room if room >= head => (room - head) / stride,
@@ -4102,9 +4131,7 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
     unsafe { validate::region_at::<S, S::Rules>(base, size, (head, tail), K::Of::RULE, 0) };
   // A pointee that does not fit, past the tail, has no size of its type. Otherwise, what it stores
   // before its value is in the tail, before it.
-  if step.len.is_none() {
-    return Err(Error::Size);
-  }
+  let Some(len) = step.len else { return Err(Error::Size) };
   let (start, n) = (step.value, step.size);
   // The pointees of its eager aims are looked for in the bytes of `value`, after it.
   let mut input = Input::new(base, size, start + n);
@@ -4113,7 +4140,7 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
   // the tail, before `start`. So the pointee is within the bytes of `value`, which are valid for
   // reads and initialized, since `Plan::<S, [u8]>::BY_REF` compiled, and which `input` spans, as
   // `lazy` requires.
-  match unsafe { lazy::<PointeeOf<S, K>>(base.add(start), n, &mut input) } {
+  match unsafe { lazy::<PointeeOf<S, K>>(base.add(start), (len, n), &mut input) } {
     // SAFETY: `lazy` returned `Ok`, so the pointee is a valid value at that address, aligned,
     // within the bytes of `value`, which are borrowed for the lifetime of the result, as in
     // `from_bytes`.
@@ -4122,17 +4149,18 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
   }
 }
 
-/// Returns the value of the pointee `P` whose value is the `n` bytes at `value`, if they and what
-/// `P` stores before them are one, checked as [`from_bytes`] checks bytes, what is stored before
-/// first, with the pointees of their eager aims in the bytes of `input`.
+/// Returns the value of the pointee `P`, of the tail length `len`, whose value is the `n` bytes at
+/// `value`, if they and what `P` stores before them are one, checked as [`from_bytes`] checks bytes,
+/// what is stored before first, with the pointees of their eager aims in the bytes of `input`.
 ///
 /// # Safety
 ///
-/// The caller must ensure that the `n` bytes at `value`, and the bytes of the prefix of `P` before
-/// them, are within the bytes of `input`, in one allocation, valid for reads and initialized.
+/// The caller must ensure that a value of `P` of the length `len` has `n` bytes, and that the `n`
+/// bytes at `value`, and the bytes of the prefix of `P` before them, are within the bytes of
+/// `input`, in one allocation, valid for reads and initialized.
 const unsafe fn lazy<P: ?Sized + Pointee>(
   value: *const u8,
-  n: usize,
+  (len, n): (usize, usize),
   input: &mut Input,
 ) -> Result<*const P::Value, Error> {
   const {
@@ -4159,10 +4187,16 @@ const unsafe fn lazy<P: ?Sized + Pointee>(
       _ => return Err(Error::Size),
     }
   }
-  let bytes = core::ptr::slice_from_raw_parts(value, n);
-  // SAFETY: `bytes` is valid for reads of `n` initialized bytes, which `input` spans, as
-  // `try_cast_whole` requires.
-  unsafe { Plan::<[u8], P::Value>::try_cast_whole(bytes, input) }
+  let align = const { <P::Value as Pun>::LAYOUT.align() };
+  if align > 1 && !ptr::is_aligned(value, align) {
+    return Err(Error::Alignment);
+  }
+  let target = ptr::from_raw_parts::<P::Value>(value, len);
+  // SAFETY: `target` is the `n` bytes at `value`, by contract on the caller, valid for reads and
+  // initialized, within the bytes of `input`, as `validate` requires. `Plan::<[u8], P::Value>` marks
+  // every part that some bytes are not valid for.
+  let fault = unsafe { validate::<Plan<[u8], P::Value>, Root, P::Value>(target, input) };
+  if fault.is_null() { Ok(target) } else { Err(input.error(fault)) }
 }
 
 /// Returns a pointer to the value of the pointee of the eager aim `L`, an item of the rules of
