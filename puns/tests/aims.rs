@@ -2291,6 +2291,28 @@ mod reads {
   }
 
   #[test]
+  fn an_empty_slice_proves_no_element() {
+    #[derive(puns::Pun)]
+    #[repr(C)]
+    struct Aims {
+      #[pun(pointer(byte: u8 = 0))]
+      at: puns::InPlace<()>,
+    }
+
+    #[derive(Clone, Copy, puns::Pun)]
+    #[repr(C)]
+    #[pun(assert(1 == 2))]
+    struct Never;
+
+    // The size of a slice does not tell how many elements of size 0 it has.
+    let (aims, never): (&[Aims], &[Never]) = (&[], &[Never; 0]);
+    assert!(puns::try_pun_ref::<[Aims], [Aims; 1]>(aims).is_err());
+    assert!(puns::try_pun_ref::<[Never], [Never; 2]>(never).is_err());
+    // An array of no element needs no proof.
+    assert!(puns::pun_ref::<[Aims], [Aims; 0]>(aims).is_empty());
+  }
+
+  #[test]
   fn trees_and_enums() {
     // A tree: 1 with the children 2 and 3, and 3 with the child 4.
     let mut image = Image::new();

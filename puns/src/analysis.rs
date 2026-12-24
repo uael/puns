@@ -2290,7 +2290,9 @@ const fn covered(mut source: &'static Layout, mut offset: usize, target: &'stati
       && match (source.kind, target.kind) {
         _ if equal(source, target) => true,
         (Kind::Array(a, n), Kind::Array(b, m)) => n >= m && equal(a, b),
-        (Kind::Slice(a), Kind::Slice(b) | Kind::Array(b, _)) => equal(a, b),
+        (Kind::Slice(a), Kind::Slice(b)) => equal(a, b),
+        // The size of a slice tells how many elements it has, but not for elements of size 0.
+        (Kind::Slice(a), Kind::Array(b, m)) => (a.size > 0 || m == 0) && equal(a, b),
         _ => false,
       };
     if same {
