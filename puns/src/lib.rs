@@ -2790,9 +2790,9 @@ const unsafe fn pun_unchecked<S: Copy, D: Copy>(value: S) -> D {
 /// ```
 /// let bytes: &[u8] = puns::pun_ref(&[0x0102u16, 0x0304][..]);
 /// assert_eq!(bytes.len(), 4);
-/// // Any length of a slice of `()` covers the same bytes, and the result has none.
+/// // Any length of a slice of `()` covers the same bytes, so the result has that of the source.
 /// let units: &[()] = puns::pun_ref(&[(); 3][..]);
-/// assert_eq!(units.len(), 0);
+/// assert_eq!(units.len(), 3);
 /// ```
 ///
 /// A target more aligned than the source is refused ([its message and fix][alignment]):
@@ -4126,8 +4126,9 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that a value of `P` of the length `len` has `n` bytes, and that the `n` bytes at `value`, and the bytes of the prefix of `P` before
-/// them, are within the bytes of `input`, in one allocation, valid for reads and initialized.
+/// The caller must ensure that a value of `P` of the length `len` has `n` bytes, and that the `n`
+/// bytes at `value`, and the bytes of the prefix of `P` before them, are within the bytes of
+/// `input`, in one allocation, valid for reads and initialized.
 const unsafe fn lazy<P: ?Sized + Pointee>(
   value: *const u8,
   (len, n): (usize, usize),
