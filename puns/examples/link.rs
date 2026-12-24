@@ -17,7 +17,7 @@
 //! | 802.11 QoS and HT control, present by bits      | `regions(qos_control = .., ..)`           |
 //! | the 802.11 frame check sequence, a CRC-32       | `assert(crc32(0, ..) == le(.., 4))`       |
 //! | information elements that fill an 802.11 beacon | `assert(walk(36, ..) == ..)`              |
-//! | an indicator before an HCI packet on a UART     | `u8c<0x01>`, an enum of references        |
+//! | an indicator before an HCI packet on a UART     | `u8c<0x01>`, a view                       |
 //! | an HCI opcode of two fields (OGF, OCF)          | `get(ogf: u8 = opcode >> 10, ..)`         |
 //! | L2CAP in ACL data, where both lengths agree     | `Acl<L2cap>`, which checks both sizes     |
 //! | CAN flags in an identifier of 11 or 29 bits     | `get(..)`, `assert(..)`                   |
@@ -29,13 +29,12 @@
 //!
 //! The following are not covered:
 //!
-//! - What a SLIP or PPP frame holds is its bytes unescaped, which is a copy, not a view of the
+//! - What a SLIP or PPP frame holds is its bytes unescaped, which is a copy, not a reference to the
 //!   bytes. The bytes are checked to be a well-formed escaped frame. What the frame holds (the
 //!   protocol of PPP, its FCS-16 over the unescaped bytes) is not a type, and is not checked.
 //! - CAN on the wire is a stream of stuffed bits with a CRC of 15 bits, not bytes. The frames
 //!   here are those of SocketCAN, in memory, little-endian.
-//! - An L2CAP frame fragmented over several ACL packets needs reassembly, which is a copy, not a
-//!   view.
+//! - An L2CAP frame fragmented over several ACL packets needs reassembly, which makes a copy.
 //! - Protected 802.11 bodies (CCMP, GCMP) are encrypted, and decrypting them makes a copy too.
 //!
 //! `main` reads frames of each format from bytes and asserts their fields, regions and getters. It

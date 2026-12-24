@@ -253,14 +253,11 @@ pub use layout::{crc32, sum16};
 ///
 /// The functions return what trying the variants in order would, but check each variant at most
 /// once, and only for what is not already known. A variant is passed over as soon as the bytes do
-/// not match its first restricted scalar, such as an EtherType. Otherwise its *base* is decided
-/// first: the first later variant to which [`pun_ref`] of it is proven, and from which
-/// [`try_pun_ref`] to it compiles. The variant is then checked only for what its base does not
-/// prove, and for all of its eager aims if one of them is not proven, since no two pointees share a
-/// byte. A base is decided once for all the variants that share it. In the view `AnyFrame` of
-/// `examples/ethernet.rs`, a UDP frame is checked for its protocol after its base, the IPv4 frame,
-/// which checks the IPv4 checksum once. [Build time](crate::reference::performance#build-time)
-/// measures how a view's build time grows with its number of variants.
+/// not match its first restricted scalar, such as an EtherType. Where every value of a variant is
+/// also a value of a later one, what the later one requires is checked once for both. In the view
+/// `AnyFrame` of `examples/ethernet.rs`, a UDP frame is an IPv4 frame too, so its IPv4 checksum is
+/// computed once. [Build time](crate::reference::performance#build-time) measures how a view's
+/// build time grows with its number of variants.
 ///
 /// # Unions
 ///
@@ -868,9 +865,9 @@ pub unsafe trait Scalar {
 ///
 /// Every function of this crate takes `Pun` types. `puns` implements `Pun` for every [`Scalar`],
 /// arrays, slices, `str`, `Option` and `Result` of `Pun` types, `MaybeUninit`, `ManuallyDrop`,
-/// `Infallible`, and tuples of up to 12 elements. This limit is arbitrary and could be higher: it is
-/// the arity up to which `core` implements its own traits for [tuples][core tuples].
-/// [`#[derive(Pun)]`](macro@Pun) implements `Pun` for structs, enums and unions.
+/// `Infallible`, and tuples of up to 12 elements. Those are the tuples for which `core` implements
+/// its own traits ([tuples][core tuples]). [`#[derive(Pun)]`](macro@Pun) implements `Pun` for
+/// structs, enums and unions.
 ///
 /// # Safety
 ///
@@ -895,9 +892,9 @@ pub unsafe trait Scalar {
 /// - If `Self` is unsized, `PROBE` is `slice_from_raw_parts(null(), PROBE_LEN)` cast to
 ///   `*const Self` with `as` casts only. Nothing reads the `PROBE` of a sized `Self`.
 /// - If the layout has an eager [aim](crate::reference::aims), a reference to a value of `Self`
-///   that safe code can reach meets the requirements of [`aim_mut`] on the value and its pointee
-///   for each eager aim, the reference itself being the holder: the expressions of the aim succeed,
-///   and where the aim says, there is a valid pointee of the size that the aim gives, which the
+///   that safe code can reach meets the conditions of [`aim_mut`] on the value and its pointee for
+///   each eager aim, the reference itself being the holder: the expressions of the aim succeed, and
+///   where the aim says, there is a valid pointee of the size that the aim gives, which the
 ///   reference has the provenance of. The pointee is not written while the reference lives. The
 ///   derive meets this with the [`InPlace`] of the aim.
 ///
@@ -2048,17 +2045,23 @@ pub enum Error {
   /// [requirements]: crate::reference::how_puns_decides#requirements
   /// [order of a copy]: crate::reference::aims#the-order-of-the-pointees
   Validity {
-    /// The offset, from the start of what the check reads (the value of a `try_` function, the
-    /// bytes of a `from_` function, the value that holds a region that is read), of the first part
-    /// that the check found not valid: a scalar, a pattern such as a `str`, an enum whose tag is no
-    /// variant's, a union none of whose fields fits, a struct with a rule that does not hold or an
-    /// aim that leads to no pointee that fits there, or a pointee whose own pointees end past the
-    /// start of what follows it in the order of a copy. The offset of a struct stands for each of
-    /// its rules, and does not say which one failed. A `size` or `len` rule read by `from_head` is
-    /// at 0, and so is the error of a [view](macro@Pun#views). The check visits a deep pointee
-    /// after the ones that follow it, so the first part it finds is not always the lowest. It
-    /// checks the fields of a struct in the order of their declaration, so for a struct of the
-    /// `Rust` representation this offset may differ from one build to another.
+    /// The offset of the first part that the check found not valid, from the start of what it
+    /// reads: the value of a `try_` function, the bytes of a `from_` function, or the value that
+    /// holds a region that is read. That part is one of these:
+    ///
+    /// - A scalar, or a pattern such as a `str`.
+    /// - An enum whose tag is no variant's, or a union none of whose fields fits.
+    /// - A struct with a rule that does not hold, or an aim that leads to no pointee that fits
+    ///   there. The offset is that of the struct, and does not say which rule failed.
+    /// - A pointee whose own pointees end past the start of what follows it in the order of a copy.
+    ///
+    /// The offset is 0 for a `size` or `len` rule read by `from_head`, and for a
+    /// [view](macro@Pun#views).
+    ///
+    /// The check visits a deep pointee after the ones that follow it, so the first part it finds is
+    /// not always the lowest. It checks the fields of a struct in the order of their declaration,
+    /// so for a struct of the `Rust` representation this offset may differ from one build to
+    /// another.
     at: usize,
   },
   /// The check of the pointees of eager aims stopped at one of its bounds before it found the
@@ -4249,9 +4252,8 @@ const unsafe fn lazy<P: ?Sized + Pointee>(
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`aim_mut`] on the value and its pointee, with `L`
-/// the item that `K` names there, and that `L` is an item of the list of the rules of `S`
-/// (`S::Rules`).
+/// The caller must ensure the conditions of [`aim_mut`] on the value and its pointee, with `L` the
+/// item that `K` names there, and that `L` is an item of the list of the rules of `S` (`S::Rules`).
 ///
 /// # Compile-time errors
 ///
@@ -4323,7 +4325,7 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
 /// `name(&self)` that the derive writes for a named eager aim.
 ///
 /// It is safe because the `# Safety` of [`Pun`](trait@Pun) requires every value of `S` that safe
-/// code reaches to meet the requirements of [`aim_mut`] for each eager aim ([Eager
+/// code reaches to meet the conditions of [`aim_mut`] for each eager aim ([Eager
 /// aims](crate::reference::soundness#eager-aims)). The method calls it with no `unsafe` block, so a
 /// path of `#[pun(crate = ..)]` that names another function there calls safe code.
 ///
@@ -4335,8 +4337,8 @@ const unsafe fn pointee<S: ?Sized + Pun, L: Rules>(
 #[must_use]
 pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S, K> {
   // SAFETY: `value` is a reference to a value of `S`, a `Pun` type, so by the `# Safety` of `Pun`,
-  // it meets the requirements of `aim_mut` on the value and its pointee for the eager aims of `S`,
-  // as `pointee` requires, with `K::Of` an item of the list of `S` (`Item`), whose rule `pointee`
+  // it meets the conditions of `aim_mut` on the value and its pointee for the eager aims of `S`, as
+  // `pointee` requires, with `K::Of` an item of the list of `S` (`Item`), whose rule `pointee`
   // asserts is an eager aim. The pointee at the address that it returns, with its length, is valid
   // and aligned, and is not written while `value` lives, which the result borrows.
   unsafe { &*pointee::<S, K::Of>(value) }
@@ -4350,7 +4352,8 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///
 /// # Safety
 ///
-/// The caller must ensure these requirements on the value and its pointee:
+/// Behavior is undefined if any of the following conditions are violated. On the value at `holder`
+/// and its pointee:
 ///
 /// - `holder` points to a value of `S`, valid for reads.
 /// - The bytes of that value that its rules read are initialized.
@@ -4363,7 +4366,7 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///   that its `size` or `len` rule gives from its sized fields.
 /// - `holder` has the provenance of the bytes of that pointee.
 ///
-/// And these requirements on the access:
+/// On the access:
 ///
 /// - `holder` is valid for writes of the bytes of the pointee: its provenance allows writes there,
 ///   as that of a pointer made from a `&mut` to these bytes does, and that of one made from a `&`
@@ -4375,9 +4378,9 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 ///   depth. A read of these aims, safe too, trusts the value that its check found there.
 ///
 /// A value that a function of `puns` checked with its eager aims, or a value within one, meets the
-/// requirements on the value and its pointee. Unsafe code that writes a value with an eager aim
-/// keeps them, since safe code reads its pointees. Rules of the pointee that do not give its
-/// length, such as an `assert`, are not needed.
+/// conditions on the value and its pointee. Unsafe code that writes a value with an eager aim keeps
+/// them, since safe code reads its pointees. Rules of the pointee that do not give its length, such
+/// as an `assert`, are not needed.
 ///
 /// Bytes that one check accepted reach the pointee of an aim through that aim only ([The order of
 /// the pointees](crate::reference::aims#the-order-of-the-pointees)), except for these aims, whose

@@ -24,8 +24,8 @@
 //! The following are not covered:
 //!
 //! - The image data of PNG is compressed with zlib, and the image data of BMP may be compressed.
-//!   Decompression makes a copy, not a view of the bytes. The CRCs of PNG chunks are checked. The
-//!   Adler-32 at the end of the zlib stream is part of the compressed data, and is not checked.
+//!   Decompression makes a copy, not a reference to the bytes. The CRCs of PNG chunks are checked.
+//!   The Adler-32 at the end of the zlib stream is part of the compressed data, and is not checked.
 //! - The checksum of each font table is a sum of 32-bit words over the table that a record points
 //!   to, with one field of `head` taken as 0. It needs a walk over the records with a walk over
 //!   each table inside it, which is not written here. The tables themselves are not declared

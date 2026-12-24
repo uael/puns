@@ -76,7 +76,10 @@ let _ = puns::from_bytes::<Level>(&[1]);
 ```
 
 ```text
-error[E0080]: evaluation panicked: a rule reads the unsigned integer fields of its struct, and this field is not one: read a signed integer under a cast (`field as u128`), which sign-extends it, and the bytes of a floating-point number, a `bool`, a `char` or an enum with `le(offset, size)` or `be(offset, size)`
+error[E0080]: evaluation panicked: a rule reads the unsigned integer fields of its
+struct, and this field is not one: read a signed integer under a cast
+(`field as u128`), which sign-extends it, and the bytes of a floating-point number,
+a `bool`, a `char` or an enum with `le(offset, size)` or `be(offset, size)`
 ```
 
 Under a cast, a level of -1 is not less than 8:

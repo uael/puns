@@ -41,8 +41,8 @@
 //! - The option numbers of CoAP are sums of the deltas before them. This is state carried along
 //!   a sequence, which the code that reads the options carries.
 //! - A TLS handshake message can span records, and records are encrypted after the handshake.
-//!   Reassembly and decryption make copies, not views of the bytes. Typed regions are checked when
-//!   they are read, so the cipher suites of a ClientHello are checked only when they are read.
+//!   Reassembly and decryption make copies, not references to the bytes. Typed regions are checked
+//!   when they are read, so the cipher suites of a ClientHello are checked only when they are read.
 //! - What follows a QUIC long header is protected (header protection, AEAD), so reading it makes
 //!   a copy. HTTP/2 header blocks are HPACK, with Huffman codes and indexes into a table, so
 //!   decoding them makes a copy too.

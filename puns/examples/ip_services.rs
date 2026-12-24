@@ -29,14 +29,14 @@
 //! | RTP padding, whose size is its last byte         | `be(size_of_val(self) - 1, 1)`            |
 //! | an RTCP size, in 32-bit words, minus one         | `size = (length + 1) * 4`                 |
 //! | a compound RTCP packet is packets that fill it   | `assert(walk(0, ..) == ..)`               |
-//! | a datagram is one message or another             | an enum of references ([`AnyMessage`])    |
+//! | a datagram is one message or another             | a view ([`AnyMessage`])                   |
 //!
 //! The following are not covered:
 //!
-//! - A DNS message checks only the name of its first question. The code that uses the types
-//!   reads the questions and the records one by one (`from_head` in a loop), and walking the name
-//!   of each gives its size. Name compression is followed, but a name is not decompressed, since
-//!   that would be a copy and not a view of the bytes.
+//! - A DNS message checks only the name of its first question. The code that uses the types reads
+//!   the questions and the records one by one (`from_head` in a loop), and walking the name of each
+//!   gives its size. Name compression is followed, but a name is not decompressed, since that would
+//!   be a copy and not a reference to the bytes.
 //! - The code that uses the types reads DHCP options, NTP extensions, RADIUS attributes and STUN
 //!   attributes one by one (`from_head` in a loop). A sequence of items of their own sizes is
 //!   declared as bytes.
@@ -45,7 +45,8 @@
 //!
 //! `main` reads messages of each format from bytes and asserts their fields, regions and getters.
 //! It changes bytes so that a rule fails, and asserts that each read then returns an error. It
-//! reinterprets datagrams of several formats as an [`AnyMessage`], and prints `ok`.
+//! reinterprets datagrams of several formats as the view [`AnyMessage`], an enum of references, and
+//! prints `ok`.
 #![forbid(unsafe_code)]
 
 use puns::{

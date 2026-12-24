@@ -48,7 +48,8 @@ let text: &str = puns::pun_ref(required); // Refused.
 ```
 
 ```text
-cannot pun: some values of the source are not valid for the target, or do not prove one of its rules.
+cannot pun: some values of the source are not valid
+for the target, or do not prove one of its rules.
 Use a `try_*` function to check them at run time.
 This is at byte 0 of the target.
 ```

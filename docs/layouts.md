@@ -157,7 +157,10 @@ let flagged: &Flagged = puns::from_bytes(&[1u8, 1]).unwrap();
 ```
 
 ```text
-cannot pun: the pun depends on a part of the source or of the target with an unspecified layout (a struct or a tuple of the `Rust` representation, or an enum of it, `Option` and `Result` included, whose layout `puns` does not assume): another compiler, or `-Zrandomize-layout`, could arrange it otherwise. Only the same type at the same place proves it.
+cannot pun: the pun depends on a part of the source or of the target with an unspecified layout
+(a struct or a tuple of the `Rust` representation, or an enum of it, `Option` and `Result`
+included, whose layout `puns` does not assume): another compiler, or `-Zrandomize-layout`,
+could arrange it otherwise. Only the same type at the same place proves it.
 Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`.
 This is at byte 0 of the target.
 ```
@@ -187,8 +190,11 @@ let _: &mut [u8; 2] = puns::pun_mut(&mut (true, 1u8));
 ```
 
 ```text
-cannot pun: what may be written through the `&mut` must leave a valid source, which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation): the analysis does not tell what a write leaves there.
-Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
+cannot pun: what may be written through the `&mut` must leave a valid source,
+which has a part with an unspecified layout (a struct, a tuple or an enum of the
+`Rust` representation): the analysis does not tell what a write leaves there.
+Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A
+tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
 ```
 
 A `repr(C)` struct does not fix this pun, since a `u8` written over the `bool` may be 2. Neither
@@ -215,8 +221,10 @@ let _ = puns::head_mut::<Record, [MaybeUninit<u8>; 4]>(&mut Record { pair: (1, 2
 ```
 
 ```text
-cannot pun: the `&mut` covers a part of the source with an unspecified layout (a struct, a tuple or an enum of the `Rust` representation), which only a `&mut` to the same type may write.
-Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
+cannot pun: the `&mut` covers a part of the source with an unspecified layout (a struct, a
+tuple or an enum of the `Rust` representation), which only a `&mut` to the same type may write.
+Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A
+tuple takes no `repr`: put a `repr(C)` struct in its place, or take a `&` if nothing is written.
 ```
 
 This pun too is refused with the feature, since uninitialized bytes written over the tuple would not
@@ -415,12 +423,12 @@ compile ([Compile-time errors of the derive][macro@Pun#compile-time-errors]). Th
 uses is the one that the experiments found. So a wrong assumption, or a false [`Spec::stored_as`]
 that gives an enum another layout, fails to compile and is not unsound.
 
-The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout` and
-with it under 16 seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
-`s390x-unknown-linux-gnu`. Across the seeds, only the variants of several fields vary: the order of
-their fields, and the width of the tag where their alignments differ, which is why the rule requires
-one alignment. The layouts differ between the targets only where the alignments of their integers
-do, which the rule reads.
+The assumption was compared with the layouts of Rust 1.100.0 and `nightly-2026-11-17`, without
+`-Zrandomize-layout` and with it under 16 seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu`
+and `s390x-unknown-linux-gnu`. Across the seeds, only the variants of several fields vary: the order
+of their fields, and the width of the tag where their alignments differ, which is why the assumption
+requires one alignment. The layouts differ between the targets only where the alignments of their
+integers do, which `puns` reads from the target.
 
 ### The same type
 

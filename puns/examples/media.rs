@@ -14,21 +14,21 @@
 //! | the fields of a WAVE format agree              | `assert(byte_rate == .. * block_align)`  |
 //! | WAVE chunks fill the file, `fmt ` first        | `assert(walk(12, ..) == ..)`             |
 //! | WAVE data is whole frames                      | `assert({ let data = walk(..); .. })`    |
-//! | an MP4 size of 32 bits, 64 bits, or to the end | a struct per form, an enum of references |
+//! | an MP4 size of 32 bits, 64 bits, or to the end | a struct per form, a view                |
 //! | the version and flags of a full box            | `u8c<0>`, `u24be`                        |
 //! | brands, up to the end of a box                 | `[FourCc]`                               |
 //!
-//! The size of an MP4 box takes 4 or 8 bytes, as its first 4 bytes say. When these bytes are 0,
-//! the box extends to the end of what holds it. That end is not in the box, so a `size` rule
-//! cannot give it. Each form of box is a struct with a payload of its type, and an enum of
-//! references tells the forms apart.
+//! The size of an MP4 box takes 4 or 8 bytes, as its first 4 bytes say. When these bytes are 0, the
+//! box extends to the end of what holds it. That end is not in the box, so a `size` rule cannot
+//! give it. Each form of box is a struct with a payload of its type, and a view, which is an enum
+//! of references, tells the forms apart.
 //!
 //! The following are not covered:
 //!
 //! - The code that uses the types reads boxes inside boxes (`moov`, `trak`, ...) one level at a
 //!   time, since a box does not say what kind of box its children are.
 //! - The samples are compressed, or interleaved by tables that point anywhere in the file (`stco`,
-//!   `stsz`). Decoding them makes a copy, not a view of the bytes.
+//!   `stsz`). Decoding them makes a copy, not a reference to the bytes.
 //!
 //! `main` reads a WAVE file chunk by chunk and an MP4 file box by box, and asserts their fields,
 //! regions and getters. It changes bytes so that a rule fails or the size is wrong, asserts that

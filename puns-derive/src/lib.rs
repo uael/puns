@@ -1,7 +1,9 @@
-//! The derive macro `#[derive(Pun)]` of the `puns` crate, which documents it.
+//! The derive macro `#[derive(Pun)]` of the `puns` crate.
 //!
-//! [What the derive trusts] states what the derive guarantees, what it trusts and what it does not
-//! catch. This page says how the derive meets each claim.
+//! Depend on `puns` and not on this crate: it exports the derive, and [documents][derive] each
+//! attribute. This page is for a reader who audits the derive. [What the derive trusts] states what
+//! the derive guarantees, what it trusts and what it does not catch, and this page says how the
+//! derive meets each claim.
 //!
 //! # Sizes and offsets
 //!
@@ -179,7 +181,8 @@
 //!
 // The definitions of the links above, which name the version of `puns`, which is this crate's.
 #![doc = concat!(
-  "\n[What the derive trusts]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
+  "\n[derive]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"), "/puns/derive.Pun.html\n",
+  "[What the derive trusts]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
   "/puns/reference/soundness/index.html#what-the-derive-trusts\n",
   "[sample]: https://docs.rs/puns/", env!("CARGO_PKG_VERSION"),
   "/puns/derive.Pun.html#enums-with-fields\n",

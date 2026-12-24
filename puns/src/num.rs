@@ -9,6 +9,19 @@
 //! and can be at any address. A field of alignment 1 may still hold padding of its own, as a
 //! `repr(u8)` enum with fields may.
 //!
+//! `new` and `get` convert from and to the number of Rust, and `from_bytes` and `to_bytes` from and
+//! to the bytes. `From` converts both ways too, except to an integer of 24 or 48 bits, whose `new`
+//! panics if the value does not fit:
+//!
+//! ```
+//! use puns::num::{u16be, u24be};
+//!
+//! let port = u16be::new(443);
+//! assert_eq!((port.get(), port.to_bytes()), (443, [1, 187]));
+//! assert_eq!(u16be::from(443), port);
+//! assert_eq!(u24be::from_bytes([0, 1, 0]).get(), 256);
+//! ```
+//!
 //! Numbers are formatted as their values, and integers are compared and ordered as their values.
 //! Floating-point numbers have no order, and are equal if their bytes are, so a NaN equals a NaN of
 //! the same bytes, and `-0.0` is not `0.0`:

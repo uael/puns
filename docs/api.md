@@ -22,6 +22,33 @@ assert_eq!(puns::try_pun::<u32, char>(0xd800), Err(puns::Error::Validity { at: 0
 [`pun`], [`try_pun`], [`head`] and [`tail`] take and return values, and require both types to be
 `Copy`.
 
+### Writing bytes
+
+[`as_bytes`] returns the bytes of a value, to write to a file or a socket. It refuses a type with
+padding, since padding may not be initialized. A type that ends with a slice cannot be made by
+value, so write its sized fields as a type of their own, then the elements of the slice:
+
+```rust
+use puns::{Pun, num::u16be};
+
+#[derive(Pun)]
+#[repr(C)]
+struct Header {
+  kind: u8,
+  length: u16be,
+}
+
+let text = "hi";
+let length = u16::try_from(text.len()).unwrap();
+let header = Header { kind: 1, length: u16be::new(length) };
+
+let mut packet = puns::as_bytes(&header).to_vec();
+packet.extend_from_slice(text.as_bytes());
+assert_eq!(packet, [1, 0, 2, b'h', b'i']);
+```
+
+[`hci.rs`][hci] writes packets as typed values.
+
 ## Reading bytes
 
 Read bytes from outside the program, such as a file or a packet, with the `from_` functions.
@@ -235,8 +262,10 @@ let bytes: &[u8; 8] = puns::pun_ref(&Header { kind: 1, length: 2 });
 
 ```text
 error[E0080]: evaluation panicked:
-              cannot pun: a byte that the target requires to be initialized is padding in the source.
-              If it is between or after the fields of a struct or of a variant, declare it as a field, such as `reserved: [u8; 3]`.
+              cannot pun: a byte that the target requires
+              to be initialized is padding in the source.
+              If it is between or after the fields of a struct or of a
+              variant, declare it as a field, such as `reserved: [u8; 3]`.
               This is at byte 1 of the target.
 ...
 note: the above error was encountered while instantiating `fn pun_ref::<Header, [u8; 8]>`
@@ -312,7 +341,8 @@ let pair: [u8; 2] = puns::pun([1u8, 2, 3]);
 
 ```text
 cannot pun: the source is larger than the target.
-Use `head` or `tail` (or their `_ref` and `_mut` forms) to take the first or last bytes of the source.
+Use `head` or `tail` (or their `_ref` and `_mut`
+forms) to take the first or last bytes of the source.
 ```
 
 To fix it, take the first or last bytes:
@@ -415,7 +445,8 @@ let n: &u16 = puns::tail_ref(&[0u8; 4]);
 
 ```text
 cannot pun: the target has a greater alignment than the source.
-Use `tail` to copy it, or `from_tail` to take it from bytes, whose address is checked at run time.
+Use `tail` to copy it, or `from_tail` to take it
+from bytes, whose address is checked at run time.
 ```
 
 ```rust
@@ -482,7 +513,8 @@ let text: &str = puns::pun_ref(&[0xffu8; 4]);
 ```
 
 ```text
-cannot pun: some values of the source are not valid for the target, or do not prove one of its rules.
+cannot pun: some values of the source are not valid
+for the target, or do not prove one of its rules.
 Use a `try_*` function to check them at run time.
 This is at byte 0 of the target.
 ```
@@ -543,8 +575,10 @@ let bytes: &mut [u8] = puns::pun_mut(text.as_mut_str());
 ```
 
 ```text
-cannot pun: some values of the target are not valid for the source (or are padding where the source is not), and could be written through the `&mut`.
-Take a `&` if nothing is written, use `head_mut` or `tail_mut` to take only the bytes that are written, or declare the padding of the target as a field.
+cannot pun: some values of the target are not valid for the source (or are
+padding where the source is not), and could be written through the `&mut`.
+Take a `&` if nothing is written, use `head_mut` or `tail_mut` to take only
+the bytes that are written, or declare the padding of the target as a field.
 ```
 
 Every `str` is bytes, so take a `&` to read:
@@ -702,8 +736,10 @@ let _ = puns::from_bytes_mut::<Ptr>(&mut [0; 4]);
 ```
 
 ```text
-cannot pun: the source or the target holds an eager aim, whose pointee is checked with it and read without a check: a write through a `&mut` could move it away from that pointee.
-Write the bytes and check them again with `from_bytes` or `from_head`, or write only the pointee, in `unsafe` code, with `aim_mut`.
+cannot pun: the source or the target holds an eager aim, whose pointee is checked with it
+and read without a check: a write through a `&mut` could move it away from that pointee.
+Write the bytes and check them again with `from_bytes` or `from_head`,
+or write only the pointee, in `unsafe` code, with `aim_mut`.
 ```
 
 Read the value with [`from_bytes`] or [`from_head`] instead, and write the pointee with [`aim_mut`].
@@ -737,7 +773,8 @@ let _ = puns::try_pun_ref::<Padded, [Ptr; 2]>(&padded); // Refused.
 ```
 
 ```text
-cannot pun: the target holds an eager aim, whose check reads its pointee in the bytes of the source, and some of them may be padding.
+cannot pun: the target holds an eager aim, whose check reads its
+pointee in the bytes of the source, and some of them may be padding.
 Check the bytes of the source instead, with `from_bytes` or `from_head`.
 ```
 
@@ -764,6 +801,7 @@ Check bytes instead, as the example of [Aims][aims] does.
 [`try_pun_mut`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.try_pun_mut.html
 [`try_pun_ref`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.try_pun_ref.html
 [`try_pun`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.try_pun.html
+[hci]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/examples/hci.rs
 [macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#compile-time-errors
 [macro@Pun#views]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#views
 [aims]: aims.md
