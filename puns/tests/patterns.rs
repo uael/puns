@@ -37,7 +37,6 @@ struct MqttString {
 /// A pattern that the user defines, for identifiers. An identifier is a letter or `_`, then
 /// letters, digits or `_`.
 const IDENTIFIER: &Dfa = &Dfa {
-  id: 1000,
   states: &[
     DfaState { accept: false, edges: &[(b'A', b'Z', 1), (b'_', b'_', 1), (b'a', b'z', 1)] },
     DfaState {
@@ -92,10 +91,9 @@ fn numbers_of_a_byte_order() {
   assert_eq!((i32le::new(-3).to_bytes(), i16be::from(-2).get()), ([0xfd, 0xff, 0xff, 0xff], -2));
 }
 
-/// A pattern that the user defines, which accepts only the bytes 0 and 1. It has the `id` of
-/// UTF-8, but accepts fewer byte strings than UTF-8.
-const BITS: &Dfa =
-  &Dfa { id: Dfa::UTF8.id, states: &[DfaState { accept: true, edges: &[(0, 1, 0)] }] };
+/// A pattern that the user defines, which accepts only the bytes 0 and 1: fewer byte strings than
+/// UTF-8.
+const BITS: &Dfa = &Dfa { states: &[DfaState { accept: true, edges: &[(0, 1, 0)] }] };
 
 /// A type that the user defines, whose values are the bytes that `BITS` accepts.
 #[repr(transparent)]
@@ -119,8 +117,7 @@ unsafe impl Pun for Bits {
   const LAYOUT: Layout = unsafe { Layout::pattern::<Self>(Self::PROBE, BITS) };
 }
 
-/// Checks that a pattern is checked by its states and edges, whatever its `id`. `BITS` has the
-/// `id` of UTF-8, and a check by `id` alone, with `str::from_utf8`, would accept `"a"`.
+/// Checks that a pattern is checked by its own states and edges: `str::from_utf8` would accept `"a"`.
 #[test]
 fn a_pattern_is_checked_by_its_states() {
   assert_eq!(from_bytes::<Bits>(&[0, 1, 1]).map(|bits| &bits.0), Ok(&[0, 1, 1][..]));
@@ -134,10 +131,7 @@ fn a_pattern_is_checked_by_its_states() {
 }
 
 /// Any bytes, the empty string included.
-const ANY: &Dfa = &Dfa {
-  id: u32::from_be_bytes(*b"anyB"),
-  states: &[DfaState { accept: true, edges: &[(0, 255, 0)] }],
-};
+const ANY: &Dfa = &Dfa { states: &[DfaState { accept: true, edges: &[(0, 255, 0)] }] };
 
 /// A type that the user defines, whose values are any bytes.
 #[repr(transparent)]

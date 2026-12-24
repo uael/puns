@@ -3495,9 +3495,7 @@ impl Layout {
         }
         true
       }
-      // The same automaton, state by state: an `id` only tells two apart (it is a field that
-      // safe code writes, and proves nothing).
-      (Kind::Pattern(a), Kind::Pattern(b)) => a.id == b.id && a.same(b),
+      (Kind::Pattern(a), Kind::Pattern(b)) => a.same(b),
       (Kind::Enum(a), Kind::Enum(b)) => {
         if a.tag.offset != b.tag.offset
           || a.union != b.union
@@ -3614,9 +3612,8 @@ const fn same_valid(a: Valid, b: Valid, endian_a: Endian, endian_b: Endian) -> b
 /// that lead edge by edge, from the first state, to a state that accepts. A rule runs one with
 /// `matches(DFA, start, end)` ([Functions](crate::reference::rules#functions)).
 ///
-/// The `id` only tells automata apart early: two patterns are the same layout only if their
-/// automata have the same `id`, states and edges, so give one automaton one `id`. Bytes are checked
-/// with `str::from_utf8` only for an automaton with the `id`, states and edges of [`Dfa::UTF8`].
+/// Two automata are the same if they have the same states and edges. Bytes are checked with
+/// `str::from_utf8` only for the states and edges of [`Dfa::UTF8`].
 ///
 /// # Examples
 ///
@@ -3628,7 +3625,6 @@ const fn same_valid(a: Valid, b: Valid, endian_a: Endian, endian_b: Endian) -> b
 ///
 /// /// Binary digits, at least one.
 /// const BINARY: &Dfa = &Dfa {
-///   id: u32::from_be_bytes(*b"bits"),
 ///   states: &[
 ///     // Nothing yet.
 ///     DfaState { accept: false, edges: &[(b'0', b'1', 1)] },
@@ -3647,8 +3643,6 @@ const fn same_valid(a: Valid, b: Valid, endian_a: Endian, endian_b: Endian) -> b
 /// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct Dfa {
-  /// A number that tells automata apart. Those of this crate are 1 to 6.
-  pub id: u32,
   /// The states, the first of which is the initial one. An edge leads to the index of a state in
   /// this slice.
   pub states: &'static [DfaState],
@@ -3679,7 +3673,6 @@ impl Dfa {
   /// UTF-8, as the Unicode Standard defines it (table 3-7, "Well-Formed UTF-8 Byte Sequences"), the
   /// values of `str`, in 8 states.
   pub const UTF8: &'static Dfa = &Dfa {
-    id: 1,
     states: &[
       // 0: between two characters.
       DfaState {
@@ -3713,19 +3706,18 @@ impl Dfa {
 
   /// ASCII: any number of bytes below `0x80`, none included.
   pub const ASCII: &'static Dfa =
-    &Dfa { id: 2, states: &[DfaState { accept: true, edges: &[(0x00, 0x7f, 0)] }] };
+    &Dfa { states: &[DfaState { accept: true, edges: &[(0x00, 0x7f, 0)] }] };
 
   /// Any number of decimal digits, `0` to `9`, none included.
   pub const DIGITS: &'static Dfa =
-    &Dfa { id: 3, states: &[DfaState { accept: true, edges: &[(b'0', b'9', 0)] }] };
+    &Dfa { states: &[DfaState { accept: true, edges: &[(b'0', b'9', 0)] }] };
 
   /// Any number of octal digits, `0` to `7`, none included.
   pub const OCTAL: &'static Dfa =
-    &Dfa { id: 4, states: &[DfaState { accept: true, edges: &[(b'0', b'7', 0)] }] };
+    &Dfa { states: &[DfaState { accept: true, edges: &[(b'0', b'7', 0)] }] };
 
   /// Any number of hexadecimal digits, of either case, none included.
   pub const HEX: &'static Dfa = &Dfa {
-    id: 5,
     states: &[DfaState {
       accept: true,
       edges: &[(b'0', b'9', 0), (b'A', b'F', 0), (b'a', b'f', 0)],
@@ -3734,7 +3726,6 @@ impl Dfa {
 
   /// UTF-8 without `U+0000` (the strings of MQTT).
   pub const UTF8_NO_NUL: &'static Dfa = &Dfa {
-    id: 6,
     states: &[
       DfaState {
         accept: true,
@@ -3760,7 +3751,7 @@ impl Dfa {
     ],
   };
 
-  /// Returns whether two automata have the same states and edges, which their `id`s do not prove.
+  /// Returns whether two automata have the same states and edges.
   pub(crate) const fn same(&self, other: &Dfa) -> bool {
     if self.states.len() != other.states.len() {
       return false;
@@ -3872,11 +3863,10 @@ impl Dfa {
     }
   }
 
-  /// Returns whether the automaton is [`Dfa::UTF8`], by its `id`, states and edges, so that
-  /// [`Dfa::matches_utf8`] checks it. It is meant for a `const`, where it costs nothing at run
-  /// time.
+  /// Returns whether the automaton is [`Dfa::UTF8`], by its states and edges, so that
+  /// [`Dfa::matches_utf8`] checks it. It is meant for a `const`, where it costs nothing at run time.
   pub(crate) const fn is_utf8(&self) -> bool {
-    self.id == Self::UTF8.id && self.same(Self::UTF8)
+    self.same(Self::UTF8)
   }
 
   /// Returns whether the automaton accepts the `len` bytes at `ptr`, by its states and edges.

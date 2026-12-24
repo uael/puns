@@ -120,7 +120,6 @@ struct VoidDeep {
 
 /// At least one byte, of any value.
 const NON_EMPTY: &Dfa = &Dfa {
-  id: u32::from_be_bytes(*b"nonE"),
   states: &[
     DfaState { accept: false, edges: &[(0, 255, 1)] },
     DfaState { accept: true, edges: &[(0, 255, 1)] },
