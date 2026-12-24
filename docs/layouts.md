@@ -376,8 +376,11 @@ The assumption applies to an enum that meets all of these conditions:
   `NonZero`, an enum without fields, the tag of an enum whose layout Rust specifies or `puns`
   assumes, or a scalar whose bytes are one of these ([`Spec::stored_as`]). So an enum whose largest
   variant holds a [`u8in`] is not assumed.
-- That niche is at the same place in every layout that Rust allows, and no other such scalar of the
-  variant has as many free values.
+- That niche is at the same place in every layout that Rust allows. A largest variant of several
+  fields, one of which has a niche, is not assumed.
+- Of several scalars of a struct with the most free values, `rustc` takes the first in memory. It
+  may take the last one instead, which is not assumed, if the first is not at the start of the
+  struct, and the last is farther from the start than the first is from the end.
 - Each variant without values is absent.
 
 A `const` compares the computed layout with the one that the derive's experiments found: the size,

@@ -3965,6 +3965,35 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
   }
 }
 
+/// Writes the tag that makes the enum at `at` its `V`th variant, and no other byte.
+///
+/// Nothing is written where that variant holds the tag in a niche of its fields, or where `T` has no
+/// tag. `V` counts the variants in the order of their declaration, from 0, so `None` is 0 and `Some`
+/// is 1. With [`Layout::variant_field`], a crate builds an enum in memory whose padding it keeps as
+/// it is.
+///
+/// # Compile-time errors
+///
+/// If `T` is not an enum, or is one without fields, which is a scalar, or if no value is its `V`th
+/// variant.
+///
+/// # Safety
+///
+/// `at` must be valid for writes of `size_of::<T>()` bytes, at any alignment. The bytes are a valid
+/// `T` only once the fields of that variant are valid too.
+#[doc(hidden)]
+#[inline(always)]
+pub const unsafe fn set_variant<T: Pun, const V: usize>(at: *mut T) {
+  let (offset, size, bytes) = const { &T::LAYOUT.variant_bytes(V) };
+  // SAFETY: `at` is valid for writes of `size_of::<T>()` bytes, by contract on the caller, and the
+  // tag of an enum is within its size, which `Layout::enumeration` asserts, so `add` stays within
+  // these bytes and the tag there is valid for writes of its `size` bytes. `bytes` holds them, since
+  // it has at least `size` elements, which `variant_bytes` indexes. It is a constant, which no
+  // pointer that is valid for writes points into, so the two do not overlap. A `u8` is aligned at
+  // any address.
+  unsafe { at.cast::<u8>().add(*offset).copy_from_nonoverlapping(bytes.as_ptr(), *size) };
+}
+
 /// Returns the bytes of a region of the tail of `value`.
 ///
 /// The region is the one of the aim at the cursor that `K` names in the rules of `S` ([`Item`]): a
