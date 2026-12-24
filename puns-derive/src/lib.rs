@@ -8,8 +8,8 @@
 //! The derive takes sizes and alignments from the compiler, and measures the offset of each field
 //! on the type as compiled, except in a variant without a sample (below). Instead of `offset_of!`,
 //! a macro named by a path, it projects a pointer (`&raw const (*p).field`) and subtracts with
-//! `byte_offset_from`, in const evaluation only. For a struct of the `Rust` representation and for
-//! a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
+//! `byte_offset_from_unsigned`, in const evaluation only. For a struct of the `Rust` representation
+//! and for a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
 //! `repr(transparent)` struct may be unsized, so the pointer is into uninitialized bytes that hold
 //! it with a trailing slice of no element: the smallest power of two from 4096 bytes up, a local of
 //! const evaluation. A struct of any size is measured, or, if const evaluation cannot allocate
@@ -21,10 +21,10 @@
 //! makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
 //! type that the functions of `Layout` take or return, and does not compile.
 //!
-//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195]
-//! specifies from the sizes and alignments of the fields, and checks it against the size and
-//! alignment of the enum. It finds the offsets of a variant's fields on its sample, by matching on
-//! it with `byte_offset_from`, a pointer method that no path names. A variant without a sample has
+//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195] specifies
+//! from the sizes and alignments of the fields, and checks it against the size and alignment of the
+//! enum. It finds the offsets of a variant's fields on its sample, by matching on it with
+//! `byte_offset_from_unsigned`, a pointer method that no path names. A variant without a sample has
 //! the offsets that RFC 2195 specifies.
 //!
 //! The tags are those of an enum without fields that the derive declares next to its
@@ -2624,8 +2624,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // implementation requires it), so `(*start).#member` is a place in its allocation. `&raw
         // const` makes a pointer to it without reading it, which needs neither initialized
         // bytes nor alignment. That pointer and `start` are derived from the same allocation, and
-        // the bytes between them are in it, as `byte_offset_from` requires [1]. The distance is
-        // the offset of the field, which is not negative, so `as usize` keeps it.
+        // the bytes between them are in it, as `byte_offset_from_unsigned` requires [1]. The
+        // distance is the offset of the field, which is not negative, as it requires too.
         //
         // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
         //
@@ -2634,7 +2634,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*start).#member).byte_offset_from(start) as ::core::primitive::usize }
+        unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
       }),
     };
   }
@@ -2665,8 +2665,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // allocation (`Layout::measure_base`). `(*base).#member` is a place there, and `&raw const`
         // makes a pointer to it without reading it, which needs neither initialized bytes nor
         // alignment. That pointer and `base` are derived from the same allocation, and the bytes
-        // between them are in it, as `byte_offset_from` requires [1]. The distance is the offset
-        // of the field, which is not negative, so `as usize` keeps it.
+        // between them are in it, as `byte_offset_from_unsigned` requires [1]. The distance is the
+        // offset of the field, which is not negative, as it requires too.
         //
         // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
         //
@@ -2675,7 +2675,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*base).#member).byte_offset_from(base) as ::core::primitive::usize }
+        unsafe { (&raw const (*base).#member).byte_offset_from_unsigned(base) }
       }
     });
     // The impl of `Offsets` for memory of any size.
@@ -3612,9 +3612,10 @@ fn derive_tagged(
             Self::#name { #(#members: #bindings),* } => [#(
               // SAFETY (of the generated code): Each binding is a reference to a field of the
               // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as `byte_offset_from`
-              // requires. The distance is the offset of the field, not negative.
-              unsafe { (#bindings as *const #types).byte_offset_from(base) } as #usize
+              // allocation, and the bytes between them are in it, as
+              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
+              // not negative, as it requires too.
+              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
             ),*],
             // Not the variant: a sample is made as its variant, so this is not reached.
             #[allow(unreachable_patterns)]
@@ -3981,9 +3982,10 @@ fn derive_discovered(
             Self::#name { #(#members: #bindings),* } => [#(
               // SAFETY (of the generated code): Each binding is a reference to a field of the
               // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as `byte_offset_from`
-              // requires. The distance is the offset of the field, not negative.
-              unsafe { (#bindings as *const #types).byte_offset_from(base) } as #usize
+              // allocation, and the bytes between them are in it, as
+              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
+              // not negative, as it requires too.
+              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
             ),*],
             // Not the variant: `Layout::discover` finds that the sample is not.
             #[allow(unreachable_patterns)]
@@ -4218,8 +4220,8 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       // union is, so `(*start).#member` is a place in its allocation. `&raw const` makes a pointer
       // to it without reading it, which needs neither initialized bytes nor alignment. That
       // pointer and `start` are derived from the same allocation, and the bytes between them are
-      // in it, as `byte_offset_from` requires [1]. The distance is the offset of the field, which
-      // is not negative, so `as usize` keeps it.
+      // in it, as `byte_offset_from_unsigned` requires [1]. The distance is the offset of the
+      // field, which is not negative, as it requires too.
       //
       // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
       //
@@ -4228,7 +4230,7 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       //     - point to the same address, or
       //     - both be derived from a pointer to the same allocation, and the memory range
       //       between the two pointers must be in bounds of that object.
-      unsafe { (&raw const (*start).#member).byte_offset_from(start) as ::core::primitive::usize }
+      unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
     });
     let layout = match &options.valid {
       None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
