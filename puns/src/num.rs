@@ -418,10 +418,7 @@ macro_rules! ints {
         let _ = Self::new();
         Spec::ranges::<Self>(Endian::$endian, const { &[(V as u128, V as u128)] })
       };
-      // The identity keeps `V as usize`, which may drop high bits. Two types whose `V` differ only
-      // there have the same identity, but different layouts, and the analysis compares the
-      // layouts.
-      const ID: Id = Id::sized(stringify!($literal), &[], V as usize);
+      const ID: Id = Id::sized(stringify!($literal), &[], V as u128);
     }
 
     impl<const V: $raw> Default for $literal<V> {
@@ -980,7 +977,7 @@ impl<const V: u8> u8c<V> {
 //     non-size 0 non-alignment 1 field, if present, or unit otherwise.
 unsafe impl<const V: u8> Scalar for u8c<V> {
   const SPEC: Spec = Spec::ranges::<Self>(Endian::NATIVE, const { &[(V as u128, V as u128)] });
-  const ID: Id = Id::sized("u8c", &[], V as usize);
+  const ID: Id = Id::sized("u8c", &[], V as u128);
 }
 
 impl<const V: u8> Default for u8c<V> {
@@ -1080,7 +1077,7 @@ impl<const MIN: u8, const MAX: u8> u8in<MIN, MAX> {
 //     non-size 0 non-alignment 1 field, if present, or unit otherwise.
 unsafe impl<const MIN: u8, const MAX: u8> Scalar for u8in<MIN, MAX> {
   const SPEC: Spec = Spec::ranges::<Self>(Endian::NATIVE, const { &[(MIN as u128, MAX as u128)] });
-  const ID: Id = Id::sized("u8in", &[], MIN as usize * 256 + MAX as usize);
+  const ID: Id = Id::sized("u8in", &[], MIN as u128 * 256 + MAX as u128);
 }
 
 impl<const MIN: u8, const MAX: u8> fmt::Debug for u8in<MIN, MAX> {
