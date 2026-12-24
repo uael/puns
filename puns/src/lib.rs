@@ -1132,10 +1132,16 @@ impl<T: Copy> InPlace<T> {
 ///
 /// # Safety
 ///
-/// An implementation must ensure that the list, from `Self` through `Next` up to the first item
-/// whose `FIELD` is `None`, is the fields of the layout of its type, in the order of their
-/// declarations. `()` has the `FIELD` `None`, and ends every list that reaches it. Only
-/// `#[derive(Pun)]` and this crate implement this trait.
+/// An implementation must ensure that:
+///
+/// - The list, from `Self` through `Next` up to the first item whose `FIELD` is `None`, is the
+///   fields of the layout of its type, in the order of their declarations.
+/// - The `Type` of each item is the type of that field, or the `T` of a field that is an
+///   [`InPlace<T>`](InPlace).
+///
+/// `Path` and `Last` need no guarantee, since what uses them compares them with the layout. `()`
+/// has the `FIELD` `None`, and ends every list that reaches it. Only `#[derive(Pun)]` and this
+/// crate implement this trait.
 #[doc(hidden)]
 pub unsafe trait Fields {
   type Type: ?Sized + Pun;
@@ -1695,10 +1701,10 @@ unsafe impl<T: ?Sized + Pun> Pun for ManuallyDrop<T> {
       // SAFETY: `T::LAYOUT.unsized_` is `true`, so `T` is unsized, and `T::PROBE` is
       // `slice_from_raw_parts(null(), PROBE_LEN)` cast to `*const T` with `as` casts only (`Pun`,
       // section Safety). That cast compiles only if a pointer to `T` carries a slice length, so `T`
-      // is a slice, `str`, or a struct whose last field is one of these, and so is
-      // `ManuallyDrop<T>`, a struct whose only field is a `T`. `Self::PROBE` casts `T::PROBE` again
-      // with `as`. These are the requirements of `verify`, which checks that a pointer to
-      // `ManuallyDrop<T>` is represented as a pointer to a slice.
+      // is a slice, `str`, or a struct whose last field is one of these. `Self::PROBE` casts
+      // `T::PROBE` again with `as`, which compiles only if `ManuallyDrop<T>` has the unsized tail of
+      // `T`, so `ManuallyDrop<T>` is such a struct. These are the requirements of `verify`, which
+      // checks that a pointer to `ManuallyDrop<T>` is represented as a pointer to a slice.
       unsafe { ptr::verify::<Self>(Self::PROBE) };
     }
     T::LAYOUT.identified(Self::ID)
@@ -2440,7 +2446,9 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   /// - `source` points to an `S` that is valid for reads.
   /// - Every byte of that `S` that a check marked by `C` reads is initialized.
   /// - The bytes of `input`, if any, are in one allocation, valid for reads and initialized, and
-  ///   hold those of `source`.
+  ///   hold those of `source`, and no loop runs in it.
+  /// - If there is no `input` and `C` marks an eager aim, every byte of that `S` is initialized.
+  /// - `C::Whole` names no loop ([`validate::Whole::LOOP`]), as [`Plan`] does.
   ///
   /// The result is a valid `D` only if `C` marks every part of `D` that the bytes of `source` may
   /// not be valid for. [`Plan`] itself is such a `C` if `source` is a valid `S` and
@@ -2503,11 +2511,13 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     // `D` is unsized and more aligned than `S`. Otherwise `D` is sized, and its size is its extent,
     // or it is unsized and its extent is rounded up to an alignment that divides that of `S`. So
     // `target` is valid for reads of a `D`, by contract on the caller. Every byte that a marked
-    // check reads is initialized, by contract on the caller, and the bytes of `input` hold it:
-    // those given, by contract on the caller, or else those of `source`.
+    // check reads is initialized, by contract on the caller. If `C` marks an eager aim, the bytes of
+    // `input` are initialized and hold those of `target`, by contract on the caller: those given, or
+    // else those of `source`. No loop runs in them, and `C::Whole` names none.
     let fault = unsafe { validate::<C, Root, D>(target, input) };
     if !fault.is_null() {
-      return Err(input.error(fault));
+      // SAFETY: The check of `input` above returned `fault`, which is not null.
+      return Err(unsafe { input.error(fault) });
     }
     Ok(target)
   }
@@ -2609,6 +2619,7 @@ impl Message {
 /// [check message]: crate::reference::api#proven-target
 /// [no eager aim]: crate::reference::api#no-eager-aim
 /// [transmute]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
+#[doc(alias = "transmute")]
 #[inline(always)]
 pub const fn pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> D {
   const { Plan::<S, D>::BY_VALUE };
@@ -2773,10 +2784,12 @@ pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Result<D, Error>
   // `Copy`, so `Sized`, and the fit is `Exact::Always`: they have the same size. So `value` is
   // valid for reads of a `D`, which `validate` does not need aligned. The relation records no byte
   // that may be padding in `S` and that `D` requires to be initialized, or that a check marked by
-  // the analysis reads. So every byte that `validate` reads is initialized.
+  // the analysis reads. So every byte that `validate` reads is initialized. `D` holds no eager aim,
+  // so nothing is required of `input`.
   let fault = unsafe { validate::<Plan<S, D>, Root, D>((&raw const value).cast(), &mut input) };
   if !fault.is_null() {
-    return Err(input.error(fault));
+    // SAFETY: The check of `input` above returned `fault`, which is not null.
+    return Err(unsafe { input.error(fault) });
   }
   // SAFETY: `S` and `D` have the same size. `validate` found every part of `D` that the analysis
   // marked to be valid in `value`. Every part that it did not mark is valid in every value of `S`,
@@ -2855,6 +2868,7 @@ const unsafe fn pun_unchecked<S: Copy, D: Copy>(value: S) -> D {
 /// [initialized bytes]: crate::reference::api#initialized-bytes
 /// [proven target]: crate::reference::api#proven-target
 /// [layout independence]: crate::reference::layouts#layout-independence
+#[doc(alias = "transmute")]
 #[inline(always)]
 pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
   const { Plan::<S, D>::BY_REF };
@@ -2920,6 +2934,7 @@ pub const fn pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> &D {
 /// [layout independence]: crate::reference::layouts#layout-independence
 /// [Writing through `&mut`]: crate::reference::api#writing-through-mut
 /// [no eager aim]: crate::reference::api#no-eager-aim
+#[doc(alias = "transmute")]
 #[inline(always)]
 pub const fn pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D {
   const { Plan::<S, D>::BY_MUT };
@@ -3213,8 +3228,9 @@ pub const fn try_pun_ref<S: ?Sized + Pun, D: ?Sized + Pun>(value: &S) -> Result<
   // SAFETY: `value` is a reference, so it points to a valid `S`, valid for reads.
   // `Plan::<S, D>::TRY_REF` compiled above, so `check` found the analysis to meet a need that is
   // fallible, and no check that it marks reads a byte that may be padding in `S`. So every byte
-  // that such a check reads is initialized. These are the requirements of `try_cast` with the marks
-  // of this pun, and without bytes of input, which are then those of `value`.
+  // that such a check reads is initialized, and so is every byte of `value` if `D` holds an eager
+  // aim (`Plan::eager`). These are the requirements of `try_cast` with the marks of this pun, and
+  // without bytes of input, which are then those of `value`.
   match unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(value, None) } {
     // SAFETY: `Plan::<S, D>::TRY_REF` compiled, so the analysis meets `Need::TRY_REF`, and
     // `Plan::try_cast` returned `Ok`. `target` is the address of `value`, with a tail length that
@@ -3605,13 +3621,14 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   ///
   /// # Safety
   ///
-  /// The caller must ensure that `bytes` is valid for reads of its initialized bytes, and that the
-  /// bytes of `input` are in one allocation, valid for reads and initialized, and hold them.
+  /// The caller must ensure that `bytes` is valid for reads of its initialized bytes, that the
+  /// bytes of `input` are in one allocation, valid for reads and initialized, and hold them, and
+  /// that no loop runs in `input`.
   #[inline(always)]
   const unsafe fn try_cast_whole(bytes: *const [u8], input: &mut Input) -> Result<*const D, Error> {
     // SAFETY: The bytes are a valid `[u8]`, valid for reads and initialized, by contract on the
-    // caller, and so are those of `input`, which hold them. These are the requirements of
-    // `try_cast`, with the marks of the analysis of bytes as a `D`: every part of `D` that some
+    // caller, and so are those of `input`, which hold them and in which no loop runs. These are the
+    // requirements of `try_cast`, with the marks of the analysis of bytes as a `D`: every part of `D` that some
     // bytes are not valid for.
     unsafe { Self::try_cast::<Self>(bytes, Some(input)) }
   }
@@ -3631,6 +3648,7 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
   /// The caller must ensure that:
   ///
   /// - `addr` is valid for reads of `n` initialized bytes.
+  /// - `C::Whole` names no loop ([`validate::Whole::LOOP`]), as [`Plan`] does.
   ///
   /// The returned pointer is a valid `D` under the same condition on `C` as for `try_cast`, with
   /// the first `extent` bytes at `addr` as the source.
@@ -3705,10 +3723,12 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
     // SAFETY: This satisfies the safety contract of `validate`. `target` is at `addr`, and its
     // size, `size`, is at most `n`, which is checked above. So it is valid for reads of a `D`, by
     // contract on the caller. Every one of the `n` bytes is initialized, by contract on the
-    // caller, so every byte that a check reads is.
+    // caller, so every byte that a check reads is. `input` spans these bytes, no loop runs in it,
+    // and `C::Whole` names none.
     let fault = unsafe { validate::<C, Root, D>(target, &mut input) };
     if !fault.is_null() {
-      return Err(input.error(fault));
+      // SAFETY: The check of `input` above returned `fault`, which is not null.
+      return Err(unsafe { input.error(fault) });
     }
     Ok((target, size))
   }
@@ -3738,13 +3758,16 @@ impl<D: ?Sized + Pun> Plan<[u8], D> {
     let target = ptr::from_raw_parts::<D>(addr, 0);
     // SAFETY: This satisfies the safety contract of `validate`. `D` is `Sized`, by contract on the
     // caller, and `target` is the `size_of::<D>()` bytes from `start`, which end at `n`. So it is
-    // valid for reads of a `D`, and its bytes are initialized, by contract on the caller.
+    // valid for reads of a `D`, and its bytes are initialized, by contract on the caller. `input`
+    // spans the `n` bytes, no loop runs in it, and the plan names none.
     let fault = unsafe { validate::<Self, Root, D>(target, &mut input) };
     // Its pointees end before it: a pointee past its start is not valid, as it would be past its
     // window in a loop.
     let fault = if fault.is_null() && input.cursor > start { addr } else { fault };
     if !fault.is_null() {
-      return Err(input.error(fault));
+      // SAFETY: `fault` is not null, and the check of `input` above returned it, or it is the address
+      // of `target`, which that check read, within these bytes.
+      return Err(unsafe { input.error(fault) });
     }
     Ok((start, target))
   }
@@ -4183,11 +4206,12 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
   let (start, n) = (step.value, step.size);
   // The pointees of its eager aims are looked for in the bytes of `value`, after it.
   let mut input = Input::new(base, size, start + n);
-  // SAFETY: `start + n <= size` (`region_at`), and the pointee is the one of the list of `S`, whose
-  // step `region_at` took, so if it has a size of its type, what it stores before its value is in
-  // the tail, before `start`. So the pointee is within the bytes of `value`, which are valid for
-  // reads and initialized, since `Plan::<S, [u8]>::BY_REF` compiled, and which `input` spans, as
-  // `lazy` requires.
+  // SAFETY: `len` is the length that `region_at` gave with the size `n`, which is one of the type of
+  // the pointee, so a value of that length has `n` bytes. `start + n <= size` (`region_at`), and
+  // what the pointee stores before its value is in the tail, before `start`. So the pointee is
+  // within the bytes of `value`, which are valid for reads and initialized, since
+  // `Plan::<S, [u8]>::BY_REF` compiled, and which `input` spans. No loop runs in `input`. These are
+  // the requirements of `lazy`.
   match unsafe { lazy::<PointeeOf<S, K>>(base.add(start), (len, n), &mut input) } {
     // SAFETY: `lazy` returned `Ok`, so the pointee is a valid value at that address, aligned,
     // within the bytes of `value`, which are borrowed for the lifetime of the result, as in
@@ -4205,7 +4229,7 @@ pub const fn region_as<S: ?Sized + Pun, K: Item<S::Rules>>(
 ///
 /// The caller must ensure that a value of `P` of the length `len` has `n` bytes, and that the `n`
 /// bytes at `value`, and the bytes of the prefix of `P` before them, are within the bytes of
-/// `input`, in one allocation, valid for reads and initialized.
+/// `input`, in one allocation, valid for reads and initialized, in which no loop runs.
 const unsafe fn lazy<P: ?Sized + Pointee>(
   value: *const u8,
   (len, n): (usize, usize),
@@ -4241,10 +4265,14 @@ const unsafe fn lazy<P: ?Sized + Pointee>(
   }
   let target = ptr::from_raw_parts::<P::Value>(value, len);
   // SAFETY: `target` is the `n` bytes at `value`, by contract on the caller, valid for reads and
-  // initialized, within the bytes of `input`, as `validate` requires. `Plan::<[u8], P::Value>` marks
-  // every part that some bytes are not valid for.
+  // initialized, within the bytes of `input`, in which no loop runs, as `validate` requires.
+  // `Plan::<[u8], P::Value>` marks every part that some bytes are not valid for.
   let fault = unsafe { validate::<Plan<[u8], P::Value>, Root, P::Value>(target, input) };
-  if fault.is_null() { Ok(target) } else { Err(input.error(fault)) }
+  if !fault.is_null() {
+    // SAFETY: The check of `input` above returned `fault`, which is not null.
+    return Err(unsafe { input.error(fault) });
+  }
+  Ok(target)
 }
 
 /// Returns a pointer to the value of the pointee of the eager aim `L`, an item of the rules of
@@ -4364,6 +4392,8 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// - That value has the size that the aim gives. If the extent of the aim is what the pointee
 ///   stores and the pointee is unsized, its length is the one before it (a `Thin`), or the one
 ///   that its `size` or `len` rule gives from its sized fields.
+/// - If that value holds eager aims, it meets these conditions for each of them, at any depth, since
+///   safe code reads their pointees through the result.
 /// - `holder` has the provenance of the bytes of that pointee.
 ///
 /// On the access:

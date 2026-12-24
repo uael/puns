@@ -1,4 +1,10 @@
-//! Pointees of aims ([`Pointee`], [`Thin`]).
+//! What an aim leads to ([`Pointee`]): a [`Pun`] type, or a [`Thin`], whose length is stored just
+//! before its value, since a pointer in bytes holds no length.
+//!
+//! The hidden constants of [`Pointee`] are the only description of where the value and its length
+//! are. The checks ([`validate`](crate::validate)) and [`Thin::get`] both read them, so a pointee is
+//! read where it was checked. Proofs compare [`Pointee::POINTEE_ID`], so two pointees of one
+//! identity are laid out the same.
 
 use core::marker::PhantomData;
 
@@ -81,11 +87,17 @@ impl<T: ?Sized + Pun> Pointee for T {
   type Value = T;
   type Prefix = ();
   const POINTEE_ID: Id = T::ID;
-  // SAFETY: `T::PROBE` is a probe of `T` (`Pun`, section Safety), as `head_size` and
-  // `align_of_val_raw` require.
+  // SAFETY: `T::PROBE` is a probe of `T` (`Pun`, section Safety), as `head_size` requires.
   const POINTEE_SIZE: usize = unsafe { ptr::head_size(T::PROBE) };
-  // SAFETY: As above.
-  const POINTEE_ALIGN: usize = unsafe { core::mem::align_of_val_raw(T::PROBE) };
+  // SAFETY: As above, for `with_empty_tail`. `align_of_val_raw` is always safe to call if `T` is
+  // `Sized`. Otherwise the tail of the pointer has no element, for which it is safe to call too [1].
+  //
+  // [1] Per https://doc.rust-lang.org/1.99.0/core/mem/fn.align_of_val_raw.html:
+  //
+  //     For the special case where the dynamic tail length is 0, this function
+  //     is safe to call.
+  const POINTEE_ALIGN: usize =
+    unsafe { core::mem::align_of_val_raw(ptr::with_empty_tail(core::ptr::null(), T::PROBE)) };
   const VALUE_AT: usize = 0;
   const LENGTH: Option<Spec> = None;
 }
@@ -138,6 +150,8 @@ impl<T: ?Sized + Pun, M: Pun> Thin<T, M> {
   /// - Its value, aligned, is valid as the referent of a `&T`, and the length stored before it, if
   ///   `T` is unsized, is its tail length.
   /// - These bytes are not written for `'a`.
+  /// - If the value holds eager aims, each leads to a valid pointee, which is not written for `'a`
+  ///   either ([`InPlace`](crate::InPlace#values-made-by-unsafe-code)).
   ///
   /// A pointee of an eager aim that `puns` checked meets them.
   ///

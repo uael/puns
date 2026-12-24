@@ -117,7 +117,8 @@ pub const fn try_pun<S: Pun + Copy, D: Pun + Copy>(value: S) -> Option<Result<D,
   // same call in `crate::try_pun`.
   let fault = unsafe { validate::<Plan<S, D>, Root, D>((&raw const value).cast(), &mut input) };
   if !fault.is_null() {
-    return Some(Err(input.error(fault)));
+    // SAFETY: The check of `input` above returned `fault`, which is not null.
+    return Some(Err(unsafe { input.error(fault) }));
   }
   // SAFETY: `validate` found no fault. The rest is the proof of the same call in `crate::try_pun`.
   Some(Ok(unsafe { pun_unchecked(value) }))
