@@ -1,6 +1,6 @@
-//! Types that point at one another, each at the next one through a pointer and through a list: the
-//! instances of a check grow with the number of types, not with the paths between them, of which 12
-//! types have so many that they would take minutes to build.
+//! Types that point at one another, each at the next one through a pointer and through a list. The
+//! instances of a check grow with the number of types, not with the paths between them. With an
+//! instance for each path, a check of these 12 types reaches the default `recursion_limit`.
 //!
 //! This file is not built under Miri, which runs the same paths in `aims.rs`.
 #![cfg(not(miri))]

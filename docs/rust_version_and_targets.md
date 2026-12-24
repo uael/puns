@@ -58,8 +58,9 @@ evaluated by that version too, and builds the library and its examples on 1.100.
   variants that each hold a `bool`. With one more of either, it fails ("reached the recursion limit
   while instantiating"). A struct that holds the struct lowers that number by 1, and by 1 more for
   each field before it. The check of types that point at one another nests 3 or 4 instances for each
-  type of pointee that leads to the next, so it reaches the limit at about 40 of them. For a larger
-  type, or more of them, set a higher `#![recursion_limit]` in the crate that calls the function.
+  type of pointee that leads to the next, so it reaches the limit at about 35 of them: `T` and `[T]`
+  are two. For a larger type, or more of them, set a higher `#![recursion_limit]` in the crate that
+  calls the function.
 
 ## Targets
 
