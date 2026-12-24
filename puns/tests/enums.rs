@@ -545,3 +545,59 @@ fn a_write_may_break_a_rule_in_an_enum_as_in_a_struct() {
   let mut free = HoldsFree::Level(Free { level: 3 });
   assert!(puns::try_pun_mut::<HoldsFree, HoldsRuled>(&mut free).is_err());
 }
+
+/// Declares types of more parts than the default `recursion_limit`, 128, one for each name.
+macro_rules! of_many_parts {
+  ($($Name:ident)*) => {
+    #[derive(Pun)]
+    #[repr(u8)]
+    enum ManyVariants {
+      $($Name(bool),)*
+    }
+
+    /// The last field alone accepts a byte that is no `bool`.
+    #[derive(Pun)]
+    #[repr(C)]
+    #[expect(non_snake_case, reason = "the names of the variants")]
+    union ManyChoices {
+      $($Name: bool,)*
+      last: u8in<0, 7>,
+    }
+
+    #[derive(Pun)]
+    #[repr(C)]
+    #[expect(non_snake_case, reason = "the names of the variants")]
+    struct ManyFields {
+      $($Name: bool,)*
+    }
+
+    const MANY: usize = [$(stringify!($Name)),*].len();
+  };
+}
+
+of_many_parts! {
+  A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 A18 A19 A20 A21 A22 A23 A24 A25 A26
+  A27 A28 A29 A30 A31 A32 A33 A34 A35 A36 A37 A38 A39 A40 A41 A42 A43 A44 A45 A46 A47 A48 A49 A50
+  A51 A52 A53 A54 A55 A56 A57 A58 A59 A60 A61 A62 A63 A64 A65 A66 A67 A68 A69 A70 A71 A72 A73 A74
+  A75 A76 A77 A78 A79 A80 A81 A82 A83 A84 A85 A86 A87 A88 A89 A90 A91 A92 A93 A94 A95 A96 A97 A98
+  A99 A100 A101 A102 A103 A104 A105 A106 A107 A108 A109 A110 A111 A112 A113 A114 A115 A116 A117
+  A118 A119 A120 A121 A122 A123 A124 A125 A126 A127 A128 A129 A130 A131 A132 A133 A134 A135 A136
+  A137 A138 A139
+}
+
+#[test]
+fn types_of_more_parts_than_the_recursion_limit_are_checked() {
+  const { assert!(MANY > 128) };
+  for tag in 0..=u8::MAX {
+    let is_variant = usize::from(tag) < MANY;
+    assert_eq!(puns::from_bytes::<ManyVariants>(&[tag, 1]).is_ok(), is_variant, "{tag}");
+    assert!(puns::from_bytes::<ManyVariants>(&[tag, 2]).is_err(), "{tag}");
+  }
+  assert!(puns::from_bytes::<ManyChoices>(&[7]).is_ok());
+  assert!(puns::from_bytes::<ManyChoices>(&[8]).is_err());
+  let mut bytes = [1; MANY];
+  assert!(puns::from_bytes::<ManyFields>(&bytes).is_ok());
+  bytes[MANY - 1] = 2;
+  let at = MANY - 1;
+  assert_eq!(puns::from_bytes::<ManyFields>(&bytes).err(), Some(Error::Validity { at }));
+}

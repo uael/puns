@@ -578,14 +578,24 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   if const { V::TAG.is_none() } {
-  |              ^^^^^^
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |                  ^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V);
+  |   ----------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   if const { V::TAG.is_none() } {
-  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |                  ^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V::Next);
+  |   ----------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/std_enums.rs
@@ -602,8 +612,35 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     (const { inhabited::<V::Fields>() }
-  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V);
+  |   ----------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V::Next);
+  |   ----------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { inhabited::<<$V as Variants>::Fields>() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V::Next);
+  |   ----------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -846,14 +883,57 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   if const { V::TAG.is_none() } {
-  |              ^^^^^^
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |                  ^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V);
+  |   ----------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |   if const { V::TAG.is_none() } {
-  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |                  ^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V::Next);
+  |   ----------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V);
+  |   ----------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |       if const { <$V as Variants>::TAG.is_none() } {
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V::Next);
+  |   ----------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+ --> src/validate.rs
+  |
+  |         if const { !inhabited::<<$V as Variants>::Fields>() } {
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |   check_variant!(V::Next);
+  |   ----------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `check_variant` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> src/validate.rs
@@ -884,9 +964,3 @@ note: erroneous constant encountered
   |
   |   match (const { V::TAG }, const { V::RANGES }) {
   |                            ^^^^^^^^^^^^^^^^^^^
-
-note: erroneous constant encountered
- --> src/validate.rs
-  |
-  |       if const { inhabited::<V::Fields>() } {
-  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
