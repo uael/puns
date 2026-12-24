@@ -2553,9 +2553,10 @@ enum AimStart<'a> {
 }
 
 /// Returns the rule of an aim at a `pointee` that a struct declares, where `start` says, as large
-/// as `size` says, and the steps of its two expressions, where its pointee is and how large it is
-/// ([`steps`]). `#[pun(pointer(..))]` gives a stored start, and `#[pun(regions(..))]` the cursor:
-/// both are one rule, written here.
+/// as `size` says, the steps of the expression of its start ([`steps`]), and what its item in the
+/// list of the rules has after them: its pointee, the steps of the expression of its size, and
+/// whether it is shared. `#[pun(pointer(..))]` gives a stored start, and `#[pun(regions(..))]` the
+/// cursor: both are one rule, written here.
 ///
 /// The type is written in the rule and in the list of the rules (`Pun::Rules`), in the one
 /// implementation, where it names one type, and `validate::listed` compares the two.
@@ -2598,12 +2599,10 @@ fn aim_rule(
     }
   };
   let aim = quote!(#layout::Aim::new::<#pointee>(#layout::Start::#start, #layout::Extent::#extent));
-  let rule = if shared {
-    quote!(#layout::Rule::Aim(#aim.shared()))
-  } else {
-    quote!(#layout::Rule::Aim(#aim))
-  };
-  Ok((rule, start_steps, extent_steps))
+  let (aim, reach) =
+    if shared { (quote!(#aim.shared()), quote!(#root::Shared)) } else { (aim, quote!(())) };
+  let rule = quote!(#layout::Rule::Aim(#aim));
+  Ok((rule, start_steps, quote!(, #pointee, #extent_steps, #reach)))
 }
 
 /// How the pointee of an aim is read, which follows from when it is checked, and its type.
@@ -2896,9 +2895,9 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   // Rules.
   let rule = quote!(#root::layout::Rule);
   let mut rules = vec![];
-  // The rules that have an expression or are aims: their index, the operations of each of their
-  // expressions as a type, and the type of the pointee of an aim.
-  let mut listed: Vec<(usize, TokenStream, Option<TokenStream>, TokenStream)> = vec![];
+  // The rules that have an expression or are aims: their index, the operations of their first
+  // expression as a type, and what an aim has after them (`aim_rule`).
+  let mut listed: Vec<(usize, TokenStream, TokenStream)> = vec![];
   // Where the next rule is in the list, which names its item for a read: `First`, in as many
   // `After` as there are items before it.
   let item = |position: usize| {
@@ -2906,12 +2905,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   };
   if let Some(size) = &options.size {
     let Expression { ops, steps } = expression(size, Ty::Int, true, &fields, &root)?;
-    listed.push((rules.len(), steps, None, quote!(())));
+    listed.push((rules.len(), steps, quote!()));
     rules.push(quote!(#rule::Size(#ops)));
   }
   for assert in &options.asserts {
     let Expression { ops, steps } = expression(assert, Ty::Bool, false, &fields, &root)?;
-    listed.push((rules.len(), steps, None, quote!(())));
+    listed.push((rules.len(), steps, quote!()));
     rules.push(quote!(#rule::Assert(#ops)));
   }
   let mut accessors = vec![];
@@ -2923,7 +2922,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     if let Some(pointer) = &field.options.pointer {
       let pointee = pointer.pointee.to_token_stream();
       let start = pointer.start(&field.member);
-      let (aim, start, extent) = aim_rule(
+      let (aim, start, of_aim) = aim_rule(
         &pointee,
         (AimStart::Stored(&start, pointer.shared), &pointer.size),
         &fields,
@@ -2931,7 +2930,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       )?;
       let index = rules.len();
       let read_item = item(listed.len());
-      listed.push((index, start, Some(pointee.clone()), extent));
+      listed.push((index, start, of_aim));
       rules.push(aim);
       has_aims = true;
       if let Some(name) = &pointer.name {
@@ -2944,7 +2943,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         return Err(Error::new(len.span(), "`len` is an option of the last field"));
       }
       let Expression { ops, steps } = expression(len, Ty::Int, true, &fields, &root)?;
-      listed.push((rules.len(), steps, None, quote!(())));
+      listed.push((rules.len(), steps, quote!()));
       rules.push(quote!(#rule::Len(#ops)));
     }
     if let Some(regions) = &field.options.regions {
@@ -2965,10 +2964,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
           None => AimSize::Pointee,
         };
         let eager = region.eager();
-        let (aim, start, extent) =
+        let (aim, start, of_aim) =
           aim_rule(&pointee, (AimStart::Next { eager }, &size), &fields, &root)?;
         let read_item = item(listed.len());
-        listed.push((rules.len(), start, Some(pointee.clone()), extent));
+        listed.push((rules.len(), start, of_aim));
         rules.push(aim);
         has_aims = true;
         if eager {
@@ -3051,12 +3050,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
   // The list of the rules that have an expression or are aims, at the type level, with their
   // operations and the pointees of the aims.
-  let rule_list = listed.iter().rev().fold(quote!(()), |next, (index, steps, pointee, extent)| {
-    pointee.as_ref().map_or_else(
-      || quote!(#root::RuleAt<#index, #steps, #next>),
-      |pointee| quote!(#root::RuleAt<#index, #steps, #next, #pointee, #extent>),
-    )
-  });
+  let rule_list = listed.iter().rev().fold(
+    quote!(()),
+    |next, (index, steps, of_aim)| quote!(#root::RuleAt<#index, #steps, #next #of_aim>),
+  );
 
   let accessors = (!accessors.is_empty()).then(|| {
     quote! {

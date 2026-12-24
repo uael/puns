@@ -168,68 +168,64 @@ answers for at a pointee that a shared aim reaches.
 
 ### The check in place and its loops
 
-The functions that check in place (`from_head` and the others) check a pointee in place, nested in
-the check of the struct whose aim leads to it, as a check without loops does. In the same pass, they
-hand a pointee whose type holds an eager aim and has an identity over to a loop of its type
-(`validate::run`, `validate::check_value`) in three cases:
+A check visits the value at the top, then each pointee where the aim leads to it. It hands a pointee
+over to the loop of its type (`validate::run`, `validate::check_value`) if the pointee is claimed or
+within what a shared aim reaches, if its type has an identity, and if the pointees of its own eager
+aims hold eager aims too (`validate::nests`). It checks any other in place, nested in the check of
+the struct whose aim leads to it: one at the cursor, one of a type without an identity, and one
+whose pointees hold no eager aim. So the check of wide data, whose pointees hold no pointer, holds
+no code of the loops, and one that takes no loop holds no entry of one.
 
-- Its parts are not left (`AIM_PARTS`).
-- It is a link of a chain nested in a value of its type past `IN_PLACE` parts.
-- A check in a `const` would not leave room for that loop within the 128 frames of evaluation that
-  Rust allows by default (`validate::in_place`).
+The first pointee that waits starts the first loop (`validate::start`). In the value of a loop,
+every such pointee waits for a loop. The first waits in a register, the others in the 32 entries of
+the loop of their type, in its frame, which is lower on the path where another loop runs. Where
+these are full, an entry whose window has few bytes is checked at once, in loops of its own
+(`validate::make_room`), and leaves its place. So the frames are one for each type on the path,
+whatever the data, and as many again for each such check, which nest as deep as the logarithm of the
+bytes. The entries of a loop, 0.8 KiB on a target of 64 bits, are in the frame of `validate::start`,
+for the first loop, or of `validate::waits_below`, for one of another type: neither is ever inlined.
 
-The third case keeps a `const` check of data of one type within the 128 frames, whatever its depth.
-A link of a chain is checked in place with `validate::InPlace`, which tells that
-a link of its type is nested in it; any other pointee with `All`. So data that the check in place
-takes, within what a `const` holds, is checked as a check without loops checks it, at its speed.
+What no loop takes nests in place, up to `AIM_PARTS` parts of the layouts (`Layout::parts`), and
+again from a value of each loop. `Error::Limit` is where it nests too deep. A pointee whose pointees
+hold no eager aim, or an empty slice, ends that recursion, so it takes no parts. The pointee of a
+shared aim, in place or in a loop, is checked in a check of its own, with loops of its own, of any
+type. What a shared aim reaches stays in that check, so a check nests at most one other.
 
-The frames that the check of each value takes are counted from the lists of its types
-(`validate::frames`, `validate::steps_frames`), which follow the calls of the validation, so a
-change of these calls changes them, and `puns-model/tests/frames.rs` compares them with the frames
-that `rustc` counts. The count leaves out a pointee that must be aligned, which a `const` never
-checks since it cannot read an address. A check nests values in place only while the 128 frames
-leave room for the loop of a type and for the deepest calls of the check of one of its values, the
-evaluation of its rules included. Of the 128, it leaves 9 to the `const` and to the functions
-between the `const` and the function of `puns` that it calls, and 8 to calls that it does not count.
-The `from_head` and `from_bytes` that the derive writes for a view reach the check through 4
-more calls, and one more for each base of the variant, which take frames of the 9.
+In a `const`, a loop takes the frames of evaluation of one of its values, whatever the depth of the
+data, so a check stays within the 128 frames that Rust allows by default under the conditions of
+[Bounds of a check](../docs/aims.md#bounds-of-a-check).
 
-So a check stays within the 128 frames whatever the depth of the data under the four conditions of
-[Bounds of a check](../docs/aims.md#bounds-of-a-check). What the loops do not take nests in place:
-the pointees of a type without an identity, and those that never wait, at the cursor of their
-struct. These nest up to `AIM_PARTS` parts in place, and again in each loop. Each part takes at most
-3 frames. Each loop of another type adds the frames of one of its values. A shared aim adds the
-frames of a check of its own.
+### The instances of a check
 
-In the value of a loop, every such pointee waits for a loop. The first waits in a register, the
-others in the 32 entries of the loop of their type, in its frame, which is lower on the path where
-another loop runs. Where these are full, an entry whose window has few bytes is checked at once, in
-loops of its own (`validate::make_room`), and leaves its place. So the frames are one for each type
-on the path, whatever the data, and as many again for each such check, which nest as deep as the
-logarithm of the bytes. What a loop does not take is checked in place: its values, and the pointees
-without an eager aim or an identity. The parts of the layouts bound that recursion (`AIM_PARTS`
-again in each loop, `Layout::parts`), and `Error::Limit` is where it nests too deep. A pointee
-without an eager aim, or an empty slice, nests no pointee, so it takes no parts. The pointee of a
-shared aim, in place or in a loop, is checked in a check of its own, which nests in place with the
-parts that are left, then takes loops of its own, of any type. What a shared aim reaches stays in
-that check, so a check nests at most one other. The entries of a loop, 0.8 KiB on a target of 64
-bits, are in the frame of `validate::start`, for the first loop, or of `validate::waits_below`, for
-one of another type: neither is ever inlined. Leaves are checked with `All`
-(`validate::check_value`), so that they have one instance.
+A check is compiled for each type that it visits, so what tells two checks of one type apart
+multiplies the build. `validate::Whole` is all that does, for a check of every part: whether a loop
+runs, of which type (`Looped<P, _>`), and whether anything is claimed (`Shared`). The type of the
+loop is there only for the parts of its own value, so that a pointee of that type goes to the loop
+without a comparison, which made a chain 15 times slower where it compared identities. What such a
+value nests in place is checked with `Looped<(), _>`, whatever the loop. A pointee that holds no
+eager aim is checked with `All`. So a type has few instances, whatever the types that lead to it:
+where the type of each loop on the path was kept, the check of 12 types that point at one another
+had 16,848 functions, and has 677. `tests/cycle.rs` builds such types.
 
-Whether a loop runs is a constant of the checks (`Checks::LOOP`), so that a check in place holds no
-code of the loops, and the first loop is cold and never inlined (`validate::start`), and takes the
-budget of its pointee itself, so that a check that takes no loop holds no entry and reads nothing
-more. `Input` is `repr(C)` with `budget` and `parts` apart, since one load of both waits for the two
-stores that wrote them. `benches/checks.rs` times it, with wide and deep data.
+- Give a function of the check no type or constant that the checks below it do not need.
+- Decide by `if const { .. } { .. } else { .. }`, of which `rustc` compiles one side only. A `match`
+  on a constant, a `bool` taken out of a `const` block or a `&&` with something else leaves both
+  sides in the functions of every type.
+- `rustc` refuses instances that nest too deep in one another (`recursion_limit`), and counts them
+  for each function apart. So `validate_fields` checks four fields in one instance. `validate` nests
+  3 or 4 times for each type of pointee on a path: its value, its field, the `Option` and the
+  pointer. So about 40 types of pointees that lead to one another need a higher limit ([Limits of
+  Rust](../docs/rust_version_and_targets.md#limits-of-rust)).
+
+### The stack of a check
 
 A loop takes two pointees for one type where a proof of an aim does (`PointeeType`, `Aim::equals`):
 an identity, a size and an alignment. So the stack grows with the bytes only where more pointees
 wait than a loop holds, by their logarithm, and stays within what an embedded target has:
-`AIM_PARTS` holds the one statement of the measured figures and how they were measured. Each part
-nests a few calls of the validation, and `tests/aims.rs` runs data of each shape past `AIM_PARTS` on
-a thread of 64 KiB, and lists of 1,000 in a `const`. A change of the validation that makes its
-frames larger is measured again.
+`AIM_PARTS` holds the one statement of the measured figures and how they were measured.
+`tests/aims.rs` runs deep data of each shape on a thread of 64 KiB, and lists of 1,000 in a `const`.
+A change of the validation that makes its frames larger is measured again. `benches/checks.rs` times
+the check, with wide and deep data.
 
 The functions on that path hold no copy of a layout, a field or a rule, and what reads one, or
 computes before the recursion, is a function of its own in a build without optimizations

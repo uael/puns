@@ -1,12 +1,10 @@
 //! The verdicts of the analysis for the model check of `puns-model`, behind the `verdict` feature,
 //! which only tests enable and which changes nothing else. Each function makes the checks of the
-//! public function of its name, and returns `None` where that one does not compile. [`frames`]
-//! gives the frames of a check in a `const` that the validation counts, which `tests/frames.rs`
-//! compares with what `rustc` counts.
+//! public function of its name, and returns `None` where that one does not compile.
 
 use crate::{
-  Error, MESSAGE_LEN, Need, Plan, Pointee, Pun, Root, pun_unchecked,
-  validate::{self, Input, validate},
+  Error, MESSAGE_LEN, Need, Plan, Pun, Root, pun_unchecked,
+  validate::{Input, validate},
 };
 
 /// Whether each of these functions compiles for a pun from `S` to `D`.
@@ -289,31 +287,4 @@ pub const fn from_tail<D: ?Sized + Pun>(bytes: &[u8]) -> Option<Result<(&[u8], &
     Ok((start, target)) => Ok((bytes.split_at(start).0, unsafe { &*target })),
     Err(error) => Err(error),
   })
-}
-
-/// The frames that the validation counts for a check in a `const` of a pointee that a loop can
-/// take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Frames {
-  /// The frames from one value of the pointee to the next, in place.
-  pub level: usize,
-  /// The same, where the loop of its type checks the next.
-  pub looped: usize,
-  /// The frames of the deepest calls of the check of a value of the pointee.
-  pub deepest: usize,
-  /// The parts of the layouts of a value of the pointee.
-  pub parts: usize,
-  /// The values of the pointee that a check nests in place below one at the top, before the next
-  /// waits for the loop of its type.
-  pub nested: usize,
-  /// The frames that the validation leaves out of the 128 of a `const` when it nests values.
-  pub reserved: usize,
-  /// Of those, the frames left to the caller of a check in a `const`.
-  pub caller: usize,
-}
-
-/// Returns the [`Frames`] of a check in a `const` for the pointee `P`.
-#[must_use]
-pub const fn frames<P: ?Sized + Pointee>() -> Frames {
-  validate::model::<P>()
 }

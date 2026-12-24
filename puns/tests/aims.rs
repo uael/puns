@@ -136,11 +136,10 @@ fn walks_a_tree(image: &Image) -> bool {
 
 #[test]
 fn the_windows_accept_exactly_the_trees() {
-  // Each pointer of a balanced expression aimed at each other node: past the levels that the check
-  // takes in place, the operands wait for the loop of `Expr`, and are checked in their windows.
-  // A redirection is a tree where the node it leaves had the new pointee below it. Under Miri,
-  // which is there for the unsafe paths, the pointers of the deepest `Add` aimed at every 21st
-  // node, past the levels in place.
+  // Each pointer of a balanced expression aimed at each other node: the operands wait for the loop
+  // of `Expr`, and are checked in their windows. A redirection is a tree where the node it leaves
+  // had the new pointee below it. Under Miri, which is there for the unsafe paths, the pointers of
+  // the deepest `Add` aimed at every 21st node.
   let levels = if cfg!(miri) { 5 } else { 6 };
   let (image, nodes) = nodes_of(levels);
   let (mut trees, mut refused) = (0, 0);
@@ -888,8 +887,8 @@ struct Wide {
 
 #[test]
 fn the_stack_of_a_check_is_bounded_whatever_the_types() {
-  // A chain of each, as deep as a check in place would follow it (a `Deep` has 14 parts, and a
-  // `Wide` 28), then deeper, which the loop of each follows, on a small stack.
+  // A chain of each, of a few values (a `Deep` has 14 parts, and a `Wide` 28), then a deep one, on a
+  // small stack.
   let results = on_a_small_stack(|| {
     let deep = |n: usize| {
       let mut image = Image::new();
@@ -1058,8 +1057,8 @@ fn json_list(image: &mut Image, at: usize, kind: u8, n: usize) -> usize {
 }
 
 /// `[{"k": {"k": null}, "k": {"k": null}, "k": [..]}]`, `n` levels of arrays and objects in turn,
-/// the first at 0. Past the levels that the check takes in place, an object waits for the loop of
-/// objects, below the second object of the object before it, and an array for the loop of arrays.
+/// the first at 0. An object waits for the loop of objects, below the second object of the object
+/// before it, and an array for the loop of arrays.
 fn json(n: usize) -> Image {
   let mut image = Image::new();
   let mut at = image.reserve(size_of::<Json>(), 4);
@@ -1126,7 +1125,6 @@ fn head<T: Pun>(image: &Image) -> Result<(), Error> {
 fn deep_data_is_checked_on_a_small_stack() {
   // A loop for each type on the path: deep on either side, balanced, of types that point at each
   // other, the stack of the check does not grow with the data.
-  // Under Miri, 5 levels of `Expr` pass the 4 that a check takes in place (`AIM_PARTS`).
   let (levels, json_levels) = if cfg!(miri) { (5, 20) } else { (20, 10_000) };
   let results = on_a_small_stack(move || {
     let mut image = Image::new();
@@ -1280,9 +1278,8 @@ fn outers(n: usize) -> Image {
 
 #[test]
 fn the_loop_of_each_type_takes_parts_of_its_own() {
-  // Past the parts of the check in place, the outer values wait for a loop, and the middle and
-  // inner ones start a loop each, within it: three types whose parts add up to more than
-  // `AIM_PARTS`.
+  // The outer values wait for a loop, and the middle and inner ones start a loop each, within it:
+  // three types whose parts add up to more than `AIM_PARTS`.
   let results: Vec<_> = on_a_small_stack(|| (1..8).map(|n| head::<Outer>(&outers(n))).collect());
   assert_eq!(results, vec![Ok(()); 7]);
 }
@@ -1425,7 +1422,8 @@ fn a_sum_nests_sums_whatever_leads_to_it() {
 }
 
 /// A value that points at its type, after more fields than the instances of a check nest one at a
-/// time: `rustc` nests 128 by default, and the check nests those of this type in place and in a loop.
+/// time: `rustc` nests 128 by default, and the check nests those of the value at the top and of a
+/// value of its loop.
 #[derive(Pun)]
 #[repr(C)]
 struct Long {
@@ -1567,9 +1565,9 @@ struct Between<T> {
 
 #[test]
 fn a_chain_leaves_its_parts_to_the_values_between_its_links() {
-  // A `Linked` is a link of a chain, nested in one of its type past a `Between`, so it waits for
-  // its loop past `IN_PLACE` parts, which leaves each `Between` the parts that it takes
-  // in place: had the links nested until their parts ran out, the last `Between` would not fit.
+  // A `Linked` is a link of a chain, past a `Between`, which nests in place. The links wait for
+  // their loop, so that each `Between` has the parts that it takes: had the links nested until
+  // their parts ran out, the last `Between` would not fit.
   let mut image = Image::new();
   let mut at = image.reserve(size_of::<Linked>(), 4);
   for i in 1..if cfg!(miri) { 20 } else { 1_000 } {
@@ -1631,9 +1629,8 @@ const fn chain_rest(bytes: &[u8]) -> Result<usize, Error> {
   }
 }
 
-/// The check of the list when compiling: `from_head` is a `const fn`, and past the links that it
-/// checks in place (`IN_PLACE`), its loop of links nests no frame for each link, so the evaluation
-/// stays within the frames that Rust allows by default.
+/// The check of the list when compiling: `from_head` is a `const fn`, and its loop of links nests no
+/// frame for each link, so the evaluation stays within the frames that Rust allows by default.
 const LIST: Result<usize, Error> = chain_rest(&LINKS);
 
 /// The same list, whose last link points back at the first: a cycle.
@@ -1652,9 +1649,8 @@ const CYCLE: Result<usize, Error> = {
 fn a_deep_list_is_checked_when_compiling() {
   assert_eq!(LIST, Ok(6_006 - size_of::<Chain>()));
   assert!(matches!(CYCLE, Err(Error::Validity { .. })));
-  // The same check when running, which hands a link of the chain over to its loop from the check
-  // in place of a link. Under Miri, which is there for that path, 40 links reach it: the 41st is the
-  // end.
+  // The same check when running. Under Miri, which is there for the path of a loop, 40 links: the
+  // 41st is the end.
   let mut links = LINKS;
   let n = if cfg!(miri) { 40 } else { 1_000 };
   if n < 1_000 {
@@ -1794,8 +1790,8 @@ fn lenders(n: usize) -> Image {
 
 #[test]
 fn a_shared_aim_deep_in_a_loop_starts_a_check_of_its_own() {
-  // The loop of the chain finds the shared pointer, whose check takes the parts left in place, then
-  // loops of its own, of the same type: the stack of two checks, on a small stack.
+  // The loop of the chain finds the shared pointer, whose check takes loops of its own, of the same
+  // type: the stack of two checks, on a small stack.
   let results = on_a_small_stack(|| [head::<Lender>(&lenders(3)), head::<Lender>(&lenders(LONG))]);
   assert_eq!(results, [Ok(()); 2]);
 }
@@ -1828,15 +1824,14 @@ const fn nest_rest(bytes: &[u8]) -> Result<usize, Error> {
   }
 }
 
-/// The check of the lists when compiling: a list waits for the loop of its type where the check in
-/// place would not leave room for that loop in a `const`, as a link of a chain does, so the
-/// evaluation stays within the frames that Rust allows by default.
+/// The check of the lists when compiling: a list waits for the loop of its type, as a link of a
+/// chain does, so the evaluation stays within the frames that Rust allows by default.
 const NESTED_REST: Result<usize, Error> = nest_rest(&NESTED);
 
 #[test]
 fn nested_lists_are_checked_when_compiling() {
   assert_eq!(NESTED_REST, Ok(2_002 - size_of::<Nest>()));
-  // The same check when running. Under Miri, 40 levels reach the loop.
+  // The same check when running, of fewer levels under Miri.
   let mut nested = NESTED;
   let n = if cfg!(miri) { 40 } else { 1_000 };
   nested[2 * n + 1] = 0;
@@ -1884,8 +1879,8 @@ const fn deep_chain_rest(bytes: &[u8]) -> Result<usize, Error> {
   }
 }
 
-/// The links of `LINKS` as a `DeepChain`, checked when compiling: the check nests in place only as
-/// many links as leave room for their loop, whatever the frames that a link takes.
+/// The links of `LINKS` as a `DeepChain`, checked when compiling: the loop takes the frames of one
+/// link, however many a link takes.
 const DEEP_LIST: Result<usize, Error> = deep_chain_rest(&LINKS);
 
 #[test]
@@ -2375,8 +2370,7 @@ mod reads {
 
   #[test]
   fn a_chain_is_followed_at_any_depth_on_a_small_stack() {
-    // Past the pairs that `from_head` checks in place, its loop of pairs takes the next pair of
-    // each, so its stack does not grow with the chain.
+    // The loop of pairs takes the next pair of each, so the stack does not grow with the chain.
     let results = on_a_small_stack(|| {
       let read = |n: usize| {
         let image = chain(n).aligned();

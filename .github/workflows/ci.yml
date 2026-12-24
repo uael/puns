@@ -128,9 +128,6 @@ jobs:
           - name: shapes
             id: model-shapes
             tests: --test shapes --test order
-          - name: frames
-            id: model-frames
-            tests: --test frames
           - name: parts
             id: model-parts
             tests: --test parts --test parts_by_size_1
