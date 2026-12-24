@@ -2306,6 +2306,15 @@ const fn same_elements(
 /// Returns whether `source` has, at `offset`, the same layout as `target` ([`equal`]), or at
 /// least as many elements of the same layout.
 const fn covered(mut source: &'static Layout, mut offset: usize, target: &'static Layout) -> bool {
+  // The slice has the elements of the array. Not in the loop: the slice goes on past an array that
+  // is a field, over what follows it.
+  if offset == 0
+    && let (Kind::Array(a, _), Kind::Slice(b)) = (source.kind, target.kind)
+    && a.size > 0
+    && equal(a, b)
+  {
+    return true;
+  }
   loop {
     let same = offset == 0
       && match (source.kind, target.kind) {

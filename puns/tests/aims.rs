@@ -2931,6 +2931,14 @@ mod reads {
     assert_eq!(generic.value(), &2);
   }
 
+  #[test]
+  fn an_array_of_pointers_is_a_slice_of_them() {
+    let words = [8u32, 8, 7, 9];
+    let array = puns::from_head::<[Near<u32>; 2]>(puns::as_bytes(&words)).unwrap().0;
+    let slice: &[Near<u32>] = puns::pun_ref(array);
+    assert_eq!(slice.iter().map(|near| *near.pointee()).collect::<Vec<_>>(), [7, 9]);
+  }
+
   /// An element of no byte: no extent tells how many of them a slice has.
   #[derive(Pun)]
   #[repr(C)]

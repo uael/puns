@@ -29,6 +29,9 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   refused if that read reaches a byte that may be padding, as a proven union or a struct whose rule
   reads its padding may. Planned: checking only the parts that are not proven, and in a target
   union, only the fields that require no such byte initialized.
+- **An eager aim in an array, from another shape.** The eager aims in the elements of an array or a
+  slice are proven by those of an array or a slice of the same element only, so a struct of two
+  pointers does not prove an array of two. Planned: proving them element by element.
 - **Atomics, `Cell` and `UnsafeCell`.** They allow writes through a `&`, which the functions that
   return a `&` rule out for a [`Pun`] type. An atomic integer has the size and the bit validity of
   its integer, and an alignment "always equal to its size, even on targets where `T` has alignment
