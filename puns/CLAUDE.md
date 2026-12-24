@@ -207,7 +207,9 @@ eager aim is checked with `All`. So a type has few instances, whatever the types
 where the type of each loop on the path was kept, the check of 12 types that point at one another
 had 16,848 functions, and has 677. `tests/cycle.rs` builds such types.
 
-- Give a function of the check no type or constant that the checks below it do not need.
+- Give a function of the check no type or constant that the checks below it do not need. So a check
+  of every part has one place for all fields (`Checks::Place`): with a place for each field, structs
+  that each hold two of the next one double the instances at each step.
 - Decide by `if const { .. } { .. } else { .. }`, of which `rustc` compiles one side only. A `match`
   on a constant, a `bool` taken out of a `const` block or a `&&` with something else leaves both
   sides in the functions of every type.
