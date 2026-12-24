@@ -140,9 +140,9 @@
 //!
 //! The derive names no other item of `::core` than these:
 //!
-//! - `Option` with `Some` and `None`, `MaybeUninit`, and the integers `u8`, `u128` and `usize`, as
-//!   types only, checked by the types of the traits that it implements and of the functions of
-//!   `puns` that it calls.
+//! - `Option` with `Some` and `None`, `MaybeUninit`, `bool`, and the integers `u8`, `u128` and
+//!   `usize`, as types only, checked by the types of the traits that it implements and of the
+//!   functions of `puns` that it calls.
 //! - `PhantomData`, only as the field of the types that the derive declares as markers, whose bytes
 //!   nothing reads.
 //! - `Result`, only in the signatures of safe functions, the methods that read the pointees of aims
@@ -152,10 +152,8 @@
 //! - `ptr::null()`, the probe of a sized type, which nothing reads, and `panic!`, written only next
 //!   to a compile error of the derive.
 //!
-//! It also names `bool`, `u128` and `usize` without a path, where an item of the deriving crate may
-//! have one of these names, and the types check them as they check the integers above. It derives
-//! `Clone` and `Copy`, by these names, for the enum of tags that it declares next to the
-//! implementation, of which no function of `puns` requires either trait.
+//! Each of these names is a whole path in what the derive writes, so an item of the deriving crate
+//! of the same name, such as a type `usize`, changes nothing.
 //!
 //! # Attribute macros below the derive
 //!
