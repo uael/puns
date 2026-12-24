@@ -314,6 +314,14 @@ fn the_last_of_equal_niches_holds_the_tag_where_rustc_takes_it() {
   assert_eq!(puns::try_pun::<[u8; 4], Option<Holder>>([9, 9, 0, 2]), Ok(None));
 }
 
+/// An enum with a variant that only some of its types have.
+#[derive(Pun, Clone, Copy)]
+#[repr(u8)]
+enum Step<W> {
+  Return(u8),
+  Wait(W),
+}
+
 /// Returns `size_of::<T>()` bytes of `0xAA` in which the tag of the `V`th variant of `T` is set.
 fn marked<T: Pun, const V: usize, const N: usize>() -> [u8; N] {
   const { assert!(N == size_of::<T>()) };
@@ -341,6 +349,11 @@ fn a_variant_is_set_by_its_tag_alone() {
   assert_eq!(marked::<Option<U32le>, 0, 4>(), [0; 4]);
   // One variant has values: no tag.
   assert_eq!(marked::<Result<u32, Infallible>, 0, 4>(), [0xAA; 4]);
+  // No value is the variant, which generic code names all the same: nothing is written.
+  assert_eq!(marked::<Result<u32, Infallible>, 1, 4>(), [0xAA; 4]);
+  assert_eq!(marked::<Step<Infallible>, 0, 2>(), [0, 0xAA]);
+  assert_eq!(marked::<Step<Infallible>, 1, 2>(), [0xAA; 2]);
+  assert_eq!(marked::<Step<u8>, 1, 2>(), [1, 0xAA]);
 }
 
 #[test]

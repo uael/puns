@@ -2557,24 +2557,21 @@ impl Layout {
   }
 
   /// Returns the bytes of the tag that makes an enum its `variant`th variant: their offset, their
-  /// number, and an array that starts with them. There are none if the enum has no tag, or if the
-  /// variant holds the tag in a niche of its fields.
+  /// number, and an array that starts with them. There are none if the enum has no tag, if the
+  /// variant holds the tag in a niche of its fields, or if no value is that variant.
   ///
   /// # Panics
   ///
-  /// Panics if `self` is not an enum, or if no value is its `variant`th variant.
+  /// Panics if `self` is not an enum, or has no `variant`th variant.
   pub(crate) const fn variant_bytes(&self, variant: usize) -> (usize, usize, [u8; 16]) {
     let Kind::Enum(layout) = self.kind else { panic!("not an enum") };
     assert!(!layout.union, "a union has no variants");
-    assert!(
-      variant < layout.variants.len() && layout.variants[variant].is_present(),
-      "no value of the enum is this variant"
-    );
+    assert!(variant < layout.variants.len(), "the enum has no such variant");
     let (variant, mut bytes) = (&layout.variants[variant], [0; 16]);
     let Kind::Scalar(tag) = layout.tag.layout.kind else {
       panic!("the tag of an enum is a scalar")
     };
-    if variant.holds_tag {
+    if variant.holds_tag || !variant.is_present() {
       return (0, 0, bytes);
     }
     let digits = variant.tags().get(0).0.to_le_bytes();
