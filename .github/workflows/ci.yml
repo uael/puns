@@ -322,7 +322,10 @@ jobs:
         with:
           toolchain: nightly-2026-11-17
           components: rust-src
-      - run: cargo +nightly-2026-11-17 build -p puns -Zbuild-std=core --target msp430-none-elf
+      # `sixteen` reads numbers in `const` with the `usize` of the target.
+      - run: >-
+          cargo +nightly-2026-11-17 build -p puns -p sixteen
+          -Zbuild-std=core --target msp430-none-elf
 
   fmt:
     name: Format, examples of the documentation

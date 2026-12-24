@@ -10,6 +10,9 @@ published, and uses the test-only `verdict` feature of `puns`. Its crate documen
 - `rewrite/` is an attribute that changes an item after the derive has read it, for the tests of
   `puns` about the item that `rustc` compiles: three compile-fail cases and `tests/soundness.rs`. It
   is a dev-dependency of `puns` by path, which `cargo publish` leaves out.
+- `sixteen/` reads values in `const` with a `usize` of 16 bits, when it is built for such a target
+  ([Targets](../docs/rust_version_and_targets.md#targets)). What holds only where a `usize` is
+  narrow goes to `puns/tests/support/wide_numbers.rs`, which the tests of `puns` read too.
 
 ## Commands
 

@@ -67,9 +67,11 @@ evaluated by that version too, and builds the library and its examples on 1.100.
 
 `puns` builds for every width of `usize` that Rust supports, 16 bits included. CI builds it for two
 targets without `std`: `thumbv7em-none-eabihf`, and, on the pinned nightly, `msp430-none-elf`, whose
-`usize` has 16 bits. Miri cannot run a 16-bit target, so what must hold there is asserted at compile
-time. An offset, a length or a range that a rule reads is compared with the size of the value as a
-`u128` before it becomes a `usize`, so no width overflows.
+`usize` has 16 bits. The tests need `std`, so they cannot run there, and what must hold is asserted
+at compile time. An offset, a length or a range that a rule reads is compared with the size of the
+value as a `u128` before it becomes a `usize`, so no width overflows. The build of
+[`sixteen`][sixteen] for `msp430-none-elf` checks it: it reads in `const` numbers that would be
+valid if they were cut to 16 bits.
 
 What `unsafe` code assumes of the target (the alignment of a primitive, the width of `usize` and of
 `isize`, the byte order) is asserted in a `const` where it is used, or derived from the target.
@@ -89,6 +91,7 @@ What `unsafe` code assumes of the target (the alignment of a primitive, the widt
 [1.82]: https://blog.rust-lang.org/2024/10/17/Rust-1.82.0/
 [1.83]: https://blog.rust-lang.org/2024/11/28/Rust-1.83.0/
 [1.99]: https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/
+[sixteen]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns-model/sixteen/src/lib.rs
 
 [derive-offsets]: https://docs.rs/puns-derive/0.3.0-beta.4/puns_derive/#sizes-and-offsets
 [testing#miri]: testing.md#miri

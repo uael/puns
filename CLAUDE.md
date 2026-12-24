@@ -7,8 +7,8 @@ holds for the whole workspace. The `CLAUDE.md` of each crate holds what is speci
 
 - [`puns/`](puns/CLAUDE.md): the library.
 - [`puns-derive/`](puns-derive/CLAUDE.md): its derive.
-- [`puns-model/`](puns-model/CLAUDE.md): the model check of its analysis (with `fakecore/`
-  and `rewrite/`).
+- [`puns-model/`](puns-model/CLAUDE.md): the model check of its analysis (with `fakecore/`,
+  `rewrite/` and `sixteen/`).
 - `xtask/`: dev automation: formatting, lints, build times, the chart of check times, and the links
   of `README.md` and of `docs/`.
 
@@ -107,8 +107,8 @@ GitHub Action opens (or updates) a release PR that bumps versions and updates `C
 Merging that PR publishes to crates.io and creates a GitHub release with a `v<version>` tag.
 
 - Config: `release-plz.toml`. Workflow: `.github/workflows/release-plz.yml`.
-- Only `puns` and `puns-derive` are published; `xtask`, `puns-model`, `fakecore` and
-  `rewrite` are excluded.
+- Only `puns` and `puns-derive` are published; `xtask`, `puns-model`, `fakecore`, `rewrite` and
+  `sixteen` are excluded.
 - `puns` owns the changelog and git tags (`v{{ version }}`); `puns-derive` has no changelog or tags
   of its own.
 - Both crates are released under the same version (`version_group` in `release-plz.toml`): the
