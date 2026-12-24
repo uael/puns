@@ -18,7 +18,7 @@
 //! | the chain of vectors fills the message         | `assert({ let .. = be(..); .. })`          |
 //! | a server name is text                          | a `str` field                              |
 //! | QUIC connection IDs of variable length         | `regions(dcid = dcid_length, ..)`          |
-//! | QUIC integers of 1, 2, 4 or 8 bytes            | `1 << (be(at, 1) >> 6)`, `be(at, 8) >> ..` |
+//! | QUIC integers of 1, 2, 4 or 8 bytes            | `quic(at)`, `quic_len(at)`                 |
 //! | HTTP/2 SETTINGS, an array of settings          | `[Setting]`, a multiple of 6 bytes         |
 //! | HTTP/2 padding and priority, present by flags  | `if flags & 8 != 0 { .. }` in `regions`    |
 //! | the HTTP/2 connection preface                  | `u128bec<..>`, `u64bec<..>`                |
@@ -206,21 +206,16 @@ pub struct LongHeader {
 /// After the connection IDs come a token, then the length of the rest of the packet. The rest of
 /// the packet is the packet number and the protected payload.
 ///
-/// The length of the token and the length of the packet are variable-length integers. Their first
-/// two bits give their size, 1, 2, 4 or 8 bytes (`1 << (be(at, 1) >> 6)`). The other bits are the
-/// value. Each integer is read as 8 bytes, shifted (`be(at, 8) >> (64 - 8 * n)`) and masked. At
-/// least 20 bytes follow both integers in a packet that satisfies the rules. A region cannot name
-/// a value that another region computed, so each region computes again the offsets it needs.
+/// The length of the token and the length of the packet are variable-length integers, whose value is
+/// `quic(at)` and whose size is `quic_len(at)`. A region cannot name a value that another region
+/// computed, so each region computes again the offsets it needs.
 #[derive(Pun)]
 #[repr(C)]
 #[pun(assert(be(6 + dcid_length, 1) <= 20))]
 // The packet number (1 to 4 bytes) and the 16 bytes of the AEAD tag, at least.
 #[pun(assert({
   let at = 7 + dcid_length + be(6 + dcid_length, 1);
-  let n = 1 << (be(at, 1) >> 6);
-  let at = at + n + ((be(at, 8) >> (64 - 8 * n)) & ((1 << (8 * n - 2)) - 1));
-  let m = 1 << (be(at, 1) >> 6);
-  ((be(at, 8) >> (64 - 8 * m)) & ((1 << (8 * m - 2)) - 1)) >= 20
+  quic(at + quic_len(at) + quic(at)) >= 20
 }))]
 pub struct Initial {
   /// The long header bit, the fixed bit and the type 0 (Initial).
@@ -235,24 +230,15 @@ pub struct Initial {
     dcid = dcid_length,
     scid_length = 1,
     scid = be(6 + dcid_length, 1),
-    token_length = 1 << (be(7 + dcid_length + be(6 + dcid_length, 1), 1) >> 6),
-    token = {
-      let at = 7 + dcid_length + be(6 + dcid_length, 1);
-      let n = 1 << (be(at, 1) >> 6);
-      (be(at, 8) >> (64 - 8 * n)) & ((1 << (8 * n - 2)) - 1)
-    },
+    token_length = quic_len(7 + dcid_length + be(6 + dcid_length, 1)),
+    token = quic(7 + dcid_length + be(6 + dcid_length, 1)),
     length = {
       let at = 7 + dcid_length + be(6 + dcid_length, 1);
-      let n = 1 << (be(at, 1) >> 6);
-      let at = at + n + ((be(at, 8) >> (64 - 8 * n)) & ((1 << (8 * n - 2)) - 1));
-      1 << (be(at, 1) >> 6)
+      quic_len(at + quic_len(at) + quic(at))
     },
     protected = {
       let at = 7 + dcid_length + be(6 + dcid_length, 1);
-      let n = 1 << (be(at, 1) >> 6);
-      let at = at + n + ((be(at, 8) >> (64 - 8 * n)) & ((1 << (8 * n - 2)) - 1));
-      let m = 1 << (be(at, 1) >> 6);
-      (be(at, 8) >> (64 - 8 * m)) & ((1 << (8 * m - 2)) - 1)
+      quic(at + quic_len(at) + quic(at))
     },
     coalesced,
   ))]

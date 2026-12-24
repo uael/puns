@@ -283,7 +283,7 @@ pub struct DeviceDescriptor {
 #[derive(Pun)]
 #[repr(C)]
 #[pun(size = total_length)]
-// Bus powered (bit 7); bits 0 to 4 are 0.
+// Bit 7 is reserved and set, and bits 0 to 4 are reserved and 0.
 #[pun(assert(attributes & 0x80 != 0 && attributes & 0x1f == 0))]
 // The descriptors fill the total length, and `interfaces` of them are interfaces of alternate
 // setting 0: a walk whose state is an offset (the low 16 bits) and a count.

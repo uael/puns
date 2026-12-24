@@ -177,6 +177,9 @@ tail, aligned for its type. The bytes of a region with a type are checked at eac
 [`from_bytes`] checks bytes. So to prove a lazy region, the source needs one whose type has the same
 alignment, or the same type where the region stores its size.
 
+The expression of a size cannot name another region. So one that reads a length stored after another
+region computes again where that length is, as in the QUIC packets of [`transport.rs`].
+
 Safe code may write the fields after the check. A lazy region that no longer fits is then truncated,
 and one whose expression fails takes the rest of the field.
 
@@ -198,6 +201,7 @@ which takes the aim as an [`AimOf`].
 
 [`nearest`]: https://docs.rs/nearest
 [support]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/tests/support/aims.rs
+[`transport.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/examples/transport.rs
 [`recursion_limit`]: https://doc.rust-lang.org/1.99.0/reference/attributes/limits.html#r-attributes.limits.recursion_limit
 
 [`AIM_PARTS`]: https://docs.rs/puns/0.3.0-beta.4/puns/constant.AIM_PARTS.html

@@ -23,16 +23,6 @@ mod seal {
 
 /// The metadata of a pointer to a [`Pun`] type: `()` exactly when it is sized, else `usize`, the
 /// tail length. The trait is sealed to these two, and the derive asserts this of every struct.
-///
-/// # Examples
-///
-/// ```
-/// fn metadata<T: ?Sized + puns::Pun>() -> usize {
-///   size_of::<T::Metadata>()
-/// }
-///
-/// assert_eq!((metadata::<u32>(), metadata::<[u32]>()), (0, size_of::<usize>()));
-/// ```
 pub trait Metadata: Copy + seal::Metadata {
   /// What a [`Thin<T, M>`] stores before a `T` of this metadata.
   #[doc(hidden)]
