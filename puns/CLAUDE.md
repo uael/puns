@@ -143,7 +143,9 @@ sequence, as it does for a pointee that no claim follows (`Waiting::OPEN`).
 
 `tests/aims.rs` compares the check with a walk that claims each pointee where it finds it, on values
 of two types that point at each other, and `puns-model/tests/order.rs` on every small tree of three
-types under a chain, of up to 6 values with the `full` feature.
+types under a chain, of up to 6 values with the `full` feature. It also refuses a value at each place
+of such trees, under Miri too: a loop that ends at a fault leaves pointees that wait in a frame that
+ends with it, and only a run that checks each access finds a write to them.
 
 `Input::spends` takes the bytes of a pointee from the budget that `Error::Limit` states. A claimed
 pointee takes nothing. Neither does one at the cursor, which is within its struct and shares no

@@ -4,7 +4,10 @@
 //! The tests that read pointees through a reference to the value are in `reads`, which Miri runs
 //! with tree borrows only.
 
-use core::{marker::PhantomData, num::NonZero};
+use core::{
+  marker::{PhantomData, PhantomPinned},
+  num::NonZero,
+};
 
 #[path = "support/aims.rs"]
 mod aims;
@@ -358,6 +361,96 @@ fn the_values_that_make_room_keep_the_order_of_a_copy() {
     }
   }
   assert!(cfg!(miri) || in_order > 300 && refused > in_order, "{in_order} and {refused}");
+}
+
+/// A pointer to a `T`, stored as the distance from its own address in one byte.
+#[derive(Pun)]
+#[pun(bound(T: Pun))]
+#[repr(transparent)]
+struct Close<T> {
+  #[pun(pointer(pointee: T))]
+  off: InPlace<NonZero<i8>>,
+  _t: PhantomData<T>,
+  _pin: PhantomPinned,
+}
+
+/// A value of the first of two types that point at each other, of bytes only.
+#[derive(Pun)]
+#[repr(C)]
+struct Left {
+  same: [Option<Close<Self>>; 2],
+  right: Option<Close<Right>>,
+}
+
+/// A value of the second of these types, whose last field may not be valid.
+#[derive(Pun)]
+#[repr(C)]
+struct Right {
+  same: [Option<Close<Self>>; 2],
+  left: Option<Close<Left>>,
+  valid: bool,
+}
+
+#[test]
+fn a_loop_that_ends_at_a_fault_leaves_no_window_open() {
+  // The first `Left` leads to the second, whose two pointees wait, so that the loop of `Left` is in
+  // a sequence other than its first when the third one leads to a `Right`. The two pointees of that
+  // `Right` wait in the loop of `Right` when its `bool` is found not to be valid. The loop of `Left`
+  // then ends, and may not write the window of the last of them, which was in the other loop. A
+  // `const` refuses to write to a frame that has ended.
+  const BYTES: [u8; 24] = [3, 0, 0, 3, 17, 0, 0, 0, 1, 4, 7, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const FAULT: Option<Error> = match puns::from_head::<Left>(&BYTES) {
+    Ok(_) => None,
+    Err(error) => Some(error),
+  };
+  assert_eq!(FAULT, Some(Error::Validity { at: 12 }));
+  assert_eq!(puns::from_head::<Left>(&BYTES).err(), FAULT);
+}
+
+/// Writes the pointees of the value at `at`, a [`Left`] or a [`Right`], after the end of `bytes`, in
+/// the order of a copy, `depth` levels deep at most, and adds where the last field of each `Right`
+/// is to `fields`.
+fn write_pointees(
+  bytes: &mut Vec<u8>,
+  (at, right): (usize, bool),
+  depth: usize,
+  numbers: &mut Numbers,
+  fields: &mut Vec<usize>,
+) {
+  if right {
+    fields.push(at + size_of::<Right>() - 1);
+  }
+  for (i, right) in [right, right, !right].into_iter().enumerate() {
+    let (pointer, to) = (at + i, bytes.len());
+    // An offset is an `i8`.
+    let Ok(offset @ 1..=127) = u8::try_from(to - pointer) else { continue };
+    if depth > 0 && numbers.next() % 3 < 2 {
+      bytes[pointer] = offset;
+      bytes.resize(to + if right { size_of::<Right>() } else { size_of::<Left>() }, 0);
+      write_pointees(bytes, (to, right), depth - 1, numbers, fields);
+    }
+  }
+}
+
+#[test]
+fn a_value_refused_anywhere_in_the_loops_is_the_one_reported() {
+  // Copies of values of the two types, deep enough for the loops of both, with the last field of
+  // each `Right` not valid in turn. So the loops end at a fault with every number of pointees that
+  // wait, in every sequence. Miri finds an access to what a loop that has ended held.
+  let mut numbers = Numbers(0x5eed);
+  let mut refused = 0;
+  for _ in 0..if cfg!(miri) { 2 } else { 1_000 } {
+    let (mut bytes, mut fields) = (vec![0; size_of::<Left>()], vec![]);
+    write_pointees(&mut bytes, (0, false), 8, &mut numbers, &mut fields);
+    assert_eq!(puns::from_head::<Left>(&bytes).err(), None, "{bytes:?}");
+    for at in fields {
+      bytes[at] = 2;
+      assert_eq!(puns::from_head::<Left>(&bytes).err(), Some(Error::Validity { at }), "{bytes:?}");
+      bytes[at] = 0;
+      refused += 1;
+    }
+  }
+  assert!(cfg!(miri) || refused > 5_000, "{refused}");
 }
 
 /// A value of the type of the loop below two others: a pointer to a [`Mid`], then one to a word,
