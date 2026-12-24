@@ -673,25 +673,22 @@ fn a_crc_a_byte_at_a_time_is_the_same() {
   }
 }
 
-/// Two patterns are the same only by their states and edges. An `id`, which safe code writes, only
-/// tells two apart, and does not make an automaton checked as UTF-8.
+/// Two patterns are the same if their automata have the same states and edges, and only those of
+/// UTF-8 are checked as UTF-8.
 #[test]
 fn patterns_are_the_same_by_their_states() {
   use crate::layout::{Dfa, DfaState, Layout};
-  /// Any bytes, with the `id` of UTF-8.
-  const ANY: &Dfa =
-    &Dfa { id: Dfa::UTF8.id, states: &[DfaState { accept: true, edges: &[(0, 0xff, 0)] }] };
-  /// The states of UTF-8, with another `id`.
-  const AGAIN: &Dfa = &Dfa { id: 7, states: Dfa::UTF8.states };
+  /// Any bytes.
+  const ANY: &Dfa = &Dfa { states: &[DfaState { accept: true, edges: &[(0, 0xff, 0)] }] };
+  /// Another automaton of the states of UTF-8.
+  const AGAIN: &Dfa = &Dfa { states: Dfa::UTF8.states };
   // SAFETY: `[u8]` is a slice, the probe is `<[u8] as Pun>::PROBE`, and its 3 bytes fit in an
   // `isize`. These are the requirements of `Layout::pattern`.
   let pattern = |dfa: &'static Dfa| unsafe { Layout::pattern::<[u8]>(<[u8] as Pun>::PROBE, dfa) };
   assert!(pattern(Dfa::UTF8).equals(&pattern(Dfa::UTF8)));
   assert!(!pattern(ANY).equals(&pattern(Dfa::UTF8)));
-  // Two `id`s tell two apart: less is proven, never more.
-  assert!(!pattern(AGAIN).equals(&pattern(Dfa::UTF8)));
-  assert!(Dfa::UTF8.is_utf8());
-  assert!(!ANY.is_utf8() && !AGAIN.is_utf8());
+  assert!(pattern(AGAIN).equals(&pattern(Dfa::UTF8)));
+  assert!(Dfa::UTF8.is_utf8() && AGAIN.is_utf8() && !ANY.is_utf8());
 }
 
 /// An automaton that a rule names is checked, made with `Op::matches` or not, since an edge to no
@@ -700,7 +697,7 @@ fn patterns_are_the_same_by_their_states() {
 #[should_panic(expected = "a DFA edge is empty or leads to no state")]
 fn an_automaton_of_a_rule_is_checked() {
   use crate::layout::{Dfa, DfaState, Op, check_ops};
-  const BROKEN: &Dfa = &Dfa { id: 7, states: &[DfaState { accept: true, edges: &[(0, 0xff, 1)] }] };
+  const BROKEN: &Dfa = &Dfa { states: &[DfaState { accept: true, edges: &[(0, 0xff, 1)] }] };
   check_ops(&[Op::Lit(0), Op::Lit(1), Op::Matches(BROKEN)], 1, false, 0, 0);
 }
 

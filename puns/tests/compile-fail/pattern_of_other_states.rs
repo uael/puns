@@ -1,13 +1,12 @@
-//! An automaton of the user with the `id` of UTF-8 (a field that safe code writes) is not UTF-8:
-//! two patterns are the same by their states, and bytes that any bytes are, are not a `str`.
+//! Two patterns are the same only if their automata have the same states and edges, so a string type
+//! of any bytes does not prove a `str`.
 use puns::{
   Pun,
   layout::{Dfa, DfaState, Layout},
 };
 
-/// Any bytes, with the `id` of UTF-8.
-const ANY: &Dfa =
-  &Dfa { id: Dfa::UTF8.id, states: &[DfaState { accept: true, edges: &[(0, 0xff, 0)] }] };
+/// Any bytes.
+const ANY: &Dfa = &Dfa { states: &[DfaState { accept: true, edges: &[(0, 0xff, 0)] }] };
 
 #[repr(transparent)]
 struct Lax([u8]);
