@@ -339,6 +339,10 @@ the title of the item there.
 - **Checking only what is not proven.** Marks that tell the validation which elements, fields and
   parts are proven, so that it skips them. The marks of the analysis tell parts apart, not
   elements, and not the fields of a union.
+- **An eager aim in an array, from another shape.** The elements of an array share their leaves, so
+  the proof of an aim in one is that of each. `analysis::covered` would compare each element with
+  the part of the source at its place, in the order of the claims, up to a bound as that of
+  `CUT_ELEMENTS`.
 - **Atomics, `Cell` and `UnsafeCell`.** A layout that says that its bytes may change through a
   `&`, which the functions that return a `&` refuse, where the `# Safety` of `Pun` now excludes an
   `UnsafeCell`, and the alignment of an atomic, which is not that of its integer.
