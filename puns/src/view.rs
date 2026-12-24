@@ -37,6 +37,12 @@
 //! (`Choice`). The function of each variant names the functions of all the variants after it, so
 //! what the derive writes grows as the square of the number of variants, and the `match` on a
 //! constant keeps one of them.
+//!
+//! These functions are always inlined, so that no state stays in memory: with `#[inline]` alone, a
+//! view of 64 variants told apart by a constant took 110 ns instead of 1 ns. So the code of a base
+//! is there once for each variant that leads to it before the optimizer runs, and a release build
+//! is slow where many variants are each the base of the one before ([Build
+//! time](crate::reference::performance#build-time)).
 //! `benches/checks.rs` measures the checks of a view.
 
 use core::marker::PhantomData;

@@ -707,46 +707,11 @@ fn parse_repr(attrs: &[Attribute]) -> Result<Repr> {
   Ok(repr)
 }
 
-/// When the pointee of an aim is checked: what an aim of either option starts with, `eager` or
-/// `lazy`, before its name.
-///
-/// A region without `eager` or `lazy` is checked when it is read ([`Prefix::is_eager`]). A pointer
-/// is always checked with the struct, and refuses both ([`AimOption`]).
-struct Prefix {
-  /// `Some(true)` for `eager`, `Some(false)` for `lazy`, `None` for neither.
-  check: Option<bool>,
-}
-
-impl Parse for Prefix {
-  fn parse(input: ParseStream) -> Result<Self> {
-    let check = if keyword(input, "eager") {
-      Some(true)
-    } else if keyword(input, "lazy") {
-      Some(false)
-    } else {
-      None
-    };
-    if check.is_some() {
-      input.parse::<Ident>()?;
-    }
-    Ok(Self { check })
-  }
-}
-
-impl Prefix {
-  /// Returns whether the aim is eager: as it says, or as `by_default` says for its option.
-  const fn is_eager(&self, by_default: bool) -> bool {
-    match self.check {
-      Some(eager) => eager,
-      None => by_default,
-    }
-  }
-}
-
 /// A region of `#[pun(regions(..))]`: `name`, `name: Type`, `name = EXPR` or
-/// `name: Type = EXPR`, after the [`Prefix`] of its aim.
+/// `name: Type = EXPR`, after `eager` or `lazy`.
 struct Region {
-  prefix: Prefix,
+  /// Whether it is checked with the struct. Without `eager`, it is checked when it is read.
+  eager: bool,
   name: Ident,
   ty: Option<Type>,
   size: Option<Expr>,
@@ -754,7 +719,10 @@ struct Region {
 
 impl Parse for Region {
   fn parse(input: ParseStream) -> Result<Self> {
-    let prefix = input.parse()?;
+    let eager = keyword(input, "eager");
+    if eager || keyword(input, "lazy") {
+      input.parse::<Ident>()?;
+    }
     let name = input.parse()?;
     let ty = if input.peek(Token![:]) {
       input.parse::<Token![:]>()?;
@@ -768,17 +736,7 @@ impl Parse for Region {
     } else {
       None
     };
-    Ok(Self { prefix, name, ty, size })
-  }
-}
-
-/// Whether a region is eager unless it says `lazy` or `eager`: no, it is checked when it is read.
-const REGION_EAGER: bool = false;
-
-impl Region {
-  /// Returns whether the region is eager ([`REGION_EAGER`]).
-  const fn eager(&self) -> bool {
-    self.prefix.is_eager(REGION_EAGER)
+    Ok(Self { eager, name, ty, size })
   }
 }
 
@@ -2556,7 +2514,7 @@ fn in_place(ty: &Type, root: &TokenStream) -> Type {
 /// Returns whether a field with `options` holds an eager aim, and is then an `InPlace<T>`: the
 /// field of a `pointer`, which is eager, or the field of regions of which one is eager.
 fn in_place_field(options: &Options) -> bool {
-  options.pointer.is_some() || options.regions.iter().flatten().any(Region::eager)
+  options.pointer.is_some() || options.regions.iter().flatten().any(|region| region.eager)
 }
 
 /// Where the pointee of an aim is, as `layout::Start` says: at the place that an expression gives,
@@ -2911,10 +2869,9 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
   // Rules.
   let rule = quote!(#root::layout::Rule);
-  let mut rules = vec![];
-  // The rules that have an expression or are aims: their index, the operations of their first
-  // expression as a type, and what an aim has after them (`aim_rule`).
-  let mut listed: Vec<(usize, TokenStream, TokenStream)> = vec![];
+  // Each rule, the operations of its first expression as a type, and what an aim has after them
+  // (`aim_rule`).
+  let mut rules: Vec<(TokenStream, TokenStream, TokenStream)> = vec![];
   // Where the next rule is in the list, which names its item for a read: `First`, in as many
   // `After` as there are items before it.
   let item = |position: usize| {
@@ -2922,13 +2879,11 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   };
   if let Some(size) = &options.size {
     let Expression { ops, steps } = expression(size, Ty::Int, true, &fields, &root)?;
-    listed.push((rules.len(), steps, quote!()));
-    rules.push(quote!(#rule::Size(#ops)));
+    rules.push((quote!(#rule::Size(#ops)), steps, quote!()));
   }
   for assert in &options.asserts {
     let Expression { ops, steps } = expression(assert, Ty::Bool, false, &fields, &root)?;
-    listed.push((rules.len(), steps, quote!()));
-    rules.push(quote!(#rule::Assert(#ops)));
+    rules.push((quote!(#rule::Assert(#ops)), steps, quote!()));
   }
   let mut accessors = vec![];
   let mut has_aims = false;
@@ -2945,10 +2900,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         &fields,
         &root,
       )?;
-      let index = rules.len();
-      let read_item = item(listed.len());
-      listed.push((index, start, of_aim));
-      rules.push(aim);
+      let read_item = item(rules.len());
+      rules.push((aim, start, of_aim));
       has_aims = true;
       if let Some(name) = &pointer.name {
         named_aims.push((name, read_item.clone(), field.vis));
@@ -2960,8 +2913,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         return Err(Error::new(len.span(), "`len` is an option of the last field"));
       }
       let Expression { ops, steps } = expression(len, Ty::Int, true, &fields, &root)?;
-      listed.push((rules.len(), steps, quote!()));
-      rules.push(quote!(#rule::Len(#ops)));
+      rules.push((quote!(#rule::Len(#ops)), steps, quote!()));
     }
     if let Some(regions) = &field.options.regions {
       if !last {
@@ -2980,12 +2932,11 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
           None if index + 1 == regions.len() => AimSize::Rest,
           None => AimSize::Pointee,
         };
-        let eager = region.eager();
+        let eager = region.eager;
         let (aim, start, of_aim) =
           aim_rule(&pointee, (AimStart::Next { eager }, &size), &fields, &root)?;
-        let read_item = item(listed.len());
-        listed.push((rules.len(), start, of_aim));
-        rules.push(aim);
+        let read_item = item(rules.len());
+        rules.push((aim, start, of_aim));
         has_aims = true;
         if eager {
           named_aims.push((&region.name, read_item.clone(), field.vis));
@@ -3065,12 +3016,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     },
   );
 
-  // The list of the rules that have an expression or are aims, at the type level, with their
-  // operations and the pointees of the aims.
-  let rule_list = listed.iter().rev().fold(
+  // The list of the rules at the type level, with their operations and the pointees of the aims.
+  let rule_list = rules.iter().enumerate().rev().fold(
     quote!(()),
-    |next, (index, steps, of_aim)| quote!(#root::RuleAt<#index, #steps, #next #of_aim>),
+    |next, (index, (_, steps, of_aim))| quote!(#root::RuleAt<#index, #steps, #next #of_aim>),
   );
+  let rules = rules.iter().map(|(rule, ..)| rule);
 
   let accessors = (!accessors.is_empty()).then(|| {
     quote! {
@@ -3179,12 +3130,11 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   compile time, and unsafe code that makes one takes the obligation stated on `InPlace`.
       //   So a value of the struct exists only where `puns` checked its pointee, or where unsafe
       //   code put it.
-      // - `Fields` lists the fields in order (see the markers above). `Rules` lists the rules that
-      //   have an expression or are aims (the regions, whose pointee is `[u8]`, and the eager
-      //   aims), which `validate::check_rules` asserts against the layout. `Metadata` is that of
-      //   the last field, which holds the tail of the struct, or `()` without fields, as in Rust.
-      //   The other lists are `()`. `NULL_OPTIMIZED` changes only what the analysis takes to be the
-      //   same in every layout that Rust allows.
+      // - `Fields` lists the fields in order (see the markers above). `Rules` lists the rules, which
+      //   `validate::check_rules` asserts against the layout. `Metadata` is that of the last field,
+      //   which holds the tail of the struct, or `()` without fields, as in Rust. The other lists
+      //   are `()`. `NULL_OPTIMIZED` changes only what the analysis takes to be the same in every
+      //   layout that Rust allows.
       // - `PROBE` is null for a sized struct. For an unsized one, it is the `PROBE` of its last
       //   field cast with `as`, which is made with `as` casts only (see `LAYOUT`). The eager aims
       //   of its fields meet the conditions common to every implementation (`puns/src/lib.rs`,
