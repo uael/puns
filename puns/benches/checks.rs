@@ -27,8 +27,8 @@
 //!
 //! | Check                                  | `puns` | by hand |
 //! |----------------------------------------|-------:|--------:|
-//! | IPv4, UDP, 64 bytes                    |    241 |     217 |
-//! | IPv4, protocol 253                     |    120 |     106 |
+//! | IPv4, UDP, 64 bytes                    |    235 |     217 |
+//! | IPv4, protocol 253                     |    116 |     106 |
 //! | IPv6, TCP behind 3 extension headers   |     75 |     106 |
 //! | IPv6, TCP behind 12 extension headers  |    210 |     322 |
 //! | IPv6, UDP behind 3, 64 bytes           |    209 |     229 |
@@ -51,9 +51,9 @@
 //!
 //! | `AnyFrame` of the bench (6 variants)   | `puns` | `puns`, a call | by hand (a call) |
 //! |----------------------------------------|-------:|---------------:|-----------------:|
-//! | UDP over IPv4 (the first variant)      |    283 |            273 |              244 |
-//! | TCP over IPv4                          |    302 |            290 |              286 |
-//! | UDP over IPv4, a wrong checksum        |    266 |            255 |              246 |
+//! | UDP over IPv4 (the first variant)      |    267 |            251 |              244 |
+//! | TCP over IPv4                          |    289 |            271 |              286 |
+//! | UDP over IPv4, a wrong checksum        |    256 |            245 |              246 |
 //! | ARP                                    |     25 |             41 |               46 |
 //! | VLAN                                   |     25 |             41 |               45 |
 //! | another EtherType (the last variant)   |     21 |             36 |               40 |

@@ -51,52 +51,58 @@ all three, since the optimizer knows that a `Switch` is 0 or 1.
 [`puns/benches/checks.rs`][checks] times each check of `puns` next to the same check written by
 hand, the best of 7 samples of each case in each run, by
 `cargo bench -p puns --features unstable --bench checks` (`opt-level = 3`, LTO, one codegen unit).
-[`docs/checks-2026-11-21.txt`][record] holds the output of each run, with the commit, the version of
+[`docs/checks.txt`][record] holds the output of each run, with the commit, the version of
 `rustc`, the machine, the date and the load, and `cargo xtask checks-chart` writes the chart and the
 table from it.
 
 <!-- checks:start -->
-![The time of each check by puns relative to the same check by hand: from 0.038 to 1.52 times,
-below 1 for 22 of the 33 cases][chart]
+![The time of each check by puns relative to the same check by hand: from 0.030 to 1.60 times,
+below 1 for 22 of the 39 cases][chart]
 
 <details>
 <summary>The times in nanoseconds per check, the median of 5 runs</summary>
 
 | Case | `puns` | by hand |
 |---|---:|---:|
-| `ipv4, udp, 64 bytes` | 5.07 | 4.59 |
-| `ipv4, udp, 1472 bytes` | 22.1 | 22.4 |
-| `ipv4, tcp, 1460 bytes` | 22.2 | 22.0 |
-| `ipv4, protocol 253, 1480 bytes` | 2.80 | 2.48 |
-| `ipv4, udp, 64 bytes, bad checksum` | 5.07 | 4.59 |
-| `ipv6, tcp, 0 headers` | 1.52 | 1.38 |
-| `ipv6, tcp, 3 headers` | 2.29 | 3.46 |
-| `ipv6, tcp, 12 headers` | 5.87 | 10.7 |
-| `ipv6, udp, 3 headers, 64 bytes` | 4.57 | 5.59 |
-| `ipv6, udp, 0 headers, 1400 bytes` | 20.4 | 21.1 |
-| `udp, from_head` | 0.77 | 0.77 |
-| `view enum, udp over ipv4 (first)` | 5.58 | 5.10 |
-| `view enum, tcp over ipv4` | 6.97 | 6.25 |
-| `view enum, udp, bad checksum` | 5.09 | 5.24 |
-| `view enum, arp` | 0.86 | 1.15 |
-| `view enum, vlan` | 0.73 | 1.27 |
-| `view enum, other ethertype (last)` | 0.76 | 1.02 |
-| `[u8] -> [bool], 64 KiB` | 632 | 16,640 |
-| `[u8] -> [Kind] (1, 2, 3, 7), 4 KiB` | 97.2 | 1,057 |
-| `[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB` | 490 | 813 |
-| `[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB` | 25,352 | 16,646 |
-| `[u32] -> [char], 4 KiB` | 85.4 | 276 |
-| `crc32, 64 bytes` | 10.8 | 11.4 |
-| `crc32, 64 bytes (by hand: a byte at a time)` | 10.8 | 66.3 |
-| `crc-32c (a Crc), 64 bytes` | 12.4 | 11.4 |
-| `crc-16/modbus (a Crc), 64 bytes` | 12.4 | 66.0 |
-| `crc-16/xmodem (a Crc), 64 bytes` | 12.1 | 74.2 |
-| `crc32, 1518 bytes` | 492 | 1,174 |
-| `crc32, 1518 bytes (by hand: a byte at a time)` | 490 | 2,813 |
-| `crc-32c (a Crc), 1518 bytes` | 399 | 1,187 |
-| `crc-16/modbus (a Crc), 1518 bytes` | 389 | 2,813 |
-| `crc-16/xmodem (a Crc), 1518 bytes` | 451 | 3,188 |
-| `sum16, 1500 bytes` | 22.1 | 21.9 |
+| `ipv4, udp, 64 bytes` | 9.07 | 8.41 |
+| `ipv4, udp, 1472 bytes` | 43.5 | 42.6 |
+| `ipv4, tcp, 1460 bytes` | 44.4 | 43.9 |
+| `ipv4, protocol 253, 1480 bytes` | 4.47 | 4.04 |
+| `ipv4, udp, 64 bytes, bad checksum` | 9.07 | 8.39 |
+| `ipv6, tcp, 0 headers` | 1.21 | 1.43 |
+| `ipv6, tcp, 3 headers` | 2.98 | 3.88 |
+| `ipv6, tcp, 12 headers` | 10.4 | 14.3 |
+| `ipv6, udp, 3 headers, 64 bytes` | 8.76 | 9.27 |
+| `ipv6, udp, 0 headers, 1400 bytes` | 40.4 | 40.4 |
+| `udp, from_head` | 1.04 | 1.04 |
+| `view enum, udp over ipv4 (first)` | 10.4 | 9.39 |
+| `view enum, tcp over ipv4` | 12.6 | 11.4 |
+| `view enum, udp, bad checksum` | 10.3 | 9.61 |
+| `view enum, arp` | 1.04 | 1.95 |
+| `view enum, vlan` | 0.95 | 1.83 |
+| `view enum, other ethertype (last)` | 0.86 | 1.68 |
+| `[u8] -> [bool], 64 KiB` | 1,228 | 18,379 |
+| `[u8] -> [Kind] (1, 2, 3, 7), 4 KiB` | 134 | 4,402 |
+| `[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB` | 615 | 1,050 |
+| `[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB` | 17,036 | 18,369 |
+| `[u32] -> [char], 4 KiB` | 156 | 277 |
+| `aims, 1 M items (a name, 4 tags)` | 11,637,956 | 9,526,508 |
+| `aims, a tree of 1,000 x 1,000` | 2,149,793 | 2,549,216 |
+| `aims, a tree of 3 levels of 4` | 231 | 292 |
+| `aims, a tree of 19 levels of 2` | 3,820,744 | 3,660,574 |
+| `aims, a chain of 100,000` | 261,296 | 377,312 |
+| `aims, a chain of 1,000 x 64` | 806,455 | 502,477 |
+| `crc32, 64 bytes` | 13.3 | 12.8 |
+| `crc32, 64 bytes (by hand: a byte at a time)` | 13.3 | 86.0 |
+| `crc-32c (a Crc), 64 bytes` | 15.6 | 12.8 |
+| `crc-16/modbus (a Crc), 64 bytes` | 15.5 | 85.5 |
+| `crc-16/xmodem (a Crc), 64 bytes` | 15.0 | 98.3 |
+| `crc32, 1518 bytes` | 584 | 502 |
+| `crc32, 1518 bytes (by hand: a byte at a time)` | 584 | 3,112 |
+| `crc-32c (a Crc), 1518 bytes` | 585 | 506 |
+| `crc-16/modbus (a Crc), 1518 bytes` | 586 | 3,110 |
+| `crc-16/xmodem (a Crc), 1518 bytes` | 613 | 3,340 |
+| `sum16, 1500 bytes` | 40.7 | 39.5 |
 
 </details>
 <!-- checks:end -->
@@ -109,11 +115,18 @@ The code by hand checks a slice with an iterator, such as `bytes.iter().all(|&b|
 computes CRC-32 and CRC-32C 16 bytes at a time, as `puns` does, unless the case says a byte at a
 time, and the two CRC-16s a byte at a time with a table, so their rows compare two algorithms.
 
+The cases named `aims` check the pointees of [eager aims][aims] with the value that holds them. In
+the first, 1,048,576 items each have a name and 4 tags, which hold no pointer. The others are trees
+of a type that points at itself, such as a chain of 100,000 nodes. In the last one, 63 other nodes
+wait at each of 1,000 nodes, where `puns` [holds 32 at once][aims#bounds-of-a-check]. The code by
+hand allocates a list of what is still to check, and does not check that the pointees share no byte.
+`puns` checks it, and allocates nothing.
+
 `puns` checks a slice in blocks of up to 64 bytes without a branch where its elements are 1 to 16
 bytes of scalars, structs and arrays of at most 16 elements, hold no eager aim, and have no rule
 that [reads bytes by offset][rules#reading-the-bytes-of-the-value], holds a walk, divides or takes a
-remainder. Other elements, such as an enum with fields, are checked one at a time, so a slice of
-`MaybeFlag`, whose tag is a niche in a `bool`, is slower than by hand.
+remainder. Other elements, such as an enum with fields, are checked one at a time, as by hand. So a
+slice of `MaybeFlag`, whose tag is a niche in a `bool`, takes about as long as by hand.
 
 ## Build time
 
@@ -121,17 +134,17 @@ The time of the analysis grows with the number of fields, variants, ranges of va
 an automaton ([Bounds of the analysis][how_puns_decides#bounds-of-the-analysis]).
 `cargo xtask build-time` ([`xtask/src/build_time.rs`][build-time]) builds a crate that uses `puns`,
 and prints the best of 3 builds of that crate alone, in seconds. These times were measured on
-2026-11-21, with the library of [#25][pull-25] (commit [`4176671`][commit]), which `main` does not
-hold, `rustc` 1.100.0, on an Apple M4 Max (14 cores, 36 GiB) with macOS 26.7.2, at a load average
-between 3.9 and 4.3. The output of these builds is not in the repository.
+2026-12-24, at commit [`98bb00f`][commit], with `rustc` 1.100.0, on a runner of GitHub Actions
+(Intel Xeon 6975P-C, 4 CPUs), at a load average of 1. The output of these builds is not in the
+repository.
 
 Each struct has five fields, among them an enum and a `bool`. Reading each of 100 structs from bytes
-adds 1.7 s to a debug build and 0.74 s to a release build, about 17 ms and 7 ms per pair of types.
+adds about 1.6 s to either build, 16 ms per pair of types.
 
 | Structs | debug, declared | debug, read | release, declared | release, read |
 |---:|---:|---:|---:|---:|
-| 100 | 0.42 | 2.13 | 0.43 | 1.17 |
-| 200 | 0.75 | 4.19 | 0.77 | 2.24 |
+| 100 | 0.64 | 2.29 | 0.66 | 2.21 |
+| 200 | 1.25 | 4.60 | 1.27 | 4.64 |
 
 A view compares each variant with the later ones, except those that a scalar at the same place
 tells apart. Where each variant starts with a different constant, that scalar tells them all apart,
@@ -141,11 +154,11 @@ build.
 
 | Variants | distinct, debug | distinct, release | overlapping, debug | overlapping, release |
 |---:|---:|---:|---:|---:|
-| 4 | 0.19 | 0.18 | 0.20 | 0.19 |
-| 8 | 0.25 | 0.22 | 0.28 | 0.26 |
-| 16 | 0.42 | 0.32 | 0.72 | 0.47 |
-| 32 | 0.81 | 0.59 | 2.53 | 1.89 |
-| 64 | 1.74 | 1.26 | 9.89 | 24.9 |
+| 4 | 0.18 | 0.20 | 0.21 | 0.21 |
+| 8 | 0.28 | 0.29 | 0.38 | 0.35 |
+| 16 | 0.49 | 0.49 | 0.93 | 0.74 |
+| 32 | 0.97 | 0.94 | 3.12 | 4.74 |
+| 64 | 2.10 | 2.05 | 12.3 | 71.2 |
 
 ## Costs
 
@@ -164,11 +177,12 @@ mostly does not do, so measure the checks in a release build.
 [how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
 [walks]: rules.md#walks
+[aims]: aims.md
+[aims#bounds-of-a-check]: aims.md#bounds-of-a-check
 [rules#reading-the-bytes-of-the-value]: rules.md#reading-the-bytes-of-the-value
 [build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.4/xtask/src/build_time.rs
 [checks]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/benches/checks.rs
 [codegen]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/examples/codegen.rs
-[pull-25]: https://github.com/uael/puns/pull/25
-[commit]: https://github.com/uael/puns/commit/4176671c690b6a75de775d3d4c6f6c607736ff00
-[record]: https://github.com/uael/puns/blob/v0.3.0-beta.4/docs/checks-2026-11-21.txt
+[commit]: https://github.com/uael/puns/commit/98bb00fa9c47c24cc8123dffb752d31768ce0459
+[record]: https://github.com/uael/puns/blob/v0.3.0-beta.4/docs/checks.txt
 [chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.4/docs/charts/checks.svg

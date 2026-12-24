@@ -1,0 +1,225 @@
+Five runs of `cargo bench -p puns --features unstable --bench checks`, at commit 98bb00f, on a
+runner of GitHub Actions (`ubuntu-latest`). Each run starts with its date, in UTC, and the output of
+`uptime`.
+
+Machine: Intel Xeon 6975P-C (4 CPUs), rustc 1.100.0
+
+== run 1
+2026-12-24 20:17:56
+ 20:17:56 up 3 min,  0 users,  load average: 0.89, 0.32, 0.12
+ns per check                                       puns    by hand    ratio
+ipv4, udp, 64 bytes                                9.07       8.42     1.08
+ipv4, udp, 1472 bytes                             43.45      42.55     1.02
+ipv4, tcp, 1460 bytes                             44.70      43.81     1.02
+ipv4, protocol 253, 1480 bytes                     4.48       4.05     1.11
+ipv4, udp, 64 bytes, bad checksum                  9.05       8.39     1.08
+ipv6, tcp, 0 headers                               1.21       1.43     0.85
+ipv6, tcp, 3 headers                               2.98       3.88     0.77
+ipv6, tcp, 12 headers                             10.37      14.29     0.73
+ipv6, udp, 3 headers, 64 bytes                     8.74       9.31     0.94
+ipv6, udp, 0 headers, 1400 bytes                  40.35      40.70     0.99
+udp, from_head                                     1.04       1.04     1.00
+view enum, udp over ipv4 (first)                  10.43       9.49     1.10
+view enum, tcp over ipv4                          12.60      11.45     1.10
+view enum, udp, bad checksum                      10.19       9.61     1.06
+view enum, arp                                     1.07       1.94     0.55
+view enum, vlan                                    0.95       1.82     0.52
+view enum, other ethertype (last)                  0.86       1.68     0.51
+[u8] -> [bool], 64 KiB                          1229.31   18476.83     0.07
+[u8] -> [Kind] (1, 2, 3, 7), 4 KiB               134.57    4218.98     0.03
+[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB     616.08    1050.47     0.59
+[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB   17036.27   18305.73     0.93
+[u32] -> [char], 4 KiB                           156.00     276.79     0.56
+aims, 1 M items (a name, 4 tags)             13035187.00 9960181.50     1.31
+aims, a tree of 1,000 x 1,000                2148634.25 2546465.75     0.84
+aims, a tree of 3 levels of 4                    232.04     292.40     0.79
+aims, a tree of 19 levels of 2               3820744.25 3654711.25     1.05
+aims, a chain of 100,000                      262901.30  377312.47     0.70
+aims, a chain of 1,000 x 64                   804332.78  501551.22     1.60
+crc32, 64 bytes                                   13.26      12.78     1.04
+crc32, 64 bytes (by hand: a byte at a time)       13.26      86.00     0.15
+crc-32c (a Crc), 64 bytes                         15.53      12.79     1.21
+crc-16/modbus (a Crc), 64 bytes                   15.51      85.26     0.18
+crc-16/xmodem (a Crc), 64 bytes                   14.92      98.27     0.15
+crc32, 1518 bytes                                582.98     501.62     1.16
+crc32, 1518 bytes (by hand: a byte at a time)     583.39    3106.75     0.19
+crc-32c (a Crc), 1518 bytes                      585.21     506.34     1.16
+crc-16/modbus (a Crc), 1518 bytes                585.09    3105.53     0.19
+crc-16/xmodem (a Crc), 1518 bytes                613.02    3338.13     0.18
+sum16, 1500 bytes                                 40.61      39.43     1.03
+
+== run 2
+2026-12-24 20:18:17
+ 20:18:17 up 3 min,  0 users,  load average: 0.92, 0.36, 0.14
+ns per check                                       puns    by hand    ratio
+ipv4, udp, 64 bytes                                9.07       8.41     1.08
+ipv4, udp, 1472 bytes                             43.45      42.61     1.02
+ipv4, tcp, 1460 bytes                             44.36      43.92     1.01
+ipv4, protocol 253, 1480 bytes                     4.83       4.04     1.20
+ipv4, udp, 64 bytes, bad checksum                  9.07       8.38     1.08
+ipv6, tcp, 0 headers                               1.21       1.42     0.85
+ipv6, tcp, 3 headers                               2.98       3.88     0.77
+ipv6, tcp, 12 headers                             10.44      14.41     0.72
+ipv6, udp, 3 headers, 64 bytes                     8.76       9.27     0.94
+ipv6, udp, 0 headers, 1400 bytes                  40.23      39.87     1.01
+udp, from_head                                     1.04       1.04     1.00
+view enum, udp over ipv4 (first)                  10.55       9.38     1.12
+view enum, tcp over ipv4                          12.62      11.44     1.10
+view enum, udp, bad checksum                      10.50       9.57     1.10
+view enum, arp                                     1.04       1.94     0.53
+view enum, vlan                                    0.95       1.82     0.52
+view enum, other ethertype (last)                  0.86       1.68     0.51
+[u8] -> [bool], 64 KiB                          1226.12   18144.88     0.07
+[u8] -> [Kind] (1, 2, 3, 7), 4 KiB               134.02    4416.03     0.03
+[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB     614.93    1049.32     0.59
+[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB   16999.37   18324.87     0.93
+[u32] -> [char], 4 KiB                           155.99     276.62     0.56
+aims, 1 M items (a name, 4 tags)             9698584.00 9305246.25     1.04
+aims, a tree of 1,000 x 1,000                2149793.06 2549215.62     0.84
+aims, a tree of 3 levels of 4                    230.23     291.53     0.79
+aims, a tree of 19 levels of 2               3830520.88 3686230.25     1.04
+aims, a chain of 100,000                      260562.52  376523.69     0.69
+aims, a chain of 1,000 x 64                   804105.47  500339.09     1.61
+crc32, 64 bytes                                   13.27      12.78     1.04
+crc32, 64 bytes (by hand: a byte at a time)       13.26      85.90     0.15
+crc-32c (a Crc), 64 bytes                         15.52      12.77     1.22
+crc-16/modbus (a Crc), 64 bytes                   15.51      85.09     0.18
+crc-16/xmodem (a Crc), 64 bytes                   14.96      98.02     0.15
+crc32, 1518 bytes                                582.92     500.94     1.16
+crc32, 1518 bytes (by hand: a byte at a time)     582.71    3107.84     0.19
+crc-32c (a Crc), 1518 bytes                      584.70     506.32     1.15
+crc-16/modbus (a Crc), 1518 bytes                584.97    3108.67     0.19
+crc-16/xmodem (a Crc), 1518 bytes                612.58    3331.77     0.18
+sum16, 1500 bytes                                 40.68      39.41     1.03
+
+== run 3
+2026-12-24 20:18:38
+ 20:18:38 up 4 min,  0 users,  load average: 0.94, 0.41, 0.16
+ns per check                                       puns    by hand    ratio
+ipv4, udp, 64 bytes                                9.08       8.41     1.08
+ipv4, udp, 1472 bytes                             43.52      42.33     1.03
+ipv4, tcp, 1460 bytes                             44.27      43.77     1.01
+ipv4, protocol 253, 1480 bytes                     4.45       4.03     1.10
+ipv4, udp, 64 bytes, bad checksum                  9.03       8.38     1.08
+ipv6, tcp, 0 headers                               1.21       1.42     0.85
+ipv6, tcp, 3 headers                               2.98       3.88     0.77
+ipv6, tcp, 12 headers                             10.38      13.95     0.74
+ipv6, udp, 3 headers, 64 bytes                     8.75       9.27     0.94
+ipv6, udp, 0 headers, 1400 bytes                  40.14      40.22     1.00
+udp, from_head                                     1.04       1.03     1.00
+view enum, udp over ipv4 (first)                  10.49       9.39     1.12
+view enum, tcp over ipv4                          12.58      11.42     1.10
+view enum, udp, bad checksum                      10.25       9.56     1.07
+view enum, arp                                     1.04       1.95     0.53
+view enum, vlan                                    0.95       1.83     0.52
+view enum, other ethertype (last)                  0.86       1.68     0.51
+[u8] -> [bool], 64 KiB                          1228.66   18378.65     0.07
+[u8] -> [Kind] (1, 2, 3, 7), 4 KiB               134.15    4402.00     0.03
+[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB     613.07    1050.50     0.58
+[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB   17004.03   18368.55     0.93
+[u32] -> [char], 4 KiB                           156.00     276.82     0.56
+aims, 1 M items (a name, 4 tags)             9166254.50 9169535.75     1.00
+aims, a tree of 1,000 x 1,000                2147559.75 2549035.00     0.84
+aims, a tree of 3 levels of 4                    230.70     292.25     0.79
+aims, a tree of 19 levels of 2               3809886.88 3645987.75     1.04
+aims, a chain of 100,000                      261193.23  377060.22     0.69
+aims, a chain of 1,000 x 64                   807494.88  502476.77     1.61
+crc32, 64 bytes                                   13.30      12.81     1.04
+crc32, 64 bytes (by hand: a byte at a time)       13.32      85.85     0.16
+crc-32c (a Crc), 64 bytes                         15.55      12.83     1.21
+crc-16/modbus (a Crc), 64 bytes                   15.53      85.47     0.18
+crc-16/xmodem (a Crc), 64 bytes                   14.92      98.19     0.15
+crc32, 1518 bytes                                583.55     501.57     1.16
+crc32, 1518 bytes (by hand: a byte at a time)     583.66    3112.36     0.19
+crc-32c (a Crc), 1518 bytes                      585.33     506.38     1.16
+crc-16/modbus (a Crc), 1518 bytes                585.72    3110.01     0.19
+crc-16/xmodem (a Crc), 1518 bytes                613.05    3340.25     0.18
+sum16, 1500 bytes                                 40.73      39.55     1.03
+
+== run 4
+2026-12-24 20:18:59
+ 20:18:59 up 4 min,  0 users,  load average: 0.96, 0.45, 0.18
+ns per check                                       puns    by hand    ratio
+ipv4, udp, 64 bytes                                9.07       8.41     1.08
+ipv4, udp, 1472 bytes                             43.77      42.61     1.03
+ipv4, tcp, 1460 bytes                             44.37      43.97     1.01
+ipv4, protocol 253, 1480 bytes                     4.45       4.03     1.10
+ipv4, udp, 64 bytes, bad checksum                  9.08       8.41     1.08
+ipv6, tcp, 0 headers                               1.21       1.43     0.85
+ipv6, tcp, 3 headers                               2.98       3.90     0.76
+ipv6, tcp, 12 headers                             10.42      14.22     0.73
+ipv6, udp, 3 headers, 64 bytes                     8.79       9.27     0.95
+ipv6, udp, 0 headers, 1400 bytes                  40.46      40.45     1.00
+udp, from_head                                     1.04       1.04     1.00
+view enum, udp over ipv4 (first)                  10.42       9.41     1.11
+view enum, tcp over ipv4                          12.46      11.44     1.09
+view enum, udp, bad checksum                      10.27       9.64     1.07
+view enum, arp                                     1.05       1.95     0.54
+view enum, vlan                                    0.95       1.83     0.52
+view enum, other ethertype (last)                  0.86       1.69     0.51
+[u8] -> [bool], 64 KiB                          1228.23   18417.76     0.07
+[u8] -> [Kind] (1, 2, 3, 7), 4 KiB               134.19    4309.72     0.03
+[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB     615.47    1051.44     0.59
+[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB   17089.58   18441.20     0.93
+[u32] -> [char], 4 KiB                           156.42     278.08     0.56
+aims, 1 M items (a name, 4 tags)             11637955.50 9526507.50     1.22
+aims, a tree of 1,000 x 1,000                2157294.31 2555040.75     0.84
+aims, a tree of 3 levels of 4                    229.33     292.18     0.78
+aims, a tree of 19 levels of 2               3813910.12 3682865.38     1.04
+aims, a chain of 100,000                      261295.74  377682.27     0.69
+aims, a chain of 1,000 x 64                   806455.41  502676.83     1.60
+crc32, 64 bytes                                   13.28      12.81     1.04
+crc32, 64 bytes (by hand: a byte at a time)       13.33      86.16     0.15
+crc-32c (a Crc), 64 bytes                         15.66      12.90     1.21
+crc-16/modbus (a Crc), 64 bytes                   15.58      85.84     0.18
+crc-16/xmodem (a Crc), 64 bytes                   15.01      99.67     0.15
+crc32, 1518 bytes                                585.95     504.86     1.16
+crc32, 1518 bytes (by hand: a byte at a time)     586.77    3138.31     0.19
+crc-32c (a Crc), 1518 bytes                      588.43     509.38     1.16
+crc-16/modbus (a Crc), 1518 bytes                589.19    3122.37     0.19
+crc-16/xmodem (a Crc), 1518 bytes                616.16    3367.51     0.18
+sum16, 1500 bytes                                 41.26      39.62     1.04
+
+== run 5
+2026-12-24 20:19:20
+ 20:19:20 up 4 min,  0 users,  load average: 0.97, 0.48, 0.20
+ns per check                                       puns    by hand    ratio
+ipv4, udp, 64 bytes                                9.32       8.45     1.10
+ipv4, udp, 1472 bytes                             43.68      42.61     1.03
+ipv4, tcp, 1460 bytes                             44.51      44.06     1.01
+ipv4, protocol 253, 1480 bytes                     4.47       4.05     1.11
+ipv4, udp, 64 bytes, bad checksum                  9.10       8.44     1.08
+ipv6, tcp, 0 headers                               1.22       1.43     0.85
+ipv6, tcp, 3 headers                               2.99       3.90     0.77
+ipv6, tcp, 12 headers                             10.52      14.35     0.73
+ipv6, udp, 3 headers, 64 bytes                     8.81       9.31     0.95
+ipv6, udp, 0 headers, 1400 bytes                  40.41      40.44     1.00
+udp, from_head                                     1.04       1.04     1.00
+view enum, udp over ipv4 (first)                  10.38       9.39     1.11
+view enum, tcp over ipv4                          12.36      11.51     1.07
+view enum, udp, bad checksum                      10.39       9.62     1.08
+view enum, arp                                     1.04       1.95     0.53
+view enum, vlan                                    0.95       1.84     0.52
+view enum, other ethertype (last)                  0.86       1.69     0.51
+[u8] -> [bool], 64 KiB                          1228.26   18365.97     0.07
+[u8] -> [Kind] (1, 2, 3, 7), 4 KiB               134.10    4606.69     0.03
+[u8] -> [Small] (repr(Rust): a tag, a bool), 4 KiB     613.66    1056.67     0.58
+[u8] -> [MaybeFlag] (repr(Rust): a niche), 64 KiB   17098.95   18387.63     0.93
+[u32] -> [char], 4 KiB                           156.71     279.34     0.56
+aims, 1 M items (a name, 4 tags)             12217876.00 10263196.50     1.19
+aims, a tree of 1,000 x 1,000                2151410.81 2553197.00     0.84
+aims, a tree of 3 levels of 4                    261.13     293.20     0.89
+aims, a tree of 19 levels of 2               3840534.50 3660574.38     1.05
+aims, a chain of 100,000                      262076.16  377476.08     0.69
+aims, a chain of 1,000 x 64                   811446.91  502911.66     1.61
+crc32, 64 bytes                                   13.32      12.80     1.04
+crc32, 64 bytes (by hand: a byte at a time)       13.33      86.05     0.15
+crc-32c (a Crc), 64 bytes                         15.60      12.89     1.21
+crc-16/modbus (a Crc), 64 bytes                   15.56      85.79     0.18
+crc-16/xmodem (a Crc), 64 bytes                   14.98      99.26     0.15
+crc32, 1518 bytes                                584.01     502.49     1.16
+crc32, 1518 bytes (by hand: a byte at a time)     585.56    3112.64     0.19
+crc-32c (a Crc), 1518 bytes                      587.72     507.26     1.16
+crc-16/modbus (a Crc), 1518 bytes                586.60    3116.87     0.19
+crc-16/xmodem (a Crc), 1518 bytes                612.57    3345.89     0.18
+sum16, 1500 bytes                                 40.86      39.52     1.03
