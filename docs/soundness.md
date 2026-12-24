@@ -125,8 +125,10 @@ arguments of its process, if they name a crate, are those of the `rustc` that co
 derive names a type][layouts#how-the-derive-names-a-type]). `Pun` must not be implemented by hand.
 
 An attribute macro below `#[derive(Pun)]` runs after the derive has read the item, and may change
-it. The build fails if the macro adds, removes or renames a field or a variant, or changes the type
-of a field, except that a field added to a union is accepted. In an enum with fields, it also fails
+it. The build fails if the macro puts an item of another kind in place of it, such as a union in
+place of a struct, if it adds, removes or renames a field or a variant, or if it changes the type of
+a field. Two of these changes are accepted, since they are sound: a field added to a union, and a
+struct of one field in place of a union of that field. The build of an enum with fields also fails
 if the macro changes a discriminant, or reorders variants whose discriminants are implicit. Under a
 new order of the fields or a new `repr`, the layout is that of the type as compiled, or the build
 fails. Two changes of a macro are not found:
@@ -137,7 +139,7 @@ fails. Two changes of a macro are not found:
   every compilation, though Rust does not promise it.
 
 The [crate documentation of `puns-derive`][puns-derive] says how the derive meets each claim, and
-why a field added to a union is sound. [The derive against other paths and rewritten
+why the two accepted changes are sound. [The derive against other paths and rewritten
 items][testing#the-derive-against-other-paths-and-rewritten-items] says how each claim is tested.
 
 ## What `puns` relies on
