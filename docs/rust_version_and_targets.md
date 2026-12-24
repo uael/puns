@@ -32,16 +32,16 @@ evaluated by that version too, and builds the library and its examples on 1.100.
   evaluation is taking a long time". So the analysis cannot take a step for each byte of a type, nor
   a step or an instance for each element of an array, and its searches stop at the
   [bounds][how_puns_decides#bounds-of-the-analysis].
-- **No function that a type chooses.** The check of a [rule][rules] is generic `const fn` code,
-  where stable Rust refuses a call through a function pointer ("function pointer calls are not
-  allowed in constant functions"), and a call of a trait method or of an associated function of a
-  trait (E0015, "cannot call non-const method" or "cannot call non-const associated function"),
-  since const traits are unstable (E0658, "const trait impls are experimental"), on Rust 1.99.0 and
-  1.100.0 alike. A function of the user could be called only outside `const`. So a rule calls only
-  the functions of rules, while a [getter][macro@Pun#get], written in the deriving crate, may call
-  any `const fn`. For the same reason, the implementations of standard traits, such as `Display`
-  for [`Error`] and the types of [`num`], and `From` between a type of `num` and its integer, are
-  not `const`.
+- **No function that a type chooses.** Generic `const fn` code cannot call a function that one of
+  its types provides. On Rust 1.99.0 and 1.100.0 alike, stable Rust refuses a call through a
+  function pointer there ("function pointer calls are not allowed in constant functions"), and a
+  call of a trait method or of an associated function of a trait (E0015, "cannot call non-const
+  method" or "cannot call non-const associated function"), since const traits are unstable (E0658,
+  "const trait impls are experimental"). The check of a [rule][rules] is such code, and could call a
+  function of the user only outside `const`. So a rule calls only the functions of rules, while a
+  [getter][macro@Pun#get], which is written in the deriving crate, may call any `const fn`. For the
+  same reason, the implementations of standard traits are not `const`, such as `Display` for
+  [`Error`] and the types of [`num`], and `From` between a type of `num` and its integer.
 - **No comparison of types in `const`.** So `puns` tells types apart by an
   [identity][layouts#the-same-type], which some types lack.
 - **No unsized value by value.** Rust cannot return an unsized value, and `puns` never allocates, so
@@ -53,11 +53,11 @@ evaluated by that version too, and builds the library and its examples on 1.100.
   variant that holds a union none of whose fields has values
   ([conditions][macro@Pun#enums-with-fields]).
 - **The recursion limit.** The check of a struct recurses over its fields, and that of an enum over
-  its variants. With the default [`recursion_limit`] of 128, on Rust 1.100.0, [`from_bytes`] of a
-  `repr(C)` struct of 127 `bool`s compiles, and of 128 fails ("reached the recursion limit while
-  instantiating"), and of a `repr(u16)` enum of 128 variants that each hold a `bool` compiles, and
-  of 129 fails. A struct that holds the struct lowers that number by 1, and by 1 more for each field
-  before it. A larger type needs a higher `#![recursion_limit]` in the crate that
+  its variants, so the default [`recursion_limit`] of 128 bounds their number. On Rust 1.100.0,
+  [`from_bytes`] compiles for a `repr(C)` struct of 127 `bool`s, and for a `repr(u16)` enum of 128
+  variants that each hold a `bool`. With one more of either, it fails ("reached the recursion limit
+  while instantiating"). A struct that holds the struct lowers that number by 1, and by 1 more for
+  each field before it. For a larger type, set a higher `#![recursion_limit]` in the crate that
   calls the function.
 
 ## Targets
@@ -100,4 +100,3 @@ What `unsafe` code assumes of the target (the alignment of a primitive, the widt
 [macro@Pun#enums-with-fields]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#enums-with-fields
 [macro@Pun#get]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#get
 [rules]: rules.md
-

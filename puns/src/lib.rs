@@ -113,6 +113,22 @@ pub use layout::{crc32, sum16};
 /// Implements [`Pun`](trait@Pun) for a struct, an enum or a union, or the reading functions of a
 /// view, from its declaration and its `#[pun(..)]` attributes.
 ///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Listener {
+///   port: u16be,
+///   open: bool,
+/// }
+///
+/// let listener = puns::from_bytes::<Listener>(&[0x1f, 0x90, 1]).unwrap();
+/// assert_eq!((listener.port.get(), listener.open), (8080, true));
+/// // A byte of 2 is not a `bool`.
+/// assert!(puns::from_bytes::<Listener>(&[0x1f, 0x90, 2]).is_err());
+/// ```
+///
 /// The derive takes the layout from the compiler, and the [valid] values from the `Pun`
 /// implementations of the fields and from the attributes, whose expressions [The language of
 /// rules](crate::reference::rules) specifies. [What the derive
@@ -379,8 +395,29 @@ pub use layout::{crc32, sum16};
 /// `i128` in two's complement, so that a pointee may be before the struct, and is the field's
 /// integer by default, so a signed field gives a negative distance. `EXPR` may read other fields
 /// instead, and the field is then still an `InPlace`. After the type, `len = EXPR` gives the length
-/// of an unsized pointee. An aim that no method reads may leave out the name. [`InPlace`] shows a
-/// pointer.
+/// of an unsized pointee. An aim that no method reads may leave out the name.
+///
+/// A header that says where its text is, and how long it is:
+///
+/// ```
+/// use puns::{InPlace, Pun};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Title {
+///   count: u8,
+///   #[pun(pointer(text: str, len = count))]
+///   start: InPlace<u8>,
+/// }
+///
+/// // The text is 2 bytes long, and starts 3 bytes after the start of the `Title`.
+/// let title = puns::from_head::<Title>(&[2, 3, 0, b'h', b'i']).unwrap().0;
+/// assert_eq!(title.text(), "hi");
+/// // A text that goes past the end of the bytes is not one.
+/// assert!(puns::from_head::<Title>(&[3, 3, 0, b'h', b'i']).is_err());
+/// ```
+///
+/// [`InPlace`] shows a pointer to a value before the struct.
 ///
 /// ### `regions`
 ///

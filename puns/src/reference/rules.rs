@@ -5,20 +5,20 @@
 //! [`layout::Dfa`]: layout::Dfa
 //! [`try_pun`]: try_pun
 //! [aims]: super::aims
-//! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [aims#regions]: super::aims#regions
-//! [how_puns_decides#requirements]: super::how_puns_decides#requirements
-//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
-//! [not_yet]: super::not_yet
 //! [fn@crc32]: fn@layout::crc32
 //! [fn@sum16]: fn@layout::sum16
-//! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
-//! [rust_version_and_targets#limits-of-rust]: super::rust_version_and_targets#limits-of-rust
+//! [how_puns_decides#parts-that-share-a-check]: super::how_puns_decides#parts-that-share-a-check
+//! [how_puns_decides#requirements]: super::how_puns_decides#requirements
+//! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [macro@Pun#assert]: macro@Pun#assert
 //! [macro@Pun#len]: macro@Pun#len
 //! [macro@Pun#pointer]: macro@Pun#pointer
 //! [macro@Pun#regions]: macro@Pun#regions
 //! [macro@Pun#size]: macro@Pun#size
+//! [not_yet]: super::not_yet
+//! [rust_version_and_targets#limits-of-rust]: super::rust_version_and_targets#limits-of-rust
+//! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
 #![doc = include_str!("../../docs/rules.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

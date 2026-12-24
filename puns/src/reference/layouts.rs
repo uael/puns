@@ -7,6 +7,7 @@
 //! [`layout::UNSTABLE`]: layout::UNSTABLE
 //! [`num`]: num
 //! [`Pun`]: trait@Pun
+//! [`pun_mut`]: pun_mut
 //! [`Scalar`]: trait@Scalar
 //! [`Spec`]: layout::Spec
 //! [`Spec::maybe_uninit`]: layout::Spec::maybe_uninit
@@ -15,14 +16,15 @@
 //! [`u8in`]: num::u8in
 //! [aims#checking-an-aim]: super::aims#checking-an-aim
 //! [api#initialized-bytes]: super::api#initialized-bytes
-//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
-//! [macro@Pun#compile-time-errors]: macro@Pun#compile-time-errors
+//! [how_puns_decides#parts-that-share-a-check]: super::how_puns_decides#parts-that-share-a-check
+//! [how_puns_decides#requirements]: super::how_puns_decides#requirements
 //! [how_puns_decides#the-analysis]: super::how_puns_decides#the-analysis
+//! [macro@Pun#compile-time-errors]: macro@Pun#compile-time-errors
 //! [rules]: super::rules
 //! [rules#reading-the-bytes-of-the-value]: super::rules#reading-the-bytes-of-the-value
 //! [soundness#how-rustc-places-fields]: super::soundness#how-rustc-places-fields
-//! [soundness#the-tag-of-an-enum-of-the-rust-representation]: super::soundness#the-tag-of-an-enum-of-the-rust-representation
 //! [soundness#the-tag-of-a-reprc-enum]: super::soundness#the-tag-of-a-reprc-enum
+//! [soundness#the-tag-of-an-enum-of-the-rust-representation]: super::soundness#the-tag-of-an-enum-of-the-rust-representation
 //! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
 //! [soundness#what-rust-documents]: super::soundness#what-rust-documents
 //! [soundness#what-the-derive-trusts]: super::soundness#what-the-derive-trusts

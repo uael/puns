@@ -34,7 +34,7 @@
 //! # What a check reads
 //!
 //! A proven part is still checked where it [shares a
-//! check](crate::reference::how_puns_decides#proven-checked-and-refused), where a source pattern
+//! check](crate::reference::how_puns_decides#parts-that-share-a-check), where a source pattern
 //! lies under something that is not one, which marks every leaf, and past the capacity of
 //! [`Marks`]. So each proof records whether such a check would read a byte that may be
 //! uninitialized in the source ([`Relation::unreadable`]), and a leaf both marked and unreadable is
