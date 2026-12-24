@@ -395,8 +395,29 @@ pub use layout::{crc32, sum16};
 /// `i128` in two's complement, so that a pointee may be before the struct, and is the field's
 /// integer by default, so a signed field gives a negative distance. `EXPR` may read other fields
 /// instead, and the field is then still an `InPlace`. After the type, `len = EXPR` gives the length
-/// of an unsized pointee. An aim that no method reads may leave out the name. [`InPlace`] shows a
-/// pointer.
+/// of an unsized pointee. An aim that no method reads may leave out the name.
+///
+/// A header that says where its text is, and how long it is:
+///
+/// ```
+/// use puns::{InPlace, Pun};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Title {
+///   count: u8,
+///   #[pun(pointer(text: str, len = count))]
+///   start: InPlace<u8>,
+/// }
+///
+/// // The text is 2 bytes long, and starts 3 bytes after the start of the `Title`.
+/// let title = puns::from_head::<Title>(&[2, 3, 0, b'h', b'i']).unwrap().0;
+/// assert_eq!(title.text(), "hi");
+/// // A text that goes past the end of the bytes is not one.
+/// assert!(puns::from_head::<Title>(&[3, 3, 0, b'h', b'i']).is_err());
+/// ```
+///
+/// [`InPlace`] shows a pointer to a value before the struct.
 ///
 /// ### `regions`
 ///

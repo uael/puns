@@ -58,9 +58,9 @@ such as a `u8`, a `u16be` or a `NonZero<u32>`, or a sized struct whose only fiel
 such an integer, as large as the struct. The functions `le` and `be` read the bytes of any other
 field, such as a field of a field or an element of an array.
 
-A signed integer is named only under a cast, as `off as u128`, which sign-extends it, so that `-1 as
-u128` is `u128::MAX`. A floating-point number, a `bool`, a `char` or an enum is refused, since its
-bits are not its value. So is a signed field without its cast:
+A signed integer is named only under a cast, as `off as u128`, which sign-extends it, so that
+`-1 as u128` is `u128::MAX`. A floating-point number, a `bool`, a `char` or an enum is refused,
+since its bits are not its value. So is a signed field without its cast:
 
 ```rust,compile_fail,E0080
 use puns::Pun;
@@ -106,10 +106,10 @@ Besides its fields, a rule is made of:
   floating-point, negative, signed or `char` literal is refused, since it would mean something else
   as a `u128`.
 - **Constants** of an unsigned integer type. A constant is any expression that names no field, `let`
-  or walk, and Rust computes it as written: `MAX_LEN`, `size_of::<Header>()`, `offset_of!(Self,
-  field)`, a const parameter `N`, a cast of a constant (`-1i8 as u8`, `'a' as u32`), or `self::f(3)`
-  for a `const fn f`. Name such a function by its path, since `f(3)` is taken for a [function of
-  rules](#functions), and refused if it is not one.
+  or walk, and Rust computes it as written: `MAX_LEN`, `size_of::<Header>()`,
+  `offset_of!(Self, field)`, a const parameter `N`, a cast of a constant (`-1i8 as u8`,
+  `'a' as u32`), or `self::f(3)` for a `const fn f`. Name such a function by its path, since `f(3)`
+  is taken for a [function of rules](#functions), and refused if it is not one.
 - **Operators**: `+ - * / % & | ^ << >> == != < <= > >= && || !`. On an integer, `!` is a bitwise
   not (`!3` is `0xffff..fffc`), and on a `bool` a logical not.
 - **Casts**: `as u8`, `as u16`, `as u32`, `as u64` and `as usize` keep the low bits, with the width
@@ -144,15 +144,16 @@ assert!(puns::try_pun::<_, Span>([3u8, 1]).is_err());
 `<<` drops the bits that it shifts out, so `(1 << 127) << 1` is `0`.
 
 As in Rust, the right side of `&&` and `||`, and the branch of an `if` that is not taken, are not
-computed. So `kind != 7 || be(40, 2) == 0` holds for a short value of another kind, while `be(40, 2)
-== 0 || kind != 7` fails. A `let` is always computed, and a block fails if one of its `let`s fails.
+computed. So `kind != 7 || be(40, 2) == 0` holds for a short value of another kind, while
+`be(40, 2) == 0 || kind != 7` fails. A `let` is always computed, and a block fails if one of its
+`let`s fails.
 
 ## Reading the bytes of the value
 
 A rule can read the bytes of the value with the [functions](#functions), whose offsets count from
-the start of the value. An MQTT packet, whose length is a LEB128 after its first byte, is `size = 1
-+ leb128_len(1) + leb128(1)`. A WebSocket frame from a server gives its length in 7, 16 or 64 bits
-([`transport.rs`] adds the key of a masked frame):
+the start of the value. An MQTT packet, whose length is a LEB128 after its first byte, is
+`size = 1 + leb128_len(1) + leb128(1)`. A WebSocket frame from a server gives its length in 7, 16 or
+64 bits ([`transport.rs`] adds the key of a masked frame):
 
 ```rust
 use puns::Pun;
@@ -214,9 +215,10 @@ These compute a checksum of the bytes from `start` to `end`:
 - `crc32(start, end)`: the Ethernet CRC-32, as [`crc32`][fn@crc32] computes it.
 - `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`: a CRC of 1 to 64 bits whose input and
   output are reflected alike, by its parameters in the catalogue of parametrised CRC algorithms
-  ([`layout::Crc`]). `crc::<16, 0x8005, 0xffff, true, 0>` is the Modbus CRC, and `crc::<32,
-  0x1edc6f41, 0xffffffff, true, 0xffffffff>` is CRC-32C. The other parameters fit in `WIDTH` bits. A
-  CRC that reflects only its input or its output, such as CRC-12/UMTS, has no such parameters.
+  ([`layout::Crc`]). `crc::<16, 0x8005, 0xffff, true, 0>` is the Modbus CRC, and
+  `crc::<32, 0x1edc6f41, 0xffffffff, true, 0xffffffff>` is CRC-32C. The other parameters fit in
+  `WIDTH` bits. A CRC that reflects only its input or its output, such as CRC-12/UMTS, has no such
+  parameters.
 - `crc32(start, end, from, to)` and `crc::<..>(start, end, from, to)`: the same, with the bytes from
   `from` to `to` read as zeros, for a CRC over the header that holds it (GPT).
 - `sum16(start, end)`: the ones' complement sum of the 16-bit words, as [`sum16`][fn@sum16] computes
@@ -296,19 +298,19 @@ assert_eq!((&name.text, rest), (&b"abc\0"[..], &b"def"[..]));
 assert!(puns::from_head::<Name>(b"abc").is_err());
 ```
 
-In a list of "type, length, value", the offset of the first type 0 is `walk(0, |at| be(at, 1) != 0,
-|at| at + 2 + be(at + 1, 1))`. Walks may nest.
+In a list of "type, length, value", the offset of the first type 0 is
+`walk(0, |at| be(at, 1) != 0, |at| at + 2 + be(at + 1, 1))`. Walks may nest.
 
-A walk always ends. It fails if `COND` or `NEXT` fails, or if `COND` still holds after `8 * size +
-128` steps, one for each bit of the bytes it may read and of a `u128` (`usize::MAX` where that
-number does not fit in a `usize`), so a walk over the bits of a field fits any value. `size` is
-`size_of_val(self)`, or the bytes left in the input for a `size` or `len` rule.
+A walk always ends. It fails if `COND` or `NEXT` fails, or if `COND` still holds after
+`8 * size + 128` steps, one for each bit of the bytes it may read and of a `u128` (`usize::MAX`
+where that number does not fit in a `usize`), so a walk over the bits of a field fits any value.
+`size` is `size_of_val(self)`, or the bytes left in the input for a `size` or `len` rule.
 
-The state of a walk is one `u128`. To keep two numbers in it, pack them at bit 64, as `(kind << 64)
-+ start`: on a 64-bit target each half is then one register, and an addition to the low half that
-cannot carry stays in it. [`ethernet.rs`] checks the IPv6 checksum behind any chain of extension
-headers this way, and [`codegen.rs`] shows its machine code. Each operation runs in the narrowest
-register that its range allows, though a condition does not yet narrow a range ([Not done
+The state of a walk is one `u128`. To keep two numbers in it, pack them at bit 64, as
+`(kind << 64) + start`: on a 64-bit target each half is then one register, and an addition to the
+low half that cannot carry stays in it. [`ethernet.rs`] checks the IPv6 checksum behind any chain of
+extension headers this way, and [`codegen.rs`] shows its machine code. Each operation runs in the
+narrowest register that its range allows, though a condition does not yet narrow a range ([Not done
 yet][not_yet]).
 
 ## Limits of the evaluator

@@ -282,8 +282,8 @@ conditions are about its [extent][layouts#padding-and-extent]:
   `size_of::<S>() == size_of::<D>()`.
 - *An extent in common*: some length of the slice of `S` gives it an extent that a `D` can have. The
   check at run time tests that the value has such an extent, and that the `D` of that extent, with
-  any padding after its slice, fits in the value. For sized types, `size_of::<S>() ==
-  size_of::<D>()`.
+  any padding after its slice, fits in the value. For sized types,
+  `size_of::<S>() == size_of::<D>()`.
 - *Room for the target*: every value of `S` has an extent at least that of the smallest `D`. For
   sized types, `size_of::<S>() >= size_of::<D>()`.
 - *Sized source and target*: `S` and `D` are sized, since where the last bytes of an unsized `S`

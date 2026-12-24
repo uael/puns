@@ -44,9 +44,9 @@ An aim says three things about its pointee:
 
 The derive declares aims with `pointer(..)` on a field and `regions(..)` on the last field
 ([Aims][macro@Pun#aims]). The field of an eager aim is an [`InPlace<T>`][`InPlace`], which no safe
-code can make. The type of a pointee is a [`Pointee`]: a [`Pun`][trait-pun] type, or a [`Thin<T,
-M>`][`Thin`], which is a `T` with the metadata of a pointer to it, such as the length of a slice,
-stored before it as an `M`. With `Thin`, a pointer of one format can point at any `T`.
+code can make. The type of a pointee is a [`Pointee`]: a [`Pun`][trait-pun] type, or a
+[`Thin<T, M>`][`Thin`], which is a `T` with the metadata of a pointer to it, such as the length of a
+slice, stored before it as an `M`. With `Thin`, a pointer of one format can point at any `T`.
 
 ## Checking an aim
 

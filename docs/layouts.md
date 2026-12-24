@@ -100,9 +100,9 @@ reference to it.
 
 `MaybeUninit<T>` is padding with the size and the alignment of `T`. It accepts any bytes, and as a
 source it proves only a target that accepts any bytes too. Through a `&mut`, both directions count.
-A `&mut T` is made from a `MaybeUninit<T>` only if `T` requires no byte initialized. A `&mut
-MaybeUninit<T>` may write uninitialized bytes, so it is made only from a source that accepts them
-there. `MaybeUninit<T>` is `Pun` only if `T` is, so that it never holds an `UnsafeCell`.
+A `&mut T` is made from a `MaybeUninit<T>` only if `T` requires no byte initialized. A
+`&mut MaybeUninit<T>` may write uninitialized bytes, so it is made only from a source that accepts
+them there. `MaybeUninit<T>` is `Pun` only if `T` is, so that it never holds an `UnsafeCell`.
 
 `PhantomData<T>` is a scalar with no bytes, so types that differ only in phantom parameters or
 lifetimes have the same layout ([What deriving `Pun` means][soundness#what-deriving-pun-means]).
@@ -345,9 +345,9 @@ every layout. The pun then compiles only if every byte under the part is initial
 
 Rust does not document how an enum of the `Rust` representation stores its tag. Without the
 `unstable` feature, `puns` assumes the algorithm of `rustc` where `-Zrandomize-layout` cannot change
-its result, for `Option`, `Result` and derived enums alike. So `enum Ticket { Free,
-Paid(NonZero<u32>) }` is assumed to be laid out as `Option<NonZero<u32>>`, though Rust documents
-only the second.
+its result, for `Option`, `Result` and derived enums alike. So
+`enum Ticket { Free, Paid(NonZero<u32>) }` is assumed to be laid out as `Option<NonZero<u32>>`,
+though Rust documents only the second.
 
 An enum is laid out as follows:
 
@@ -443,9 +443,9 @@ no identity. The message of a refusal says where a part has none. Bound each typ
 that may be uninitialized is the same type as nothing, itself included.
 
 A part that is a `ManuallyDrop<T>` is of the same type as a part that is a `T`, since `core` gives
-them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: for `struct Three<A,
-B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges `Three<ManuallyDrop<u8>, u16, u32>` and
-`Three<u8, u16, u32>` differently.
+them one layout. But a type made of a `ManuallyDrop<T>` is not made of a `T`: for
+`struct Three<A, B, C> { a: A, b: B, c: C }`, `-Zrandomize-layout` arranges
+`Three<ManuallyDrop<u8>, u16, u32>` and `Three<u8, u16, u32>` differently.
 
 #### How the derive names a type
 
