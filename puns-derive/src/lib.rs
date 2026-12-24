@@ -204,7 +204,7 @@ use std::{
 
 mod args;
 
-use proc_macro2::{Group, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Span, TokenStream, TokenTree};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
   Attribute, BinOp, Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, ExprRange,
@@ -1563,8 +1563,20 @@ impl<'a> Compiler<'a> {
           // value.
           let path =
             matches!(tokens.peek(), Some(TokenTree::Punct(punct)) if punct.as_char() == ':');
+          // A function of rules is called by its name alone, such as `be(1, 4)` or
+          // `crc::<16, ..>(0, 4)`.
+          let computed = if path {
+            ident == "crc"
+              && matches!(tokens.clone().nth(2), Some(TokenTree::Punct(punct))
+                if punct.as_char() == '<')
+          } else {
+            ARITIES.iter().any(|(function, _)| ident == function)
+              && matches!(tokens.peek(), Some(TokenTree::Group(group))
+                if group.delimiter() == Delimiter::Parenthesis)
+          };
           if (ident == "self" && !path)
             || self.variable(&ident).is_some()
+            || computed
             || self.fields.iter().any(|field| field.member == Member::Named(ident.clone()))
           {
             return true;
