@@ -1601,7 +1601,11 @@ const unsafe fn run<P: ?Sized + Pointee, L: Whole>(first: Waiting, input: &mut I
   input.parts = parts_below;
   // SAFETY: As above. `open` and `kept` are null or valid for writes, as `Input::open` says.
   unsafe {
-    if let Some((high, kept)) = aside {
+    if !fault.is_null() {
+      // The check is over, so no sequence goes on. `open` may point to an entry of this loop, whose
+      // frame ends here, so the loops below find it null.
+      input.open = core::ptr::null_mut();
+    } else if let Some((high, kept)) = aside {
       // The sequence in which the loop started goes on where it returns, from the largest end of its
       // claims, with the pointee that waits since the last of them.
       if !tail {
@@ -2057,9 +2061,11 @@ pub struct Input {
   pub(crate) cursor: usize,
   /// Where the claims of that sequence must end.
   hi: usize,
-  /// The `hi` of the pointee that waits since the last claim, or null. It points into [`Loops`],
-  /// valid for writes and fixed: only [`waits`] and [`run`] set it, and [`start`] resets it before
-  /// the frame of the first loop ends.
+  /// The `hi` of the pointee that waits since the last claim, or null. That pointee is the next one
+  /// of [`Loops`], in the frame of [`start`], or an entry of a loop that runs, in the frame of its
+  /// [`run`], and neither moves, so `open` is valid for writes. [`waits`], [`put`] and [`make_room`]
+  /// set it. It does not outlive the frame that it points to: a [`run`] that finds no fault has
+  /// taken all its entries, and one that finds a fault sets it to null.
   open: *mut usize,
 }
 
