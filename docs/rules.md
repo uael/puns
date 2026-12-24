@@ -34,8 +34,9 @@ Five attributes of the derive take rules:
 | [`regions`][macro@Pun#regions] | the last field | the size of each [region][aims#regions] |
 | [`pointer`][macro@Pun#pointer] | a field | the place of a [pointee][aims] |
 
-A rule is a [requirement][how_puns_decides#requirements]. It is checked when a value is made from
-another type, as by [`try_pun`] or [`from_head`], unless the source proves it.
+A rule is a [requirement][how_puns_decides#requirements], except an eager [aim][aims], which is a
+guarantee ([Eager aims][soundness#eager-aims]). It is checked when a value is made from another
+type, as by [`try_pun`] or [`from_head`], unless the source proves it.
 
 A rule is written as a Rust expression over the fields of its struct, constants, and the bytes of
 the value, with operators, `if`, blocks of `let`s and the [functions](#functions) below. It calls no
@@ -346,6 +347,7 @@ limit where it is, with the numbers.
 [not_yet]: not_yet.md
 [fn@crc32]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/fn.crc32.html
 [fn@sum16]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/fn.sum16.html
+[soundness#eager-aims]: soundness.md#eager-aims
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
 [macro@Pun#assert]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#assert

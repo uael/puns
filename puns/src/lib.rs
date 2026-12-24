@@ -790,7 +790,8 @@ use validate::{All, Checks, Input, Reach, validate};
 ///
 /// Unsafe code may therefore assume that `T::SPEC` describes the values of any `T: Scalar` exactly.
 ///
-/// A declaration of [`Spec::stored_as`] is not part of this contract: a false one fails to compile.
+/// A declaration of [`Spec::stored_as`] is not part of this contract: where a false one gives an
+/// enum another layout than that of `rustc`, the enum fails to compile.
 ///
 /// # Examples
 ///
@@ -1275,7 +1276,7 @@ impl<L: Rules, K: Item<L::Next>> Item<L> for After<K> {
 /// let holder = bytes.as_mut_ptr().cast::<Two>();
 /// // SAFETY: `puns` checked the `Two` at the start of `bytes` with its pointees. The pointer is
 /// // made from a `&mut` to the bytes, so it may read the value and write the pointee. Only the
-/// // pointee is accessed, through the result, while it is used, and a `u8` stays one.
+/// // pointee is accessed, through the result, while it is used, and any `u8` is a valid one.
 /// unsafe { *puns::aim_mut(holder, Two::AIMS.right) += 1 };
 /// let two = puns::from_head::<Two>(&bytes).unwrap().0;
 /// assert_eq!((*two.left(), *two.right()), (7, 10));
@@ -4381,7 +4382,7 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// let holder = bytes.as_mut_ptr().cast::<Next>();
 /// // SAFETY: `puns` checked the `Next` at the start of `bytes` with its pointee. The pointer is
 /// // made from a `&mut` to both, so it may read them and write the pointee. The pointee is
-/// // accessed only through the result while it is used, and a `u8` stays one.
+/// // accessed only through the result while it is used, and any `u8` is a valid one.
 /// unsafe { *puns::aim_mut(holder, Next::AIMS.next) += 1 };
 /// assert_eq!(bytes, [1, 10]);
 /// ```

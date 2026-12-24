@@ -102,13 +102,13 @@ impl<T: ?Sized + Pun> Pointee for T {
 
 /// The pointee of a thin pointer to a `T`: the metadata of the pointer, stored before the `T`.
 ///
-/// For an unsized `T`, the metadata is its tail length, an integer of the sign and byte order of
-/// its type, at which the pointer points. `M` is the length or a struct that ends with it, such as
-/// a capacity then a length, and is checked with the value before the length is read. The value
-/// follows the length with no padding. It is aligned for `T`, for `M` and to the length's size
-/// rounded up to a power of two, so that its place does not depend on the length's byte order (an
-/// [`i32le`](crate::num::i32le) has an alignment of 1). Any padding is before `M`. For a sized
-/// `T`, nothing is stored.
+/// For an unsized `T`, the metadata is its tail length. The pointer points at that length, an
+/// integer that is read with the sign and the byte order of its type. `M` is the length or a struct
+/// that ends with it, such as a capacity then a length, and is checked with the value before the
+/// length is read. The value follows the length with no padding. It is aligned for `T`, for `M` and
+/// to the length's size rounded up to a power of two, so that its place does not depend on the
+/// length's byte order (an [`i32le`](crate::num::i32le) has an alignment of 1). Any padding is
+/// before `M`. For a sized `T`, nothing is stored.
 ///
 /// No value of type `Thin` is made: [`Thin::get`] reads its value.
 ///
@@ -147,7 +147,7 @@ impl<T: ?Sized + Pun, M: Pun> Thin<T, M> {
   /// - `at` points, with the provenance of its bytes, to a `Thin<T, M>`.
   /// - Its value, aligned, is valid as the referent of a `&T`, and the length stored before it, if
   ///   `T` is unsized, is its tail length.
-  /// - These bytes are not written for `'a`, except inside an `UnsafeCell`.
+  /// - These bytes are not written for `'a`.
   ///
   /// A pointee of an eager aim that `puns` checked meets them.
   ///

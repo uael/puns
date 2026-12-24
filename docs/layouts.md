@@ -327,7 +327,8 @@ of these:
 - At most one field has a size. Or the struct has no rule, each field's size is a multiple of every
   field's alignment, and the fields with a size are all bytes of any value without rules, as in
   `(u8, [u8; 3])`, or all of the same layout, fixed at any depth, without an eager aim, as in
-  `(bool, bool)`. The pointees of such aims are in the order of the declaration.
+  `(bool, bool)`. A field with an eager aim is excluded because the check takes the pointees in the
+  order in which the fields are declared, so two orders of the fields may not accept the same bytes.
 
 A field of size 0 has no byte, so its place does not count, unless it has a rule: the struct is then
 proven only by itself.
@@ -368,10 +369,17 @@ An enum is laid out as follows:
   tag, 0 for `None` and 1 for `Some`, then the value, and `Result<u32, u8>` is a `u8` tag, with `Ok`
   at 4 and `Err` at 1.
 - **A niche** is in the largest variant, the last one if several are as large. The niche of a type
-  is its scalar with the most free values, and that of an array is its first element's. Each other
-  variant starts at 0 if it ends before the niche, and otherwise after it, where its alignment
-  allows, and all must fit in the size of the largest variant. The enum uses the niche if that makes
-  it smaller than with a tag, or as large with more free values left, and the tag otherwise.
+  is its scalar with the most free values, and that of an array is its first element's. Of several
+  such scalars of a struct, it is the first in memory. It is the last one instead if the first is
+  not at the start of the struct, and the last is farther from the start than the first is from the
+  end, unless the last field of the type may be unsized, as in `struct S<T: ?Sized>(u8, bool, T)`. A
+  layout does not tell whether that field may be unsized, so `puns` accepts either of the two
+  scalars, whichever the experiments find.
+
+  Each other variant starts at 0 if it ends before the niche, and otherwise after it, where its
+  alignment allows, and all must fit in the size of the largest variant. The enum uses the niche if
+  that makes it smaller than with a tag, or as large with more free values left, and the tag
+  otherwise.
 
 The *valid range* of a niche is the shortest range of values, wrapping past the greatest one to 0,
 that holds every value that Rust allows. The other variants, from the first to the last, take
@@ -382,8 +390,8 @@ consecutive values outside it:
   `None` is 2 in `Option<bool>`, 255 in `Option<Option<bool>>`, and `0xFFFF_FFFF` in `Option<char>`.
 - Several other variants take the values after the range. If the range does not wrap, they take the
   values before it in two cases: its start is no farther from zero than its end is from the greatest
-  value, and they fit there; or its start is farther, and the values after it would wrap past zero
-  into it.
+  value, and they fit there; or its start is farther, and the last of the values after it would be
+  past zero.
 
 The assumption applies to an enum that meets all of these conditions:
 
@@ -396,20 +404,16 @@ The assumption applies to an enum that meets all of these conditions:
   variant holds a [`u8in`] is not assumed.
 - That niche is at the same place in every layout that Rust allows. A largest variant of several
   fields, one of which has a niche, is not assumed.
-- Of several scalars of a struct with the most free values, `rustc` takes the first in memory. It
-  takes the last one instead if the first is not at the start of the struct, and the last is farther
-  from the start than the first is from the end. It still takes the first if the last field of the
-  type may be unsized, as in `struct S<T: ?Sized>(u8, bool, T)`. `puns` does not know which of the
-  two types it has, so it takes the one of both that the experiments find. A struct is not assumed
-  if one of several such scalars is in a field that itself has two.
+- Where a struct has several scalars with the most free values, none of them is in a field that
+  itself has two places for its niche.
 - Each variant without values is absent.
 
 `puns` does not trust the assumption. A `const` compares the computed layout with the one that the
 derive's experiments found: the size, the alignment, the place and the width of the tag, the value
 of each variant, and where the fields of each variant start. If they differ, the enum fails to
 compile ([Compile-time errors of the derive][macro@Pun#compile-time-errors]). The layout that `puns`
-uses is the one that the experiments found, so a wrong assumption, or a false [`Spec::stored_as`],
-fails to compile and is not unsound.
+uses is the one that the experiments found. So a wrong assumption, or a false [`Spec::stored_as`]
+that gives an enum another layout, fails to compile and is not unsound.
 
 The rule was measured on Rust 1.100.0 and `nightly-2026-11-17`, without `-Zrandomize-layout` and
 with it under 16 seeds, on `aarch64-apple-darwin`, `i686-unknown-linux-gnu` and
