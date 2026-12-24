@@ -331,6 +331,9 @@ in common. It uses every byte where every order makes the same bytes, which need
   field's alignment, and the fields with a size are all bytes of any value without rules, as in
   `(u8, [u8; 3])`, or all of the same layout, fixed at any depth, as in `(bool, bool)`.
 
+A field of size 0 has no byte, so its place does not count, unless it has a rule: the struct is then
+proven only by itself.
+
 Otherwise, as a source, the struct holds initialized bytes if it does in every order. As a target, a
 struct whose size is the same in every order, with no rule, is proven field by field, each field at
 every place where it may be, as the rows of `[bool; 2]` and `[NonZero<u16>; 2]` show. Other

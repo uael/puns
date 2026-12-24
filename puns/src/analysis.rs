@@ -914,7 +914,7 @@ const fn equal(a: &Layout, b: &Layout) -> bool {
 /// Returns whether what Rust leaves to the compiler in `a` and `b`, two layouts equal as `rustc`
 /// chose them, is of the same type.
 const fn alike(a: &Layout, b: &Layout) -> bool {
-  if a.stable.deep && b.stable.deep {
+  if a.stable.deep && b.stable.deep || a.is_any_bytes() && b.is_any_bytes() {
     return true;
   }
   if !a.stable.fixed || !b.stable.fixed {

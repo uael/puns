@@ -2891,12 +2891,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
 
       // SAFETY: `FIELD` is the field of the layout of the struct whose declaration index is `#i`:
-      // `layouts` holds the fields in the order of their declarations, each with the layout of
-      // its type or a restriction of it, and `Layout::sort_fields` gives each its index. Its type
-      // is `#ty`, the `T` of the `InPlace<T>` of an eager aim. `Next` is the field declared after
-      // it, or `()` after the last, and `Last` is the last. So the list from the first marker is
-      // the fields of the layout, in the order of their declarations, as the `# Safety` of
-      // `Fields` requires.
+      // `layouts` holds the fields in the order of their declarations, each with the layout of its
+      // type or a restriction of it, and `Layout::sort_fields` gives each its index, as does
+      // `Layout::sort_rust_fields`. Its type is `#ty`, the `T` of the `InPlace<T>` of an eager aim.
+      // `Next` is the field declared after it, or `()` after the last, and `Last` is the last. So
+      // the list from the first marker is the fields of the layout, in the order of their
+      // declarations, as the `# Safety` of `Fields` requires.
       unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
         type Type = #ty;
         type Next = #next;
@@ -2936,10 +2936,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   // The `Rust` representation: what every order of the fields has (`Layout::rust`).
   // Without a packing, `usize::MAX` is written `!0usize`: `::core::primitive::usize::MAX` is a
   // path, which `extern crate other as core;` can make another value of type `usize`.
-  let rust = (!(repr.c || repr.transparent)).then(|| {
+  let (sorted, rust) = if repr.c || repr.transparent {
+    (quote!(sort_fields), None)
+  } else {
     let pack = repr.packed.clone().unwrap_or_else(|| quote!(!0usize));
-    quote!(.rust(#pack))
-  });
+    (quote!(sort_rust_fields::<Self, _>), Some(quote!(.rust(#pack))))
+  };
   let id = identity(input, &generics, &root);
   // A `repr(transparent)` struct around a type that `core` lays out in `Option` without a tag has
   // that guarantee too ("Representation" of `core::option`). Its other fields have size 0 and
@@ -3006,7 +3008,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       //   evaluation and used at run time, as by the loads of rules. For the `Rust` representation,
       //   that the layout is the same in both is not established: `puns` relies on `rustc`
       //   computing both with the same code (`docs/soundness.md`, "The layout in const
-      //   evaluation").
+      //   evaluation"). There, a field of size 0 without rules is given at the end of the struct
+      //   (`Layout::sort_rust_fields`), where it has no byte either.
       // - The type of each field is its home in `__PunTypes`, which `item` requires to be the type
       //   of the field of that name in the struct as compiled, and the struct to have no other
       //   field. Each field has the layout of its type (`Pun`, section Safety), or a restriction of
@@ -3060,7 +3063,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         const LAYOUT: #root::layout::Layout = unsafe {
           #root::layout::Layout::structure::<Self>(
             Self::PROBE,
-            const { &#root::layout::Layout::sort_fields([#(#layouts),*]) },
+            const { &#root::layout::Layout::#sorted([#(#layouts),*]) },
             const { &[#(#rules),*] },
           )
         }
@@ -4026,7 +4029,7 @@ fn derive_discovered(
         &#layout::rust_variant::<Self>({
           let fields: &'static [#root::layout::Field] =
             if <Self as __PunDiscover>::DESC.inhabited(#i) {
-              const { &#layout::sort_fields([#(#fields),*]) }
+              const { &#layout::sort_rust_fields::<Self, _>([#(#fields),*]) }
             } else {
               &[]
             };
@@ -4047,10 +4050,11 @@ fn derive_discovered(
         #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
 
         // SAFETY: If the variant `#i` has values, `FIELD` is its field `#j` in the layout of the
-        // enum, of type `#ty`, at the offset observed on its sample, and `Next` is the field
-        // after it. Otherwise the layout of the variant has no field, and `FIELD` is `None`,
-        // which ends the list. Either way the list is the fields of the variant in the layout,
-        // in order, as the `# Safety` of `Fields` requires.
+        // enum, of type `#ty`, at the offset observed on its sample (at the end of the enum if it
+        // has no byte and no rules, `Layout::sort_rust_fields`), and `Next` is the field after it.
+        // Otherwise the layout of the variant has no field, and `FIELD` is `None`, which ends the
+        // list. Either way the list is the fields of the variant in the layout, in order, as the
+        // `# Safety` of `Fields` requires.
         unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
           type Type = #ty;
           type Next = #next;
@@ -4136,18 +4140,19 @@ fn derive_discovered(
       }
 
       // SAFETY: The layout is the one that `rustc` gave the enum, found by the experiments of
-      // `Layout::discover`. These fail to compile rather than find a wrong layout, under the
-      // facts of the compiler that the module documentation of `discover` lists. Each variant
-      // holds its fields at the offsets observed on its sample, each with the layout of its type,
-      // its home in `__PunTypes`, which `item` requires to be the type of that field in the enum
-      // as compiled, and the enum to have no other variant and no other field. The layout
-      // accepts a value whose tag is that of a variant whose fields are valid. The derive relies
-      // on such a value being valid, which no documentation states
-      // (`docs/soundness.md`, "A value whose fields are valid").
-      // `Variants` lists the variants in order, each with its fields. The other lists are `()`.
-      // Each field is `Pun`, so no byte is in an `UnsafeCell`. The enum is sized, and its parts are
-      // the fields of its variants, so `Metadata`, `PROBE` and the eager aims meet the conditions
-      // common to every implementation (`puns/src/lib.rs`, above the implementation for scalars).
+      // `Layout::discover`. These fail to compile rather than find a wrong layout, under the facts
+      // of the compiler that the module documentation of `discover` lists. Each variant holds its
+      // fields at the offsets observed on its sample, or at the end of the enum if they have no
+      // byte and no rules (`Layout::sort_rust_fields`), each with the layout of its type, its home
+      // in `__PunTypes`, which `item` requires to be the type of that field in the enum as
+      // compiled, and the enum to have no other variant and no other field. The layout accepts a
+      // value whose tag is that of a variant whose fields are valid. The derive relies on such a
+      // value being valid, which no documentation states (`docs/soundness.md`, "A value whose
+      // fields are valid"). `Variants` lists the variants in order, each with its fields. The other
+      // lists are `()`. Each field is `Pun`, so no byte is in an `UnsafeCell`. The enum is sized,
+      // and its parts are the fields of its variants, so `Metadata`, `PROBE` and the eager aims
+      // meet the conditions common to every implementation (`puns/src/lib.rs`, above the
+      // implementation for scalars).
       unsafe impl #impl_generics #root::Pun for #this #where_clause {
         type Elem = ();
         type Fields = ();
