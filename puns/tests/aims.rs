@@ -4,7 +4,7 @@
 //! The tests that read pointees through a reference to the value are in `reads`, which Miri runs
 //! with tree borrows only.
 
-use core::marker::PhantomData;
+use core::{marker::PhantomData, num::NonZero};
 
 #[path = "support/aims.rs"]
 mod aims;
@@ -12,7 +12,7 @@ mod aims;
 use aims::{Expr, Near, Pair, Tree};
 use puns::{
   Error, InPlace, Pointee, Pun, Thin,
-  num::{i32be, i32le, u8c},
+  num::{i32be, i32le, u8c, u128lec},
 };
 
 fn row(name: &str, values: &[u32]) -> (String, Vec<u32>) {
@@ -588,7 +588,6 @@ fn a_pointer_of_a_lazy_region_leads_after_the_region() {
   let refused = Err(Error::Validity { at: 4 });
   assert_eq!((label(0), label(-4), label(12)), (refused, refused, refused));
 }
-
 /// A view checks a variant only for what its base does not prove. Two pointees of a value share no
 /// byte all the same, whichever of its aims the base proves, so a view finds the first variant that
 /// `from_head` accepts.
@@ -620,6 +619,53 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
     data: InPlace<[u8]>,
   }
 
+  /// Two pointers, whose pointees are in the order of the pointers.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Ab {
+    #[pun(pointer(a: u8 = off1))]
+    off1: InPlace<u8>,
+    #[pun(pointer(b: u8 = off2))]
+    off2: InPlace<u8>,
+  }
+
+  /// The same pointers, whose pointees are in the other order.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Ba {
+    #[pun(pointer(b: u8 = off2))]
+    off1: InPlace<u8>,
+    #[pun(pointer(a: u8 = off1))]
+    off2: InPlace<u8>,
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Once {
+    #[pun(pointer(a: u8 = off1))]
+    off1: InPlace<u8>,
+    off2: u8,
+  }
+
+  /// The second pointer of `Ab` alone.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct OnlyB {
+    off1: u8,
+    #[pun(pointer(b: u8 = off2))]
+    off2: InPlace<u8>,
+  }
+
+  /// Two pointers to one byte, which no value holds.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Twice {
+    #[pun(pointer(a: u8 = off1))]
+    off1: InPlace<u8>,
+    #[pun(pointer(b: u8 = off1))]
+    off2: InPlace<u8>,
+  }
+
   #[derive(Pun)]
   #[repr(u8)]
   enum Maybe {
@@ -641,6 +687,7 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
   type OnlyMaybe = Parts<Maybe, u8>;
 
   /// Compares what a view of `$one`, then of `$base`, finds in 4 bytes with what `from_head` does.
+  /// Gives how often it finds each, and none.
   macro_rules! view {
     ($one:ident $base:ident) => {{
       #[derive(Pun)]
@@ -666,14 +713,26 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
         assert_eq!(got, expected, "{}, {bytes:?}", stringify!($one));
         found[got] += 1;
       }
-      assert!(cfg!(miri) || !found.contains(&0), "{}: {found:?}", stringify!($one));
+      found
     }};
   }
-  view!(Both First);
-  view!(Both Second);
-  view!(ToAndRegion OnlyRegion);
-  view!(ToAndMaybe ToAndBytes);
-  view!(MaybeAndTo OnlyMaybe);
+  let found = [
+    view!(Both First),
+    view!(Both Second),
+    view!(ToAndRegion OnlyRegion),
+    view!(ToAndMaybe ToAndBytes),
+    view!(MaybeAndTo OnlyMaybe),
+    view!(Ab Ba),
+    view!(Ba Ab),
+  ];
+  assert!(cfg!(miri) || !found.as_flattened().contains(&0), "{found:?}");
+  assert_eq!((view!(Twice Once)[0], view!(Once Twice)[1]), (0, 0));
+
+  // A value proves its aims, and any part of them in their order.
+  let (from, _) = puns::from_head::<Ab>(&[2, 3, 7, 8]).unwrap();
+  let (whole, first, second): (&Ab, &Once, &OnlyB) =
+    (puns::pun_ref(from), puns::pun_ref(from), puns::pun_ref(from));
+  assert_eq!((*whole.a(), *whole.b(), *first.a(), *second.b()), (7, 8, 7, 8));
 }
 
 /// Two shared pointers to one list, whose prefix holds a pointer that is not shared.
@@ -1322,6 +1381,43 @@ fn a_deep_list_is_checked_when_compiling() {
     links[6 * n] = 0;
   }
   assert_eq!(chain_rest(core::hint::black_box(&links)), LIST);
+}
+
+/// The loop of a type takes no pointee of another. The links of this chain have the magics `1 << 64`
+/// and 0 in turn, which only the high half of a `u128` tells apart.
+#[test]
+fn literals_that_differ_in_their_high_half_are_two_types() {
+  #[derive(Pun)]
+  #[pun(bound(T: Pun))]
+  #[repr(transparent)]
+  struct Ptr<T> {
+    #[pun(pointer(get: T))]
+    off: InPlace<NonZero<i8>>,
+    _t: PhantomData<T>,
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct InTurn<A: Pun, B: Pun> {
+    magic: A,
+    next: Option<Ptr<InTurn<B, A>>>,
+  }
+
+  const N: usize = 40;
+  let mut bytes = [0; 17 * N];
+  for (k, link) in bytes.as_chunks_mut::<17>().0.iter_mut().enumerate() {
+    link[8] = u8::from(k % 2 == 0);
+    link[16] = u8::from(k + 1 < N);
+  }
+  let check =
+    |bytes: &[u8]| puns::from_head::<InTurn<u128lec<{ 1 << 64 }>, u128lec<0>>>(bytes).map(|_| ());
+  assert_eq!(check(&bytes), Ok(()));
+  // Each link with the magic of the other type.
+  for k in 0..N {
+    let mut other = bytes;
+    other[17 * k + 8] ^= 1;
+    assert_eq!(check(&other), Err(Error::Validity { at: 17 * k }));
+  }
 }
 
 /// A list of bytes of the layout of a `Chain`, each of whose links other pointers may share.

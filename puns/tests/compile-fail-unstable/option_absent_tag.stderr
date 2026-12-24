@@ -7,8 +7,13 @@ error[E0080]: evaluation panicked: the tag of a variant is a value of the scalar
 note: inside `puns::discover::discover::<Option<Shape>, 2>`
  --> src/discover.rs
   |
-  |         if free && unsafe { try_tag(&mut desc, samples, fields, (offset, len, known), d) } {
-  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |       if unsafe { try_niches(&mut desc, samples, fields, field, d) } {
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: inside `puns::discover::try_niches::<Option<Shape>, 2>`
+ --> src/discover.rs
+  |
+  |   unsafe { try_tag(desc, samples, fields, (offset, spec.size, known), dataful) }
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `puns::discover::try_tag::<Option<Shape>, 2>`
  --> $RUST/core/src/panic.rs
   |

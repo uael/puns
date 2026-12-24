@@ -94,7 +94,8 @@ The chapters of the reference are the files `docs/<chapter>.md`, read on GitHub 
 written, and what `cargo xtask links --check` checks in CI. Nothing checks a link of a `CLAUDE.md`
 file, or one to a site other than the repository and the documentation of `puns`. `cargo doc` with
 `-D warnings` checks that the item of each intra-doc link exists. Each block of code has no hidden
-lines (`# `), since GitHub shows them.
+lines (`# `), since GitHub shows them. A code span stays on one line: where it breaks before a `+`
+or a `-`, Markdown starts a list there, and Clippy fails.
 
 The check times of `docs/performance.md`, the chapter "Measured performance", come from the output
 of their runs in `docs/checks-<date>.txt`, which names the machine, the revision and the load, so

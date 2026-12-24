@@ -794,8 +794,9 @@ pub struct Id {
   name: &'static str,
   args: &'static [Id],
   /// The length of an array, or the value that tells apart types of one name, such as that of a
-  /// const parameter.
-  len: usize,
+  /// const parameter. An aim compares nothing else of two pointees of one size and alignment, so it
+  /// is the whole value.
+  len: u128,
 }
 
 impl Id {
@@ -811,27 +812,21 @@ impl Id {
     Self { name, args, len: 0 }
   }
 
-  /// Returns the identity of the array type `name` of length `len`, whose parameters have the
-  /// identities `args`.
+  /// Returns the identity of the type `name` of the length or the value `len`, whose parameters have
+  /// the identities `args`.
   #[doc(hidden)]
   #[must_use]
-  pub const fn sized(name: &'static str, args: &'static [Id], len: usize) -> Self {
+  pub const fn sized(name: &'static str, args: &'static [Id], len: u128) -> Self {
     Self { name, args, len }
   }
 
-  /// Returns the identity of the value of a const parameter, or [`Id::NONE`] if it does not fit in
-  /// a `usize` once its sign is folded in (`-n` is `2n - 1` and `n` is `2n`), which only refuses.
-  /// On stable Rust, a const parameter is an integer, a `bool` or a `char`, whose type the generic
-  /// type declares, so distinct values of one parameter are distinct `i128`s and identities.
+  /// Returns the identity of the value of a const parameter. On stable Rust, a const parameter is an
+  /// integer, a `bool` or a `char`, whose type the generic type declares, so distinct values of one
+  /// parameter are distinct `i128`s and identities.
   #[doc(hidden)]
   #[must_use]
   pub const fn value(value: i128) -> Self {
-    // The sign folded into the lowest bit: every `i128` is another `u128`.
-    let folded = ((value << 1) ^ (value >> 127)).cast_unsigned();
-    if folded > usize::MAX as u128 {
-      return Self::NONE;
-    }
-    Self { name: "const", args: &[], len: folded as usize }
+    Self::sized("const", &[], value.cast_unsigned())
   }
 
   pub(crate) const fn known(&self) -> bool {
@@ -878,6 +873,7 @@ impl Id {
       i += 1;
     }
     h = (h ^ self.len as u64).wrapping_mul(PRIME);
+    h = (h ^ (self.len >> 64) as u64).wrapping_mul(PRIME);
     let mut i = 0;
     while i < self.args.len() {
       h = self.args[i].hash(h);
@@ -1740,7 +1736,8 @@ impl Layout {
            restricted"
         )
       };
-      return Self { id: self.id, stable: self.stable, ..number.restricted(ranges) };
+      let Self { align, id, stable, .. } = *self;
+      return Self { align, stable, id, ..number.restricted(ranges) };
     }
     let Kind::Scalar(spec) = self.kind else { panic!("only scalars can be restricted") };
     assert!(!matches!(spec.valid, Valid::Uninit), "only initialized scalars can be restricted");
@@ -2325,7 +2322,8 @@ impl Layout {
   /// `pack`, or `usize::MAX` if it is not packed.
   ///
   /// The layout is kept whole if every order of the fields makes the same bytes: no rule reads the
-  /// bytes by offset, the size is the sum of the fields' sizes rounded up to the alignment, and
+  /// bytes by offset, no field of size 0 beside one with a size has a rule, which is checked where
+  /// the field is, the size is the sum of the fields' sizes rounded up to the alignment, and
   /// either one field has a size, or the struct has no rule, is [`Layout::tiled`], and its fields
   /// with a size are all of any value without rules, as in `(u8, [u8; 3])`, or all the same layout
   /// fixed at any depth, as in `(bool, bool)`. A rule names fields, and `a < b` holds for other
@@ -2350,7 +2348,7 @@ impl Layout {
     // The fields that matter to the order are those with a size, or with an alignment greater than
     // 1.
     let (mut sized, mut sum, mut init, mut i) = (0, 0, true, 0);
-    let (mut all_any, mut all_same) = (true, true);
+    let (mut all_any, mut all_same, mut empty_rules) = (true, true, false);
     let mut first: Option<&Layout> = None;
     while i < fields.len() {
       let field = fields[i].layout;
@@ -2370,6 +2368,8 @@ impl Layout {
           // otherwise.
           Some(first) => all_same &= first.stable.deep && field.stable.deep && first.equals(field),
         }
+      } else {
+        empty_rules |= field.has_rules;
       }
       i += 1;
     }
@@ -2378,6 +2378,7 @@ impl Layout {
     let same_bytes = !self.rules_read_bytes()
       && match sized {
         0 => true,
+        _ if empty_rules => false,
         // The one field with a size is at 0 in every layout, since nothing with a size can come
         // before it.
         1 => {
@@ -2882,6 +2883,23 @@ impl Layout {
     fields
   }
 
+  /// Returns the fields of `T`, a struct, a tuple or a variant of an enum of the `Rust`
+  /// representation, as [`sort_fields`](Self::sort_fields) does, with each field of size 0 at the
+  /// end of `T`. `rustc` may put such a field at any offset, and it has no byte to find there. So
+  /// two layouts do not differ by the offset that it chose. A field that has rules stays where it
+  /// is, since they are checked there.
+  #[must_use]
+  pub const fn sort_rust_fields<T, const N: usize>(mut fields: [Field; N]) -> [Field; N] {
+    let mut i = 0;
+    while i < N {
+      if fields[i].layout.size == 0 && !fields[i].layout.has_rules {
+        fields[i].offset = size_of::<T>();
+      }
+      i += 1;
+    }
+    Self::sort_fields(fields)
+  }
+
   /// Returns the alignment of the type.
   #[inline]
   #[must_use]
@@ -3244,9 +3262,9 @@ impl Layout {
   }
 
   /// Returns the scalar that ends a sized layout, if it is an integer of 1 to 8 bytes with no
-  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. Its
-  /// valid values may be fewer than its type's, since what is stored before a value is checked
-  /// before its length is read.
+  /// padding after it: the length that a [`Thin`](crate::Thin) stores at the end of its `M`. A field
+  /// of no byte after it, such as a `PhantomData`, changes nothing. Its valid values may be fewer
+  /// than its type's, since what is stored before a value is checked before its length is read.
   pub(crate) const fn last_integer(&self) -> Option<Spec> {
     match self.kind {
       Kind::Scalar(spec)
@@ -3257,9 +3275,16 @@ impl Layout {
       {
         Some(spec)
       }
-      Kind::Struct(fields, _) if !self.unsized_ && !fields.is_empty() => {
-        let last = &fields[fields.len() - 1];
-        if last.offset + last.layout.size == self.size { last.layout.last_integer() } else { None }
+      Kind::Struct(fields, _) if !self.unsized_ => {
+        let mut i = fields.len();
+        while i > 0 {
+          i -= 1;
+          let Field { offset, layout, .. } = fields[i];
+          if layout.size > 0 {
+            return if offset + layout.size == self.size { layout.last_integer() } else { None };
+          }
+        }
+        None
       }
       _ => None,
     }
@@ -3432,6 +3457,12 @@ impl Layout {
     }
   }
 
+  /// Returns whether the values of the layout are any initialized bytes, as many in every layout
+  /// that Rust allows, whatever its parts and their order.
+  pub(crate) const fn is_any_bytes(&self) -> bool {
+    self.leaves == 0 && self.stable.size && matches!(self.uniform, Uniform::Any)
+  }
+
   /// Returns whether two structs compute their rules over the same extent, so that a rule of one is
   /// the same function of the bytes of each as the same rule of the other (`Layout::has_rule`).
   pub(crate) const fn same_extent(&self, other: &Layout) -> bool {
@@ -3450,37 +3481,50 @@ impl Layout {
 
   /// Returns whether the struct `self` has the rule `r` of the struct `other`, of the same extent
   /// ([`Layout::same_extent`]), as the same function of its bytes: the same rule
-  /// ([`Rule::equals`]), and, for an aim at the cursor, after the same aims at the cursor, which
-  /// place it. A rule of any other kind does not depend on the other rules.
+  /// ([`Rule::equals`]).
+  ///
+  /// An aim that is not shared depends on those before it: they place an aim at the cursor, and the
+  /// pointees of a value are in the order of its aims and share no byte. So all of them up to `r`
+  /// are found in `self`, each as another aim, in the same order, and no aim at the cursor of `self`
+  /// comes before one that `other` has without it. A field with the extent of `other` may hold aims
+  /// that the same ones prove, so there `other` is proven only by its own type.
   pub(crate) const fn has_rule(&self, other: &Layout, r: usize) -> bool {
     let (mine, theirs) = (self.rules(), other.rules());
-    let mut i = 0;
-    if !theirs[r].at_cursor() {
-      while i < mine.len() {
-        if mine[i].equals(&theirs[r]) {
-          return true;
+    let ordered = theirs[r].is_ordered();
+    if ordered && other.wraps_eager_aims() {
+      return false;
+    }
+    let (mut i, mut j, mut moved) = (0, if ordered { 0 } else { r }, false);
+    while j <= r {
+      if !ordered || theirs[j].is_ordered() {
+        while i < mine.len() && !mine[i].equals(&theirs[j]) {
+          moved |= mine[i].at_cursor();
+          i += 1;
+        }
+        if i == mine.len() || moved && theirs[j].at_cursor() {
+          return false;
         }
         i += 1;
       }
-      return false;
+      j += 1;
     }
-    // The aims at the cursor of each, in order, up to the rule.
-    let mut j = 0;
-    loop {
-      while !theirs[j].at_cursor() {
-        j += 1;
-      }
-      while i < mine.len() && !mine[i].at_cursor() {
-        i += 1;
-      }
-      if i == mine.len() || !mine[i].equals(&theirs[j]) {
-        return false;
-      }
-      if j == r {
+    true
+  }
+
+  /// Returns whether a field of the struct has as many bytes as the struct and holds an eager aim.
+  const fn wraps_eager_aims(&self) -> bool {
+    let Kind::Struct(fields, _) = self.kind else {
+      return false;
+    };
+    let mut i = 0;
+    while i < fields.len() {
+      let field = fields[i].layout;
+      if field.size == self.size && field.unsized_ == self.unsized_ && field.holds_eager_aims() {
         return true;
       }
-      (i, j) = (i + 1, j + 1);
+      i += 1;
     }
+    false
   }
 
   /// Returns whether two layouts require and guarantee the same values at the same places. Their
@@ -3496,6 +3540,9 @@ impl Layout {
       || self.unsized_ != other.unsized_
     {
       return false;
+    }
+    if self.is_any_bytes() && other.is_any_bytes() {
+      return true;
     }
     match (self.kind, other.kind) {
       // Both what a scalar requires and what it is known to hold are compared, so a layout that
@@ -3513,7 +3560,10 @@ impl Layout {
       (Kind::Array(a, n), Kind::Array(b, m)) => n == m && a.equals(b),
       (Kind::Slice(a), Kind::Slice(b)) => a.equals(b),
       (Kind::Struct(a, ra), Kind::Struct(b, rb)) => {
-        if a.len() != b.len() || ra.len() != rb.len() {
+        // A rule may read where the tail starts and how long it is, which the fields alone do not
+        // tell: which one is the last is a matter of their declaration.
+        if a.len() != b.len() || ra.len() != rb.len() || !(ra.is_empty() || self.same_extent(other))
+        {
           return false;
         }
         let mut i = 0;
@@ -5039,6 +5089,21 @@ impl Rule {
 
   pub(crate) const fn at_cursor(&self) -> bool {
     matches!(self, Rule::Aim(Aim { start: Start::Next(_), .. }))
+  }
+
+  /// Returns whether the rule is an aim whose pointee a check claims, or holds what it claims: an
+  /// eager one that is not shared.
+  pub(crate) const fn claims(&self) -> bool {
+    match self.aim() {
+      Some(aim) => matches!(aim.check(), Check::Eager) && !aim.shared,
+      None => false,
+    }
+  }
+
+  /// Returns whether the rule is an aim whose place among the others counts: one at the cursor,
+  /// which places the next one, or one that claims ([`Rule::claims`]).
+  const fn is_ordered(&self) -> bool {
+    self.at_cursor() || self.claims()
   }
 
   pub(crate) const fn reads_bytes(&self) -> bool {

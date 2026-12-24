@@ -113,6 +113,22 @@ pub use layout::{crc32, sum16};
 /// Implements [`Pun`](trait@Pun) for a struct, an enum or a union, or the reading functions of a
 /// view, from its declaration and its `#[pun(..)]` attributes.
 ///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Listener {
+///   port: u16be,
+///   open: bool,
+/// }
+///
+/// let listener = puns::from_bytes::<Listener>(&[0x1f, 0x90, 1]).unwrap();
+/// assert_eq!((listener.port.get(), listener.open), (8080, true));
+/// // A byte of 2 is not a `bool`.
+/// assert!(puns::from_bytes::<Listener>(&[0x1f, 0x90, 2]).is_err());
+/// ```
+///
 /// The derive takes the layout from the compiler, and the [valid] values from the `Pun`
 /// implementations of the fields and from the attributes, whose expressions [The language of
 /// rules](crate::reference::rules) specifies. [What the derive
@@ -235,8 +251,8 @@ pub use layout::{crc32, sum16};
 /// not match its first restricted scalar, such as an EtherType. Otherwise its *base* is decided
 /// first: the first later variant to which [`pun_ref`] of it is proven, and from which
 /// [`try_pun_ref`] to it compiles. The variant is then checked only for what its base does not
-/// prove, and for each of its eager aims if one of them is not proven, since no two pointees share
-/// a byte. A base is decided once for all the variants that share it. In the view `AnyFrame` of
+/// prove, and for all of its eager aims if one of them is not proven, since no two pointees share a
+/// byte. A base is decided once for all the variants that share it. In the view `AnyFrame` of
 /// `examples/ethernet.rs`, a UDP frame is checked for its protocol after its base, the IPv4 frame,
 /// which checks the IPv4 checksum once. [Build time](crate::reference::performance#build-time)
 /// measures how a view's build time grows with its number of variants.
@@ -380,8 +396,29 @@ pub use layout::{crc32, sum16};
 /// `i128` in two's complement, so that a pointee may be before the struct, and is the field's
 /// integer by default, so a signed field gives a negative distance. `EXPR` may read other fields
 /// instead, and the field is then still an `InPlace`. After the type, `len = EXPR` gives the length
-/// of an unsized pointee. An aim that no method reads may leave out the name. [`InPlace`] shows a
-/// pointer.
+/// of an unsized pointee. An aim that no method reads may leave out the name.
+///
+/// A header that says where its text is, and how long it is:
+///
+/// ```
+/// use puns::{InPlace, Pun};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Title {
+///   count: u8,
+///   #[pun(pointer(text: str, len = count))]
+///   start: InPlace<u8>,
+/// }
+///
+/// // The text is 2 bytes long, and starts 3 bytes after the start of the `Title`.
+/// let title = puns::from_head::<Title>(&[2, 3, 0, b'h', b'i']).unwrap().0;
+/// assert_eq!(title.text(), "hi");
+/// // A text that goes past the end of the bytes is not one.
+/// assert!(puns::from_head::<Title>(&[3, 3, 0, b'h', b'i']).is_err());
+/// ```
+///
+/// [`InPlace`] shows a pointer to a value before the struct.
 ///
 /// ### `regions`
 ///
@@ -831,7 +868,8 @@ pub unsafe trait Scalar {
 /// guarantees that:
 ///
 /// - The layout is that of `Self`: its size, its alignment, the offset of each field, the values
-///   that each scalar may hold, and its rules.
+///   that each scalar may hold, and its rules. A field of size 0 without rules, whose place Rust
+///   leaves to the compiler, is given at the end of `Self`.
 /// - Every value of `Self` holds what the layout says every value holds, apart from its rules, and
 ///   every value that the layout accepts apart from its rules is a valid `Self`. Rules other than
 ///   eager aims are requirements of `puns`, not of the language: safe code may make a value that
@@ -1551,7 +1589,7 @@ unsafe impl<T: Pun, const N: usize> Pun for [T; N] {
   type Metadata = ();
   const PROBE: *const Self = core::ptr::null();
   const LAYOUT: Layout = Layout::array(&T::LAYOUT, N).identified(Self::ID);
-  const ID: layout::Id = layout::Id::sized("[T; N]", &[T::ID], N);
+  const ID: layout::Id = layout::Id::sized("[T; N]", &[T::ID], N as u128);
 }
 
 // SAFETY: `Layout::slice` is the layout of elements that have the layout of `T`, the size of `T`
@@ -1746,17 +1784,18 @@ macro_rules! tuple_fields {
 macro_rules! tuple {
   ($($all:ident $index:tt)+) => {
     // SAFETY: The layout is `Layout::structure` of the elements of the tuple, at the offsets that
-    // `offset_of!` gives, each with the layout of its type. `Layout::structure` takes the size and
-    // the alignment of the tuple from the compiler, and asserts that no two fields overlap and that
+    // `offset_of!` gives, each with the layout of its type, or at the end of the tuple if it has no
+    // byte and no rules (`Layout::sort_rust_fields`). `Layout::structure` takes the size and the
+    // alignment of the tuple from the compiler, and asserts that no two fields overlap and that
     // each is within the size. A tuple is valid if, and only if, each of its elements is valid, and
     // every byte that no element covers is padding. The Rust Reference states the "only if" [1].
-    // `puns` relies on the "if", which no documentation states (`docs/soundness.md`, "A
-    // value whose fields are valid"). So the layout is that of the tuple, by the `# Safety` of
-    // `Pun` for each element. `rust` and `identified` change neither the size, the alignment, the
-    // offsets nor the values. `Fields` lists the elements in order (see `TupleField`). The other
-    // lists are `()`. No byte of an element is in an `UnsafeCell`, since each is `Pun`, and a byte
-    // of padding belongs to no element. A tuple is sized, and its parts are its elements, so
-    // `Metadata`, `PROBE` and the eager aims meet the conditions common to every implementation.
+    // `puns` relies on the "if", which no documentation states (`docs/soundness.md`, "A value whose
+    // fields are valid"). So the layout is that of the tuple, by the `# Safety` of `Pun` for each
+    // element. `rust` and `identified` change neither the size, the alignment, the offsets nor the
+    // values. `Fields` lists the elements in order (see `TupleField`). The other lists are `()`. No
+    // byte of an element is in an `UnsafeCell`, since each is `Pun`, and a byte of padding belongs
+    // to no element. A tuple is sized, and its parts are its elements, so `Metadata`, `PROBE` and
+    // the eager aims meet the conditions common to every implementation.
     //
     // [1] Per https://doc.rust-lang.org/1.99.0/reference/behavior-considered-undefined.html#r-undefined.validity.struct:
     //
@@ -1774,7 +1813,7 @@ macro_rules! tuple {
         Layout::structure::<Self>(
           Self::PROBE,
           const {
-            &Layout::sort_fields([
+            &Layout::sort_rust_fields::<Self, _>([
               $(Field::new(core::mem::offset_of!(Self, $index), &$all::LAYOUT)),+
             ])
           },
