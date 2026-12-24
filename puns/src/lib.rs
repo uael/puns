@@ -1550,7 +1550,7 @@ unsafe impl<T: Pun, const N: usize> Pun for [T; N] {
   type Metadata = ();
   const PROBE: *const Self = core::ptr::null();
   const LAYOUT: Layout = Layout::array(&T::LAYOUT, N).identified(Self::ID);
-  const ID: layout::Id = layout::Id::sized("[T; N]", &[T::ID], N);
+  const ID: layout::Id = layout::Id::sized("[T; N]", &[T::ID], N as u128);
 }
 
 // SAFETY: `Layout::slice` is the layout of elements that have the layout of `T`, the size of `T`

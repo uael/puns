@@ -794,8 +794,9 @@ pub struct Id {
   name: &'static str,
   args: &'static [Id],
   /// The length of an array, or the value that tells apart types of one name, such as that of a
-  /// const parameter.
-  len: usize,
+  /// const parameter. An aim compares nothing else of two pointees of one size and alignment, so it
+  /// is the whole value.
+  len: u128,
 }
 
 impl Id {
@@ -811,27 +812,21 @@ impl Id {
     Self { name, args, len: 0 }
   }
 
-  /// Returns the identity of the array type `name` of length `len`, whose parameters have the
-  /// identities `args`.
+  /// Returns the identity of the type `name` of the length or the value `len`, whose parameters have
+  /// the identities `args`.
   #[doc(hidden)]
   #[must_use]
-  pub const fn sized(name: &'static str, args: &'static [Id], len: usize) -> Self {
+  pub const fn sized(name: &'static str, args: &'static [Id], len: u128) -> Self {
     Self { name, args, len }
   }
 
-  /// Returns the identity of the value of a const parameter, or [`Id::NONE`] if it does not fit in
-  /// a `usize` once its sign is folded in (`-n` is `2n - 1` and `n` is `2n`), which only refuses.
-  /// On stable Rust, a const parameter is an integer, a `bool` or a `char`, whose type the generic
-  /// type declares, so distinct values of one parameter are distinct `i128`s and identities.
+  /// Returns the identity of the value of a const parameter. On stable Rust, a const parameter is an
+  /// integer, a `bool` or a `char`, whose type the generic type declares, so distinct values of one
+  /// parameter are distinct `i128`s and identities.
   #[doc(hidden)]
   #[must_use]
   pub const fn value(value: i128) -> Self {
-    // The sign folded into the lowest bit: every `i128` is another `u128`.
-    let folded = ((value << 1) ^ (value >> 127)).cast_unsigned();
-    if folded > usize::MAX as u128 {
-      return Self::NONE;
-    }
-    Self { name: "const", args: &[], len: folded as usize }
+    Self::sized("const", &[], value.cast_unsigned())
   }
 
   pub(crate) const fn known(&self) -> bool {
@@ -878,6 +873,7 @@ impl Id {
       i += 1;
     }
     h = (h ^ self.len as u64).wrapping_mul(PRIME);
+    h = (h ^ (self.len >> 64) as u64).wrapping_mul(PRIME);
     let mut i = 0;
     while i < self.args.len() {
       h = self.args[i].hash(h);
