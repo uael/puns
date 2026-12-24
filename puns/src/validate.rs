@@ -3,8 +3,11 @@
 //! The functions recurse over types, not values, in `const fn` instances that hold the layout and
 //! the marks of the analysis as constants, and each check is behind an `if const { .. }` on the
 //! marks ([What a check reads](crate::analysis#what-a-check-reads)). What reads a pointee finds it
-//! as the check does ([`region_at`], [`pointer_at`], [`value_of`], [`own_length`]). Nothing that a
-//! list of fields or rules says is trusted: where it is used, it is checked against the layout.
+//! as the check does ([`region_at`], [`pointer_at`], [`value_of`], [`own_length`]).
+//!
+//! The rules of a list, and the leaf where it says that a field is, are compared with the layout
+//! where they are used. The type and the offset of each field, and the variants, are trusted, as
+//! the `# Safety` of [`Fields`] and that of [`Variants`] say.
 //!
 //! # Where a check fails
 //!
@@ -51,6 +54,8 @@ pub trait Checks {
 /// The [`Checks`] that check every part, by where the part is.
 pub trait Whole: Checks {
   /// The pointee type of the innermost loop, whose value this checks, or `None` where no loop runs.
+  /// In a value nested in place, it is the type `()`, whatever the loop ([`Looped`]). `unsafe` code
+  /// of a check trusts that the loops that run in its [`Input`] are these.
   const LOOP: Option<PointeeType>;
   /// Whether nothing is claimed, within what a shared aim reaches ([`check_shared`]).
   const SHARED: bool;
@@ -132,8 +137,15 @@ pub const VALID: Fault = core::ptr::null();
 ///
 /// # Safety
 ///
-/// The caller must ensure that `ptr` is valid for reads of a `T`, not necessarily aligned, and that
-/// every byte that a check marked by `C` reads is initialized:
+/// The caller must ensure that:
+///
+/// - `ptr` is valid for reads of a `T`, not necessarily aligned.
+/// - Every byte that a check marked by `C` reads is initialized, as listed below.
+/// - If `C` marks an eager aim that `T` holds, the `T` is within the bytes of `input`, which are in
+///   one allocation, valid for reads and initialized, and the loops that run in `input` are those
+///   that `C::Whole` names ([`Whole::LOOP`]).
+///
+/// The checks read these bytes:
 ///
 /// - A marked scalar reads its bytes, and a marked pattern its tail.
 /// - An enum with a marked leaf reads its tag and what the checks of the fields of that tag's
@@ -166,14 +178,16 @@ pub const unsafe fn validate<C: Checks, P: Path, T: ?Sized + Pun>(
   //   is marked in each, as `validate_elems` requires.
   // - A struct meets the requirements of `validate_fields`, since `T::Fields` are its fields. Its
   //   rules are checked only if they are marked, and then the bytes that they read are
-  //   initialized, as `check_rules` requires.
+  //   initialized, as `check_rules` requires. That function requires the same of `input` as this
+  //   one.
   // - A pattern is its tail of `ptr::metadata(ptr)` bytes, which are marked, so initialized, as
   //   `Dfa::matches_utf8` and `Dfa::matches` require.
   // - An enum or a union has a marked leaf, so what its check reads is initialized, by contract on
   //   the caller: for an enum, its tag and what the checks of the fields of its variant read, and
   //   for a union, what the checks of its fields read up to the first that accepts the value.
   //   These are the requirements of `validate_enum`, and of `validate_union`, with `T::Variants`
-  //   the list of its variants.
+  //   the list of its variants. `C` marks every part of them, and `input` is as they require, by
+  //   contract on the caller.
   //
   // The shapes whose checks hold the layout, a scalar, a pattern and an enum, are checked in
   // functions of their own, which take it from `T`: a value of it would be a local of this
@@ -278,6 +292,7 @@ const unsafe fn validate_pattern<T: ?Sized + Pun>(ptr: *const T) -> bool {
 /// - `ptr` is valid for reads of a `T`, not necessarily aligned.
 /// - Its tag is initialized, and so is every byte that the checks of the fields of that tag's
 ///   variant read, which check every part.
+/// - If `T` holds an eager aim, `input` is as [`validate`] requires.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn validate_enum<C: Checks, T: ?Sized + Pun>(
   ptr: *const T,
@@ -285,8 +300,8 @@ const unsafe fn validate_enum<C: Checks, T: ?Sized + Pun>(
 ) -> Fault {
   // SAFETY: `T` is an enum, by contract on the caller, and its tag is initialized, as `tag_of`
   // requires. What the checks of the fields of the variant of that tag read is initialized, by
-  // contract on the caller, as `validate_variants` requires, with `T::Variants` the list of the
-  // variants of `T`.
+  // contract on the caller, and `input` is as `validate_variants` requires, with `T::Variants` the
+  // list of the variants of `T`.
   unsafe { validate_variants::<C, T, T::Variants>(ptr, tag_of::<T>(ptr), input) }
 }
 
@@ -335,6 +350,7 @@ const unsafe fn tag_of<T: ?Sized + Pun>(ptr: *const T) -> u128 {
 /// - `V` is `T::Variants` or a list that `Variants::Next` reaches from it.
 /// - If a variant that has values has the tag `tag`, every byte that the checks of its fields read,
 ///   which check every part, is initialized.
+/// - If `T` holds an eager aim, `input` is as [`validate`] requires.
 const unsafe fn validate_variants<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   tag: u128,
@@ -419,6 +435,8 @@ const fn inhabited<F: Fields>() -> bool {
 /// - Every byte that the checks of `V` and of the fields after it read, which check every part, is
 ///   initialized, for the fields that have values, up to the first that accepts the value ([Enums
 ///   and unions](crate::analysis#enums-and-unions)).
+///
+/// No union holds an eager aim (`Layout::union`), so nothing is required of `input`.
 const unsafe fn validate_union<C: Checks, T: ?Sized + Pun, V: Variants>(
   ptr: *const T,
   input: &mut Input,
@@ -674,8 +692,7 @@ const fn step_needed<C: Checks, P: Path, T: ?Sized + Pun>(r: usize) -> bool {
 /// - The bytes of that `T` that its rules read are initialized: those of the fields that the rules
 ///   load and, if one of the rules reads bytes by offset ([`Layout::rules_read_bytes`]), all of
 ///   them, padding included.
-/// - If `T` has an aim at a stored place, the `T` is within the bytes of `input`, which are valid
-///   for reads and initialized.
+/// - If `C` marks an eager aim of `T`, `input` is as [`validate`] requires.
 ///
 /// # Compile-time errors
 ///
@@ -692,9 +709,8 @@ pub const unsafe fn check_rules<C: Checks, P: Path, T: ?Sized + Pun>(
   let head = const { T::LAYOUT.tail_shape().start };
   // SAFETY: `tail_of` returns `size`, the extent of the `T` at `ptr`, which is at most its size,
   // and the tail of `tail` bytes starts at `head`, so `head + tail <= size`. That `T` is valid for
-  // reads, so its first `size` bytes are, the bytes that its rules read are initialized, and it is
-  // within `input` if it has an aim at a stored place, by contract on the caller, as
-  // `check_listed` requires.
+  // reads, so its first `size` bytes are, the bytes that its rules read are initialized, and
+  // `input` is as `check_listed` requires, by contract on the caller.
   unsafe { check_listed::<C, P, T, T::Rules>(ptr.cast(), size, (head, tail), len, 0, input) }
 }
 
@@ -708,8 +724,8 @@ pub const unsafe fn check_rules<C: Checks, P: Path, T: ?Sized + Pun>(
 ///
 /// - `base` is valid for reads of the `size` bytes of a `T`.
 /// - `head + tail <= size` and `cursor <= tail`.
-/// - The bytes of that `T` that its rules read are initialized, as [`check_rules`] requires, and so
-///   are the bytes of `input`, within which the `T` is if it has an aim at a stored place.
+/// - The bytes of that `T` that its rules read are initialized, and `input` is, as [`check_rules`]
+///   requires.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
   base: *const u8,
@@ -744,7 +760,9 @@ const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
   } else if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(_))) } {
     // An aim at a stored place, which is eager.
     const { AimOf::<T, L>::CHECKED };
-    // SAFETY: The requirements of `check_shared` and of `check_stored` are those of this call.
+    // SAFETY: The aim is eager and marked, so the `T` and `input` are as `check_shared` and
+    // `check_stored` require, by contract on the caller. `ReachedBy<L, C>` names the loops that run
+    // in `input`, unless the aim is shared and the check that finds it is not, where it names none.
     let fault = unsafe {
       if const { ReachedBy::<L, C>::SHARED && !C::Whole::SHARED } {
         check_shared::<ReachedBy<L, C>, T, L>(base, size, input)
@@ -836,8 +854,8 @@ const unsafe fn check_next<C: Whole, T: ?Sized + Pun, L: Rules>(
     return Err(base);
   }
   // SAFETY: The value of the pointee is at `addr` with the length `len`, and its prefix before it,
-  // within the bytes of the `T` (`cursor_step`), which are valid for reads and initialized, by
-  // contract on the caller, and within those of `input` if the `T` is, as `check_placed` requires.
+  // within the bytes of the `T` (`cursor_step`). The aim is eager and marked, so the `T` is within
+  // the bytes of `input`, by contract on the caller, and `input` is as `check_placed` requires.
   let fault = unsafe { check_placed::<C, L::Pointee>(addr, len, input) };
   if fault.is_null() { Ok(end) } else { Err(fault) }
 }
@@ -850,8 +868,8 @@ const unsafe fn check_next<C: Whole, T: ?Sized + Pun, L: Rules>(
 /// The caller must ensure that:
 ///
 /// - `base` is valid for reads of the `size` bytes of a `T`, within the bytes of `input`.
-/// - The bytes that its rules read are initialized.
 /// - The bytes of `input` are in one allocation, valid for reads and initialized.
+/// - The loops that run in `input` are those that `C` names ([`Whole::LOOP`]).
 const unsafe fn check_stored<C: Whole, T: ?Sized + Pun, L: Rules>(
   base: *const u8,
   size: usize,
@@ -867,7 +885,8 @@ const unsafe fn check_stored<C: Whole, T: ?Sized + Pun, L: Rules>(
   let (addr, start) = unsafe { (input.start.add(to), input.start.add(to - before)) };
   if const { size_of::<<L::Pointee as Pointee>::Prefix>() > 0 } {
     // SAFETY: The `before` bytes of the prefix are at `start`, within the bytes of `input`, which
-    // are valid for reads and initialized, as `validate` requires.
+    // are valid for reads and initialized, and whose loops are those that `C` names, as `validate`
+    // requires.
     let fault =
       unsafe { validate::<C, Root, <L::Pointee as Pointee>::Prefix>(start.cast(), input) };
     if !fault.is_null() {
@@ -889,7 +908,8 @@ const unsafe fn check_stored<C: Whole, T: ?Sized + Pun, L: Rules>(
     input.end_window(to - before);
   }
   // SAFETY: The value is at `addr` with the length `len`, within the bytes of `input`, which are
-  // valid for reads and initialized, as `check_value` requires.
+  // valid for reads and initialized, and whose loops are those that `C` names, as `check_value`
+  // requires. It is the last claim of the check, or nothing is claimed.
   unsafe { check_value::<C, L::Pointee, true>(addr, (len, size), input) }
 }
 
@@ -900,7 +920,8 @@ const unsafe fn check_stored<C: Whole, T: ?Sized + Pun, L: Rules>(
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`check_stored`].
+/// The caller must ensure the requirements of [`check_stored`] on the `T` and on the bytes of
+/// `input`, and that `C` names no loop: its [`Whole::LOOP`] is `None`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn check_shared<C: Whole, T: ?Sized + Pun, L: Rules>(
   base: *const u8,
@@ -914,8 +935,8 @@ const unsafe fn check_shared<C: Whole, T: ?Sized + Pun, L: Rules>(
     open: core::ptr::null_mut(),
     ..*input
   };
-  // SAFETY: `shared` spans the bytes of `input`, so the requirements of `check_stored` are those of
-  // this call.
+  // SAFETY: `shared` spans the bytes of `input`, so what `check_stored` requires of the `T` and of
+  // these bytes is what this call requires. No loop runs in `shared`, and `C` names none.
   let fault = unsafe { check_stored::<C, T, L>(base, size, &mut shared) };
   (input.budget, input.limit) = (shared.budget, shared.limit);
   fault
@@ -927,7 +948,8 @@ const unsafe fn check_shared<C: Whole, T: ?Sized + Pun, L: Rules>(
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`check_stored`].
+/// The caller must ensure the requirements of [`check_stored`] on the `T` and on the bytes of
+/// `input`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 #[cfg_attr(debug_assertions, inline(never))]
 const unsafe fn find_stored<T: ?Sized + Pun, L: Rules>(
@@ -961,9 +983,11 @@ const unsafe fn find_stored<T: ?Sized + Pun, L: Rules>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that the `P` at `addr` with that length, and its prefix before it, are
-/// within the bytes of `input` or of a value within them, which are in one allocation, valid for
-/// reads and initialized.
+/// The caller must ensure that:
+///
+/// - The `P` at `addr` with that length, and its prefix before it, are within the bytes of `input`,
+///   which are in one allocation, valid for reads and initialized.
+/// - The loops that run in `input` are those that `C` names ([`Whole::LOOP`]).
 const unsafe fn check_placed<C: Whole, P: ?Sized + Pointee>(
   addr: *const u8,
   len: usize,
@@ -972,8 +996,9 @@ const unsafe fn check_placed<C: Whole, P: ?Sized + Pointee>(
   let before = const { size_of::<P::Prefix>() };
   if const { size_of::<P::Prefix>() > 0 } {
     let start = addr.wrapping_sub(before);
-    // SAFETY: The `before` bytes of the prefix are at `start`, within the bytes of `input` or of a
-    // value within them, which are valid for reads and initialized, as `validate` requires.
+    // SAFETY: The `before` bytes of the prefix are at `start`, within the bytes of `input`, which
+    // are valid for reads and initialized, and whose loops are those that `C` names, as `validate`
+    // requires.
     let fault = unsafe { validate::<C, Root, P::Prefix>(start.cast(), input) };
     if !fault.is_null() {
       return fault;
@@ -996,8 +1021,12 @@ const unsafe fn check_placed<C: Whole, P: ?Sized + Pointee>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that the value of `P` at `addr` with that length is within the bytes of
-/// `input` or of a value within them, which are in one allocation, valid for reads and initialized.
+/// The caller must ensure that:
+///
+/// - The value of `P` at `addr` with that length is within the bytes of `input`, which are in one
+///   allocation, valid for reads and initialized.
+/// - The loops that run in `input` are those that `C` names ([`Whole::LOOP`]).
+/// - With `STORED`, the pointee is the last claim of the check, or nothing is claimed in it.
 const unsafe fn check_value<C: Whole, P: ?Sized + Pointee, const STORED: bool>(
   addr: *const u8,
   (len, size): (usize, usize),
@@ -1026,11 +1055,10 @@ const unsafe fn check_value<C: Whole, P: ?Sized + Pointee, const STORED: bool>(
   if is_empty {
     return VALID;
   }
-  // SAFETY: The value of `P` at `addr` is within the bytes of `input` or of a value within them,
-  // which are valid for reads and initialized, by contract on the caller, so every byte that a
-  // check reads is. These are the requirements of `validate`, and the pointees of its aims are
-  // within `input` too. The requirements of `waits` are those of this call, and the pointee was
-  // claimed just before, or nothing is claimed in this check (`STORED`).
+  // SAFETY: The value of `P` at `addr` is within the bytes of `input`, which are valid for reads
+  // and initialized, by contract on the caller, so every byte that a check reads is. `C::Nested` names
+  // loops where `C` does, and `All` checks a value that holds no eager aim. These are the
+  // requirements of `validate`. The requirements of `waits` are those of this call, with `STORED`.
   unsafe {
     if const { STORED && cycles::<P>() && P::POINTEE_ID.known() } {
       waits::<C, P>(addr, len, input)
@@ -1175,8 +1203,7 @@ const fn holds_aims<P: ?Sized + Pointee>() -> bool {
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`check_value`] for the pointee, the last claim of
-/// the check.
+/// The caller must ensure the requirements of [`check_value`] for the pointee, with `STORED`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn waits<C: Whole, P: ?Sized + Pointee>(
   value: *const u8,
@@ -1184,16 +1211,19 @@ const unsafe fn waits<C: Whole, P: ?Sized + Pointee>(
   input: &mut Input,
 ) -> Fault {
   if const { C::LOOP.is_none() } {
-    // SAFETY: No loop runs, and the requirements of `start` for the pointee are those of this call.
+    // SAFETY: `C` names no loop, so none runs, by contract on the caller. The requirements of
+    // `start` for the pointee are those of this call.
     return unsafe { start::<P, C::Loop<P>>(value, len, input.len, input) };
   }
   if const { !in_loop_of::<C, P>() } {
-    // SAFETY: A loop runs, and the other requirements of `waits_below` are those of this call.
+    // SAFETY: `C` names a loop, so one runs, by contract on the caller. The other requirements of
+    // `waits_below` are those of this call.
     return unsafe { waits_below::<C, P>(value, len, input) };
   }
-  // SAFETY: The loop of `P` runs, the innermost one (`Looped`), so `loops` points to the loops of
-  // the check, in the frame of `start`, which nothing else uses while this runs, and `running` to
-  // that loop, in the frame of its `run`. The other requirements of `put` are those of this call.
+  // SAFETY: `C` names the loop of `P`, so it is the innermost one that runs, by contract on the
+  // caller. So `loops` points to the loops of the check, in the frame of `start`, which nothing
+  // else uses while this runs, and `running` to that loop, in the frame of its `run`. The other
+  // requirements of `put` are those of this call.
   unsafe {
     let loops = input.loops;
     if !(*loops).next.value.is_null() {
@@ -1210,8 +1240,8 @@ const unsafe fn waits<C: Whole, P: ?Sized + Pointee>(
 ///
 /// # Safety
 ///
-/// The caller must ensure the requirements of [`check_value`] for the pointee, the last claim of
-/// the check, and that a loop runs.
+/// The caller must ensure the requirements of [`check_value`] for the pointee, with `STORED`, and
+/// that a loop runs.
 #[inline(never)]
 const unsafe fn waits_below<C: Whole, P: ?Sized + Pointee>(
   value: *const u8,
@@ -1243,7 +1273,9 @@ const unsafe fn waits_below<C: Whole, P: ?Sized + Pointee>(
 /// # Safety
 ///
 /// The caller must ensure that `of` is the loop of `P` that runs, in the frame of its [`run`],
-/// which nothing else uses while this runs, and that the pointee is the last claim of the check.
+/// which nothing else uses while this runs, that `L` is the check of its values ([`Whole::Loop`]),
+/// and the requirements of [`check_value`] on the pointee and on the bytes of `input`, with
+/// `STORED`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn put<P: ?Sized + Pointee, L: Whole>(
   of: *mut Running,
@@ -1446,8 +1478,9 @@ impl Running {
 ///
 /// # Safety
 ///
-/// The caller must ensure that no loop runs, and the requirements of [`check_value`] for the
-/// pointee, the last claim of the check.
+/// The caller must ensure that no loop runs in `input`, that `L` is the check of the values of the
+/// loop of `P` ([`Whole::Loop`]), and the requirements of [`check_value`] on the pointee and on the
+/// bytes of `input`, with `STORED`.
 #[inline(never)]
 const unsafe fn start<P: ?Sized + Pointee, L: Whole>(
   value: *const u8,
@@ -1494,8 +1527,9 @@ const unsafe fn start<P: ?Sized + Pointee, L: Whole>(
 ///
 /// # Safety
 ///
-/// The caller must ensure that a loop runs, the first one or this one ([`start`]), and the
-/// requirements of [`check_value`] for `first`, a `P`, the last claim of the check.
+/// The caller must ensure that `L` is the check of the values of the loop of `P` ([`Whole::Loop`]),
+/// that `input` has the loops of a check ([`start`]), of which none is one of `P`, and the
+/// requirements of [`check_value`] on `first`, a `P`, and on the bytes of `input`, with `STORED`.
 #[cfg_attr(not(debug_assertions), inline(always))]
 const unsafe fn run<P: ?Sized + Pointee, L: Whole>(first: Waiting, input: &mut Input) -> Fault {
   let loops = input.loops;
@@ -1532,9 +1566,9 @@ const unsafe fn run<P: ?Sized + Pointee, L: Whole>(first: Waiting, input: &mut I
   let mut owner = first.value;
   let fault = loop {
     let value = ptr::from_raw_parts::<P::Value>(pointee.value, pointee.len);
-    // SAFETY: The value of `pointee` is a `P` within the bytes of `input`, by contract on the caller
-    // for the first, and as `waits` put the others, and this loop is the innermost one, as
-    // `Looped<P>` requires of the pointees that wait for it.
+    // SAFETY: The value of `pointee` is a `P` within the bytes of `input`, by contract on the
+    // caller for the first, and as `waits` put the others. This loop, of `P`, is the innermost one,
+    // as `L` names it. These are the requirements of `validate`.
     let fault = unsafe { validate::<L, Root, P::Value>(value, input) };
     if !fault.is_null() {
       break fault;
@@ -2086,16 +2120,21 @@ impl Input {
     }
   }
 
-  /// Returns the error of a check of these bytes that found `fault`, which is not null:
-  /// `Error::Limit` if it stopped at a budget, or else `Error::Validity` where `fault` is.
+  /// Returns the error of a check of these bytes that found `fault`: `Error::Limit` if it stopped at
+  /// a budget, or else `Error::Validity` where `fault` is.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure that `fault` is not null, and that it is the address of a part that a
+  /// check with this `Input` read, such as the one that it returned ([`Fault`]).
   #[inline(always)]
-  pub const fn error(&self, fault: Fault) -> crate::Error {
+  pub const unsafe fn error(&self, fault: Fault) -> crate::Error {
     if self.limit {
       return crate::Error::Limit;
     }
-    // SAFETY: A check returns the address of a part that it read, a value, a struct or a pointee,
-    // within the bytes of `input`, at or after `start`, in their allocation, as
-    // `offset_from_unsigned` requires.
+    // SAFETY: A part that a check reads is within the bytes of its `Input`, in their allocation, at
+    // or after `start`, as `offset_from_unsigned` requires. `fault` is the address of one, by
+    // contract on the caller.
     crate::Error::Validity { at: unsafe { fault.offset_from_unsigned(self.start) } }
   }
 
