@@ -1,5 +1,6 @@
 error[E0080]: evaluation panicked:
               cannot pun: the source can be smaller than the target (if it has a slice, it may be empty).
+              Take a larger source, or read bytes with `from_head` or `from_tail`, which check the length.
 
     --> src/lib.rs
      |

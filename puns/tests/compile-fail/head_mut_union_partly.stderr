@@ -1,5 +1,6 @@
 error[E0080]: evaluation panicked:
               cannot pun: a union of the source is only partly covered by the `&mut`: the field that its bytes hold depends on the bytes on both sides.
+              Take the union whole, or only bytes outside of it.
 
     --> src/lib.rs
      |

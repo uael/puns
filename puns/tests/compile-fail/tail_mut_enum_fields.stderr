@@ -1,5 +1,6 @@
 error[E0080]: evaluation panicked:
               cannot pun: an enum of the source is only partly covered by the `&mut`: what its tag says of the bytes on one side depends on the other.
+              Take the enum whole, or only bytes outside of it.
 
     --> src/lib.rs
      |
