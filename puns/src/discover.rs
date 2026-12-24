@@ -16,10 +16,12 @@
 //!   The enum is a struct of its fields, as `Result<u32, Infallible>` is of its `u32`. `rustc`
 //!   lays out a variant without values only if one of its fields has a size, and fields at 0 mean
 //!   that the niche, if any, is in its own fields.
-//! - **A direct tag**, where no fields start at 0: every byte before the first field of any
-//!   variant, since `rustc` widens the tag to them, read as an integer of native byte order.
-//!   `enum { A(u16), B(u32) }` has a tag of 2 bytes whose high byte is 0. These bytes are read in
-//!   every sample, so the tag is exact on either byte order.
+//! - **A direct tag**, where no fields start at 0: an integer of native byte order at offset 0,
+//!   which `rustc` widens to every byte before the first field of any variant where an integer has
+//!   that size and that alignment ([`tag_width`]). `enum { A(u16), B(u32) }` has a tag of 2 bytes
+//!   whose high byte is 0, and an `Option` of a type without niche that is aligned to 32 has a tag
+//!   of 1 byte, then 31 bytes of padding. The tag is read in every sample, so it is exact on either
+//!   byte order.
 //! - **A niche**, where some field starts at 0: a scalar of one variant, the *dataful* one, that its
 //!   type restricts and that no field of another variant covers ([`try_niches`]). The scalars of
 //!   every variant are tried, those of the largest first.
@@ -520,6 +522,34 @@ const unsafe fn read<E>(sample: &MaybeUninit<E>, offset: usize, len: usize) -> u
   unsafe { load(sample.as_ptr().cast::<u8>().add(offset), len, Endian::NATIVE) }
 }
 
+/// Returns the alignment of the unsigned integer of `size` bytes on the target, or 0 if there is
+/// no such integer.
+pub const fn int_align(size: usize) -> usize {
+  match size {
+    1 => align_of::<u8>(),
+    2 => align_of::<u16>(),
+    4 => align_of::<u32>(),
+    8 => align_of::<u64>(),
+    16 => align_of::<u128>(),
+    _ => 0,
+  }
+}
+
+/// Returns the size of the direct tag that `rustc` gives an enum whose last variant with values is
+/// the `last`th: `start` if an integer of that size has that alignment, and otherwise, or if it is
+/// larger, the size of the least integer that holds `last`. `start` is the least alignment of the
+/// fields, or the offset of the first one after the tag, which gives the same size.
+pub const fn tag_width(start: usize, last: usize) -> usize {
+  let narrowest = if last < 0x100 {
+    1
+  } else if (last as u128) < 0x1_0000 {
+    2
+  } else {
+    4
+  };
+  if start > narrowest && int_align(start) == start { start } else { narrowest }
+}
+
 /// Returns the layout of the enum `E` from `samples[v]`, a sample of its `v`th variant or anything
 /// if that variant has no value, and `fields[v]`, its fields as observed on that sample.
 ///
@@ -540,7 +570,8 @@ pub const unsafe fn discover<E, const V: usize>(
   let (size, mut desc) = (size_of::<E>(), Desc::none());
   // Find which variants have values and where their fields are, and check that each sample is its
   // own variant ("The discriminant is the index", above).
-  let (mut count, mut first, mut sized, mut start, mut v) = (0, V, false, size, 0);
+  let (mut count, mut first, mut last) = (0, V, 0);
+  let (mut sized, mut start, mut v) = (false, size, 0);
   while v < V {
     let (these, mut i) = (fields[v], 0);
     let mut inhabited = true;
@@ -560,7 +591,8 @@ pub const unsafe fn discover<E, const V: usize>(
         let field = &these[i];
         assert!(field.offset + field.layout.size <= size, "a field is out of the enum");
         assert!(!covers(these.split_at(i).0, field.offset, field.layout.size), "fields overlap");
-        if field.layout.size > 0 && field.offset < start {
+        // As `rustc` does, all fields count but those of size 0 and alignment 1.
+        if (field.layout.size > 0 || field.layout.align > 1) && field.offset < start {
           start = field.offset;
         }
         i += 1;
@@ -569,6 +601,7 @@ pub const unsafe fn discover<E, const V: usize>(
       if first == V {
         first = v;
       }
+      last = v;
       count += 1;
     } else {
       // A variant without values that `rustc` lays out all the same: one with a field that has
@@ -608,17 +641,14 @@ pub const unsafe fn discover<E, const V: usize>(
     return desc;
   }
   if start > 0 {
-    // A direct tag is before the fields of every variant. `rustc` widens it to all the bytes before
-    // the first field, which are then read in every sample. A byte that is not of the tag is
-    // padding, uninitialized, and fails the build ("Const evaluation fails on what is not a value"
-    // and "A fresh value has uninitialized padding", above).
-    assert!(
-      matches!(start, 1 | 2 | 4 | 8 | 16),
-      "the bytes before the fields of an enum of the `Rust` representation are not an integer: unsupported layout"
-    );
+    // A direct tag is before the fields of every variant. If the tag of `rustc` is narrower than
+    // `width`, the bytes after it are padding, uninitialized, and fail the build ("Const evaluation
+    // fails on what is not a value" and "A fresh value has uninitialized padding", above). If it is
+    // wider, its other bytes tell a variant from the others too, which `try_tag` refuses.
+    let width = tag_width(start, last);
     // SAFETY: `discover` is evaluated at compile time, by contract on the caller, so this call is
     // too.
-    unsafe { try_tag(&mut desc, samples, fields, (0, start, None), V) };
+    unsafe { try_tag(&mut desc, samples, fields, (0, width, None), V) };
     assert!(desc.tag.1 > 0, "the tag of the enum does not tell its variants: unsupported layout");
     return desc;
   }

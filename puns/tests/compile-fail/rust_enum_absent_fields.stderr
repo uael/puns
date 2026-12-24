@@ -1,4 +1,4 @@
-error[E0080]: reading memory at alloc282[0x0..0x10], but memory is uninitialized at [0x1..0x2], and this operation requires initialized memory
+error[E0080]: reading memory at alloc283[0x0..0x10], but memory is uninitialized at [0x1..0x2], and this operation requires initialized memory
  --> tests/compile-fail/rust_enum_absent_fields.rs:7:10
   |
 7 | #[derive(puns::Pun, Clone, Copy)]
@@ -15,7 +15,7 @@ note: inside `puns::layout::Layout::discover::<Shape, 2>`
 note: inside `puns::discover::discover::<Shape, 2>`
  --> src/discover.rs
   |
-  |     unsafe { try_tag(&mut desc, samples, fields, (0, start, None), V) };
+  |     unsafe { try_tag(&mut desc, samples, fields, (0, width, None), V) };
   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `puns::discover::try_tag::<Shape, 2>`
  --> src/discover.rs
