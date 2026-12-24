@@ -156,3 +156,32 @@ fn a_proof_keeps_the_pointees_of_a_value_apart_and_in_order() {
     assert!(row[index], "the type {index} does not prove itself: {proven:?}");
   }
 }
+
+/// A check claims in the order of the declaration, and `rustc` puts the wider field first.
+#[cfg(feature = "unstable")]
+#[test]
+fn a_proof_keeps_the_order_of_the_claims_where_rustc_moves_a_field() {
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Wide {
+    #[pun(pointer(u8 = off))]
+    off: InPlace<u32>,
+  }
+
+  #[derive(Pun)]
+  struct Moved {
+    first: To,
+    second: Wide,
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Kept {
+    second: Wide,
+    first: To,
+  }
+
+  assert!(!hook::verdict::<Moved, Kept>().pun_ref);
+  assert!(hook::verdict::<Moved, Moved>().pun_ref);
+  assert!(hook::verdict::<Kept, Kept>().pun_ref);
+}

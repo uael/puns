@@ -373,6 +373,8 @@ impl Cursor {
         return Run { kind: RunKind::Opaque(layout), start: frame.base, end, leaf: frame.leaf };
       }
       match layout.uniform {
+        // A part with rules may hold an opaque one, which its own parts give.
+        _ if STRICT && layout.has_rules && !layout.stable.deep => {}
         Uniform::Pad => return Run { kind: RunKind::Pad, start: frame.base, end, leaf: 0 },
         Uniform::Any => return Run { kind: RunKind::Any, start: frame.base, end, leaf: 0 },
         Uniform::No => {}
@@ -617,13 +619,19 @@ impl Relation {
   /// analysis, since a leaf may be marked until then.
   ///
   /// The claims of one check keep its pointees apart, so a check makes all of them or none: the
-  /// pointee of an aim that is proven could share its bytes with one that is checked.
-  const fn settle(&mut self, target: &Layout) {
-    if self.partial.is_some() {
+  /// pointee of an aim that is proven could share its bytes with one that is checked. A proof looks
+  /// for aims where they are, so it says nothing of their order where a layout has them in another
+  /// one than its check ([`Layout::claims_in_place`]), unless both are the same type.
+  const fn settle(&mut self, source: &Layout, target: &Layout) {
+    if target.holds_eager_aims() {
       let mut claims = Marks::NONE;
       mark_claims(target, 0, &mut claims);
-      if self.marks.meets(&claims) {
+      let kept = source.claims_in_place() && target.claims_in_place() || same_type(source, target);
+      if !kept || self.marks.meets(&claims) {
         self.marks = self.marks.union(&claims);
+        if self.partial.is_none() {
+          self.partial = Some(0);
+        }
       }
     }
     if let Some(pos) = self.unreadable_at
@@ -2713,7 +2721,7 @@ pub const fn analyze(a: &'static Layout, b: &'static Layout) -> Analysis {
   if !hopeless {
     mark_rules(a, b, 0, 0, &mut relation);
     unreadable_rules(a, 0, b, 0, 0, fit.end, &Known::NONE, &mut relation);
-    relation.settle(b);
+    relation.settle(a, b);
     if let Some(pos) = reads_moved(a, 0, b, 0, 0, &relation.marks, 0, fit.end, None) {
       relation.unspecified(pos);
     }
@@ -2747,7 +2755,7 @@ pub const fn analyze_tail(a: &'static Layout, b: &'static Layout) -> Analysis {
   let mut relation = relate_at(a, 0, b, shift, shift, a.size, Checked::Marked);
   mark_rules(a, b, shift, 0, &mut relation);
   unreadable_rules(a, 0, b, shift, 0, a.size, &Known::NONE, &mut relation);
-  relation.settle(b);
+  relation.settle(a, b);
   if let Some(pos) = reads_moved(a, 0, b, shift, 0, &relation.marks, shift, a.size, None) {
     relation.unspecified(pos);
   }
