@@ -46,13 +46,14 @@ The library: `#![no_std]`, no dependency but the derive.
 The other invariants that cross modules are in the chapters that the first section names.
 
 - The layout of an enum of the `Rust` representation that `assume` gives counts as the same in every
-  layout that Rust allows (`layout::Stable`), because it is a function of the layouts of the fields,
-  and a `const` assertion compares it with what `rustc` chose. The scope of the assumption admits
-  only enums whose layout that function gives the same way in every layout of their fields, and
-  nothing outside it is assumed. Where `Spec::validity` is false, a scalar gives no niche that
-  `assume` knows from its own values. It is set only for the closed list of types whose `Spec` is
-  what Rust allows (`bool`, `char`, `NonZero`, derived enums without fields), since a type has only
-  the niches that the language and the standard library give it ([What `puns`
+  layout that Rust allows (`layout::Stable`), because it is a function of the layouts of the fields
+  and of whether the last field of a struct among them may be unsized, which its type fixes and no
+  layout tells, and a `const` assertion compares it with what `rustc` chose. The scope of the
+  assumption admits only enums whose layout that function gives the same way in every layout of
+  their fields, and nothing outside it is assumed. Where `Spec::validity` is false, a scalar gives
+  no niche that `assume` knows from its own values. It is set only for the closed list of types
+  whose `Spec` is what Rust allows (`bool`, `char`, `NonZero`, derived enums without fields), since
+  a type has only the niches that the language and the standard library give it ([What `puns`
   assumes](../docs/layouts.md#what-puns-assumes)). A scalar declared by hand gives the niche of the
   type that its bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed` returns
   the layout that the experiments found, never the predicted one.

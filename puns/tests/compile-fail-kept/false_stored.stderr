@@ -17,7 +17,7 @@ note: inside `puns::assume::holds::<Option<Plain>, 2>`
  ::: src/assume.rs
   |
   | /   assert!(
-  | |     agrees,
+  | |     agrees::<E, V>(&first, desc, fields) || agrees::<E, V>(&last, desc, fields),
   | |     "an enum of the `Rust` representation is not laid out as `puns` assumes (see \"What `puns` \
   | |      assumes\" in the reference, `puns::reference::layouts`): `rustc` lays out enums otherwise, or \
   | |      the `Spec` of a scalar in it does not declare the type that its bytes are \

@@ -21,13 +21,20 @@ use crate::{
 enum Niche {
   /// No scalar of the layout has values that Rust restricts, in any layout that Rust allows.
   None,
-  /// One scalar: its offset, its size, and its valid range, which wraps if its start is greater.
-  One(usize, usize, (u128, u128)),
+  One(Place),
+  /// Two scalars with as many free values, the first and the last such ones of a struct. `rustc`
+  /// takes the last, but the first if the last field of the type may be unsized, as in
+  /// `struct S<T: ?Sized>`, which the layout of an instance does not tell.
+  Either(Place, Place),
   /// Not known: of several such scalars, one that `rustc` chooses by what `puns` does not know, a
   /// scalar whose values for Rust `puns` does not know, or a scalar whose place differs between the
   /// layouts that Rust allows.
   Unknown,
 }
+
+/// The scalar of a niche: its offset, its size, and its valid range, which wraps if its start is
+/// greater.
+type Place = (usize, usize, (u128, u128));
 
 /// Returns the niche of `layout`. A scalar whose `Spec` declares the type that its bytes are
 /// ([`Spec::stored_as`](crate::layout::Spec::stored_as)) has the niche of that type. Any other
@@ -48,7 +55,7 @@ const fn niche(layout: &Layout) -> Niche {
         if spec.validity && (spec.size == 1 || spec.endian.equals(Endian::NATIVE)) =>
       {
         match arc(Set::List(ranges), spec.size) {
-          Some(range) => Niche::One(0, spec.size, range),
+          Some(range) => Niche::One((0, spec.size, range)),
           None => Niche::None,
         }
       }
@@ -64,42 +71,49 @@ const fn niche(layout: &Layout) -> Niche {
       }
     }
     Kind::Struct(fields, _) => {
-      // The niche with the most free values, and the offsets of the first and the last one with as
-      // many.
-      let (mut found, mut most, mut first, mut last, mut i) = (Niche::None, 0, 0, 0, 0);
+      // The first and the last of the niches with the most free values, whether one of them is of a
+      // field that has two itself, and whether several fields have one.
+      let (mut first, mut last, mut most) = ((0, 0, (0, 0)), (0, 0, (0, 0)), 0);
+      let (mut either, mut several, mut i) = (false, false, 0);
       while i < fields.len() {
-        match niche(fields[i].layout) {
-          Niche::None => {}
-          Niche::One(offset, size, range) => {
-            let (offset, free) = (fields[i].offset + offset, free(size, range));
-            if free > most {
-              (found, most) = (Niche::One(offset, size, range), free);
-              (first, last) = (offset, offset);
-            } else if free == most {
-              // The fields of a tuple are in any order.
-              if offset < first {
-                (found, first) = (Niche::One(offset, size, range), offset);
-              }
-              if offset > last {
-                last = offset;
-              }
-            }
+        let (mut a, mut b, two) = match niche(fields[i].layout) {
+          Niche::None => {
+            i += 1;
+            continue;
           }
+          Niche::One(place) => (place, place, false),
+          Niche::Either(first, last) => (first, last, true),
           Niche::Unknown => return Niche::Unknown,
+        };
+        (a.0, b.0) = (fields[i].offset + a.0, fields[i].offset + b.0);
+        let free = free(a.1, a.2);
+        if free > most {
+          (first, last, most, either, several) = (a, b, free, two, false);
+        } else if free == most {
+          // The fields of a tuple are in any order.
+          if a.0 < first.0 {
+            first = a;
+          }
+          if b.0 > last.0 {
+            last = b;
+          }
+          (either, several) = (either || two, true);
         }
         i += 1;
       }
-      // `rustc` takes the first of equal niches. It may take the last one instead if the first is
-      // not at the start of the struct, and the last is farther from it than the first is from the
-      // end. It does unless the last field of the type may be unsized, as in `struct S<T: ?Sized>`,
-      // which the layout of an instance does not tell.
-      match found {
-        Niche::One(_, size, _)
-          if first > 0 && last > first && last > layout.size - first - size =>
-        {
-          Niche::Unknown
-        }
-        _ => found,
+      // `rustc` takes the first of equal niches. It takes the last one instead if the first is not
+      // at the start of the struct, and the last is farther from it than the first is from the end,
+      // unless the last field of the type may be unsized.
+      if most == 0 {
+        Niche::None
+      } else if either && several {
+        Niche::Unknown
+      } else if either
+        || first.0 > 0 && last.0 > first.0 && last.0 > layout.size - first.0 - first.1
+      {
+        Niche::Either(first, last)
+      } else {
+        Niche::One(first)
       }
     }
     Kind::Enum(e) => {
@@ -145,14 +159,19 @@ const fn tag_niche(variants: &'static [Variant], offset: usize, size: usize) -> 
   let extra = if dataful < variants.len() {
     // The values of the scalar of the niche, which is in the fields of `dataful`, at the tag.
     match niche(variants[dataful].layout) {
-      Niche::One(at, width, range) if at == offset && width == size => Some(range),
+      Niche::One((at, width, range)) | Niche::Either((at, width, range), _)
+        if at == offset && width == size =>
+      {
+        Some(range)
+      }
+      Niche::Either(_, (at, width, range)) if at == offset && width == size => Some(range),
       _ => return Niche::Unknown,
     }
   } else {
     None
   };
   match arc(Set::Tags(variants, dataful, extra), size) {
-    Some(range) => Niche::One(offset, size, range),
+    Some(range) => Niche::One((offset, size, range)),
     None => Niche::None,
   }
 }
@@ -447,8 +466,9 @@ struct Assumed<const V: usize> {
 }
 
 /// Returns the layout that the assumption gives an enum of variants of the `fields`, or `None`
-/// where it does not apply. Only the layouts of the fields are read, not their offsets.
-const fn assume<const V: usize>(fields: &[&[Field]; V]) -> Option<Assumed<V>> {
+/// where it does not apply. Only the layouts of the fields are read, not their offsets. Of the two
+/// places that a niche may have ([`Niche::Either`]), it takes the last one if `last_niche`.
+const fn assume<const V: usize>(fields: &[&[Field]; V], last_niche: bool) -> Option<Assumed<V>> {
   let mut shapes = [Shape::UNIT; V];
   let (mut present, mut last, mut v) = (0, 0, 0);
   while v < V {
@@ -527,7 +547,8 @@ const fn assume<const V: usize>(fields: &[&[Field]; V]) -> Option<Assumed<V>> {
   let (offset, bytes, range) = match shapes[dataful].niche {
     Niche::None => return Some(tagged),
     Niche::Unknown => return None,
-    Niche::One(offset, bytes, range) => (offset, bytes, range),
+    Niche::Either(_, place) if last_niche => place,
+    Niche::One(place) | Niche::Either(place, _) => place,
   };
   let (mut low, mut high, mut v) = (V, 0, 0);
   while v < V {
@@ -574,7 +595,26 @@ const fn assume<const V: usize>(fields: &[&[Field]; V]) -> Option<Assumed<V>> {
 ///
 /// Panics if the assumption applies and `rustc` laid the enum out otherwise.
 pub const fn holds<E, const V: usize>(desc: &Desc<V>, fields: &[&[Field]; V]) -> bool {
-  let Some(assumed) = assume(fields) else { return false };
+  let (Some(first), Some(last)) = (assume(fields, false), assume(fields, true)) else {
+    return false;
+  };
+  assert!(
+    agrees::<E, V>(&first, desc, fields) || agrees::<E, V>(&last, desc, fields),
+    "an enum of the `Rust` representation is not laid out as `puns` assumes (see \"What `puns` \
+     assumes\" in the reference, `puns::reference::layouts`): `rustc` lays out enums otherwise, or \
+     the `Spec` of a scalar in it does not declare the type that its bytes are \
+     (`Spec::stored_as`); enable the `unstable` feature, which uses the layout that `rustc` chose"
+  );
+  true
+}
+
+/// Returns whether the layout of the enum `E` of variants of the `fields`, which the experiments
+/// found as `desc`, is `assumed`.
+const fn agrees<E, const V: usize>(
+  assumed: &Assumed<V>,
+  desc: &Desc<V>,
+  fields: &[&[Field]; V],
+) -> bool {
   let mut agrees = size_of::<E>() == assumed.size.0
     && align_of::<E>() == assumed.size.1
     && desc.tag_offset() == assumed.tag.0
@@ -601,14 +641,7 @@ pub const fn holds<E, const V: usize>(desc: &Desc<V>, fields: &[&[Field]; V]) ->
     }
     v += 1;
   }
-  assert!(
-    agrees,
-    "an enum of the `Rust` representation is not laid out as `puns` assumes (see \"What `puns` \
-     assumes\" in the reference, `puns::reference::layouts`): `rustc` lays out enums otherwise, or \
-     the `Spec` of a scalar in it does not declare the type that its bytes are \
-     (`Spec::stored_as`); enable the `unstable` feature, which uses the layout that `rustc` chose"
-  );
-  true
+  agrees
 }
 
 /// Returns the least of 1, 2, 4, 8 or 16 bytes that holds every value of `discriminants`, signed

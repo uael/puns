@@ -36,9 +36,10 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   representation as" `T` ([`UnsafeCell`]). Planned: supporting them by value and through `&mut`.
 - **More enums of the `Rust` representation assumed.** An enum with a variant whose fields have
   different alignments, where the width of the tag follows the field that `rustc` puts first, one
-  whose niche ties with another, where `rustc` chooses by where the niches are, and one whose niche
-  is in a part whose fields `rustc` may reorder, are not [assumed][layouts#what-puns-assumes], so
-  their puns need the `unstable` feature or a `repr`. Planned: assuming them.
+  whose niche is in one of several fields of a variant, or ties with another where a field has two
+  such niches itself, and one whose niche is in a part whose fields `rustc` may reorder, are not
+  [assumed][layouts#what-puns-assumes], so their puns need the `unstable` feature or a `repr`.
+  Planned: assuming them.
 - **`Wrapping` and `Saturating`.** They are `repr(transparent)` around their integer, and do not
   implement `Pun` yet. Planned: `Pun` for both.
 - **`repr(transparent)` enums with fields.** Rust gives such an enum the layout of its only field of

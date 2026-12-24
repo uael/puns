@@ -78,6 +78,30 @@ struct Early {
   after: [u8; 3],
 }
 
+/// The same, where the last niche is farther from the start than the first is from the end: `rustc`
+/// takes the last one.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Late {
+  before: u8,
+  first: bool,
+  last: bool,
+}
+
+/// The same, where the last field may be unsized: `rustc` takes the first one, so that the layout
+/// does not depend on whether it is.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Unsizable<T: ?Sized> {
+  before: u8,
+  first: bool,
+  last: T,
+}
+
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Holder(u8, Late);
+
 /// Two niches with one free value each, of different sizes.
 #[derive(Pun, Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -271,6 +295,25 @@ fn the_first_of_equal_niches_holds_the_tag() {
   assert!(puns::try_pun::<[u8; 4], Option<Uneven>>([1, 9, 0, 0]).is_err());
 }
 
+#[test]
+fn the_last_of_equal_niches_holds_the_tag_where_rustc_takes_it() {
+  let late = Late { before: 9, first: true, last: false };
+  assert_eq!(puns::try_pun::<[u8; 3], Option<Late>>([9, 1, 0]), Ok(Some(late)));
+  assert_eq!(puns::try_pun::<[u8; 3], Option<Late>>([9, 0, 2]), Ok(None));
+  assert!(puns::try_pun::<[u8; 3], Option<Late>>([9, 2, 0]).is_err());
+
+  let unsizable = Unsizable { before: 9, first: true, last: false };
+  assert_eq!(puns::try_pun::<[u8; 3], Option<Unsizable<bool>>>([9, 1, 0]), Ok(Some(unsizable)));
+  assert_eq!(puns::try_pun::<[u8; 3], Option<Unsizable<bool>>>([9, 2, 0]), Ok(None));
+  assert!(puns::try_pun::<[u8; 3], Option<Unsizable<bool>>>([9, 0, 2]).is_err());
+
+  // The niche of what holds the struct: an enum, the first element of an array, a struct.
+  assert_eq!(puns::try_pun::<[u8; 3], Option<Option<Late>>>([9, 0, 255]), Ok(None));
+  assert_eq!(puns::try_pun::<[u8; 3], Option<Option<Late>>>([9, 0, 2]), Ok(Some(None)));
+  assert_eq!(puns::try_pun::<[u8; 6], Option<[Late; 2]>>([9, 0, 2, 9, 9, 9]), Ok(None));
+  assert_eq!(puns::try_pun::<[u8; 4], Option<Holder>>([9, 9, 0, 2]), Ok(None));
+}
+
 /// Returns `size_of::<T>()` bytes of `0xAA` in which the tag of the `V`th variant of `T` is set.
 fn marked<T: Pun, const V: usize, const N: usize>() -> [u8; N] {
   const { assert!(N == size_of::<T>()) };
@@ -294,6 +337,7 @@ fn a_variant_is_set_by_its_tag_alone() {
   assert_eq!(marked::<Option<bool>, 1, 1>(), [0xAA]);
   assert_eq!(marked::<Option<Edge>, 0, 8>(), [0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
   assert_eq!(marked::<Option<Early>, 0, 6>(), [0xAA, 2, 0xAA, 0xAA, 0xAA, 0xAA]);
+  assert_eq!(marked::<Option<Late>, 0, 3>(), [0xAA, 0xAA, 2]);
   assert_eq!(marked::<Option<U32le>, 0, 4>(), [0; 4]);
   // One variant has values: no tag.
   assert_eq!(marked::<Result<u32, Infallible>, 0, 4>(), [0xAA; 4]);
