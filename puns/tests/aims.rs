@@ -589,6 +589,85 @@ fn a_pointer_of_a_lazy_region_leads_after_the_region() {
   assert_eq!((label(0), label(-4), label(12)), (refused, refused, refused));
 }
 
+/// A view checks a variant only for what its base does not prove. Two pointees of a value share no
+/// byte all the same, whichever of its aims the base proves, so a view finds the first variant that
+/// `from_head` accepts.
+#[test]
+fn a_view_keeps_the_pointees_of_a_variant_apart() {
+  /// A byte at its distance from here.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct To {
+    #[pun(pointer(u8 = off))]
+    off: InPlace<u8>,
+  }
+
+  /// A region that holds a pointer.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Region {
+    #[pun(regions(eager: To = 1))]
+    data: InPlace<[u8; 1]>,
+  }
+
+  #[derive(Pun)]
+  #[repr(u8)]
+  enum Maybe {
+    No,
+    Yes(To),
+  }
+
+  /// Two parts of a value, one after the other.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Parts<A: Pun, B: Pun>(A, B);
+
+  type Both = Parts<To, To>;
+  type First = Parts<To, u8>;
+  type Second = Parts<u8, To>;
+  type RegionAndTo = Parts<Region, To>;
+  type OnlyRegion = Parts<Region, u8>;
+  type ToAndMaybe = Parts<To, Maybe>;
+  type ToAndBytes = Parts<To, [u8; 2]>;
+  type MaybeAndTo = Parts<Maybe, To>;
+  type OnlyMaybe = Parts<Maybe, u8>;
+
+  /// Compares what a view of `$one`, then of `$base`, finds in 4 bytes with what `from_head` does.
+  macro_rules! view {
+    ($one:ident $base:ident) => {{
+      #[derive(Pun)]
+      enum View<'a> {
+        One(&'a $one),
+        Base(&'a $base),
+      }
+      let mut found = [0; 3];
+      for index in (0u8..=255).step_by(if cfg!(miri) { 17 } else { 1 }) {
+        let bytes = [index & 3, (index >> 2) & 3, (index >> 4) & 3, index >> 6];
+        let expected = if puns::from_head::<$one>(&bytes).is_ok() {
+          0
+        } else if puns::from_head::<$base>(&bytes).is_ok() {
+          1
+        } else {
+          2
+        };
+        let got = match View::from_head(&bytes) {
+          Ok((View::One(Parts(..)), _)) => 0,
+          Ok((View::Base(Parts(..)), _)) => 1,
+          Err(_) => 2,
+        };
+        assert_eq!(got, expected, "{}, {bytes:?}", stringify!($one));
+        found[got] += 1;
+      }
+      assert!(cfg!(miri) || !found.contains(&0), "{}: {found:?}", stringify!($one));
+    }};
+  }
+  view!(Both First);
+  view!(Both Second);
+  view!(RegionAndTo OnlyRegion);
+  view!(ToAndMaybe ToAndBytes);
+  view!(MaybeAndTo OnlyMaybe);
+}
+
 /// Two shared pointers to one list, whose prefix holds a pointer that is not shared.
 #[derive(Pun)]
 #[repr(C)]
