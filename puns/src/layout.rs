@@ -3062,6 +3062,21 @@ impl Layout {
     }
   }
 
+  /// Returns whether the elements of the slice that the layout ends with have no value, so that it
+  /// is always empty.
+  pub(crate) const fn ends_empty(&self) -> bool {
+    let mut layout = self;
+    loop {
+      match layout.kind {
+        Kind::Slice(elem) => return !elem.is_inhabited(),
+        Kind::Struct(fields, _) if layout.unsized_ && !fields.is_empty() => {
+          layout = fields[fields.len() - 1].layout;
+        }
+        _ => return false,
+      }
+    }
+  }
+
   /// Returns whether a value of the layout tells the length of its tail from its sized fields: it
   /// is sized, or its `size` or `len` rule reads only its sized fields. The check of an aim and the
   /// read of its pointee both evaluate that rule, so they agree.
