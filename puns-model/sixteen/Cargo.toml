@@ -1,0 +1,13 @@
+[package]
+name = "sixteen"
+version = "0.0.0"
+edition.workspace = true
+license = "Apache-2.0 OR MIT"
+publish = false
+description = "What `puns` reads where `usize` has 16 bits, in `const`"
+
+[dependencies]
+puns = { path = "../../puns" }
+
+[lints]
+workspace = true

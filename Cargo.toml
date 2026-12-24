@@ -5,6 +5,7 @@ members = [
   "puns-model",
   "puns-model/fakecore",
   "puns-model/rewrite",
+  "puns-model/sixteen",
   "xtask",
 ]
 resolver = "3"
