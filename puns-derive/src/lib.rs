@@ -128,6 +128,8 @@
 //! - It cannot read them: where rust-analyzer expands the derive, on another system (illumos and
 //!   Solaris without such a `/proc`, Haiku, AIX), or where `/proc/self/cmdline` may be cut (a
 //!   length that is a multiple of 4096 bytes, as before Linux 4.2).
+//! - `rustc` may keep what the derive wrote in an earlier build (`-Z cache-proc-macros`), where
+//!   another type may have had the same number.
 //! - They are not what `rustc` reads: not exactly one `--crate-name`, an argument that is not
 //!   UTF-8, an `@file` that cannot be read, an `@shell:` file after `-Z shell-argfiles`, or an
 //!   option that no `rustc` from 1.99 to 1.100 has, such as one of a later version.
@@ -355,7 +357,9 @@ fn find_reserved(tokens: TokenStream) -> Option<Ident> {
 /// parameters do not count, since `rustc` lays out a type whatever its lifetimes.
 fn identity(input: &DeriveInput, generics: &syn::Generics, root: &TokenStream) -> TokenStream {
   // One crate is expanded by one process, in which each call takes the next number of its copy, so
-  // no two types of a crate have the same one. A derive of an enum with fields calls this twice.
+  // no two types of a crate have the same one. Under `-Z cache-proc-macros`, `rustc` keeps the
+  // output of earlier processes, so the crate has no name (`crate_of`). A derive of an enum with
+  // fields calls this twice.
   static DERIVES: AtomicUsize = AtomicUsize::new(0);
   let Some(krate) = compiled_crate() else {
     return quote!(#root::layout::Id::NONE);
@@ -482,7 +486,9 @@ const CRATE_TYPES: &[(&str, bool)] = &[
 /// `--crate-name`, an argument that is not UTF-8 (which `rustc` refuses), an `@file` that cannot be
 /// read, an `@shell:` file after `-Z shell-argfiles`, an option of no list above, or, for a crate
 /// without `--crate-type` nor `--test`, a root file whose attributes cannot be read
-/// (`attributed_types`) or `-Z crate-attr`, which adds attributes.
+/// (`attributed_types`) or `-Z crate-attr`, which adds attributes. Also returns `None` with
+/// `-Z cache-proc-macros`, where the numbers of the types come from more than one process
+/// (`identity`).
 fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Option<String> {
   // As `rustc_driver_impl::args::Expander`, which sees `-Z shell-argfiles` as it expands.
   let mut expanded = vec![];
@@ -548,7 +554,12 @@ fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Opt
         metadata
           .extend(value.strip_prefix("metadata=").into_iter().flat_map(str::split_whitespace));
       }
-      "Z" => crate_attr |= value.starts_with("crate-attr"),
+      // `rustc` takes `_` and `-` for one another in the name.
+      "Z" => match value.split('=').next().unwrap_or_default().replace('_', "-").as_str() {
+        "crate-attr" => crate_attr = true,
+        "cache-proc-macros" => return None,
+        _ => {}
+      },
       _ => {}
     }
   }
