@@ -493,6 +493,9 @@ assert_eq!(puns::try_pun_ref::<[u8; 4], str>(b"text"), Ok("text"));
 assert_eq!(puns::try_pun_ref::<[u8; 4], str>(&[0xff; 4]), Err(puns::Error::Validity { at: 0 }));
 ```
 
+[`head`] and [`tail`] have no such form: [`from_head`] and [`from_tail`] check the bytes of the
+source.
+
 An eager aim is proven only by the same aim at a pointee of the same
 [identity][layouts#the-same-type], and the message says when the pointee has none.
 
@@ -698,6 +701,7 @@ let _ = puns::from_bytes_mut::<Ptr>(&mut [0; 4]);
 
 ```text
 cannot pun: the source or the target holds an eager aim, whose pointee is checked with it and read without a check: a write through a `&mut` could move it away from that pointee.
+Write the bytes and check them again with `from_bytes` or `from_head`, or write only the pointee, in `unsafe` code, with `aim_mut`.
 ```
 
 Read the value with [`from_bytes`] or [`from_head`] instead, and write the pointee with [`aim_mut`].

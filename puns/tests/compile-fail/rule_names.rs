@@ -44,4 +44,28 @@ struct Arity {
   a: u8,
 }
 
+#[derive(puns::Pun)]
+#[repr(C)]
+#[pun(size = 2 + length.get())]
+struct Get {
+  length: u16be,
+  data: [u8],
+}
+
+#[derive(puns::Pun)]
+#[repr(C)]
+#[pun(assert(matches!(kind, 1..=3)))]
+struct Macro {
+  kind: u8,
+}
+
+const STRICT: bool = true;
+
+#[derive(puns::Pun)]
+#[repr(C)]
+#[pun(assert(kind == 1 || STRICT))]
+struct Constant {
+  kind: u8,
+}
+
 fn main() {}

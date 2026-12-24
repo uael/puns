@@ -415,3 +415,20 @@ fn a_negative_number_overflows_as_in_rust() {
   assert!(puns::from_bytes::<Overflow>(&[1]).is_ok());
   assert!(puns::from_bytes::<Overflow>(&[(-2i8).cast_unsigned()]).is_err());
 }
+
+/// Whether only version 1 is valid.
+const STRICT: bool = true;
+
+#[derive(Pun)]
+#[repr(C)]
+#[pun(assert(version == 1 || STRICT as u8 == 0))]
+struct Versioned {
+  version: u8,
+}
+
+/// A rule reads a constant as an integer, so it casts one of type `bool`.
+#[test]
+fn a_constant_of_type_bool_is_cast() {
+  assert_eq!(try_pun_ref::<_, Versioned>(&[1u8]).map(|value| value.version), Ok(1));
+  assert!(try_pun_ref::<_, Versioned>(&[2u8]).is_err());
+}

@@ -27,3 +27,21 @@ error: `be` takes 2 arguments
    |
 42 | #[pun(assert(be(0) == 1))]
    |              ^^^^^
+
+error: a rule reads the value of a field by its name alone: write `length`
+  --> tests/compile-fail/rule_names.rs:49:18
+   |
+49 | #[pun(size = 2 + length.get())]
+   |                  ^^^^^^^^^^^^
+
+error: a rule cannot give a field to a macro: it computes with operators, `if`, `let`, and `size_of_val(self)`, `le`, `be`, `leb128`, `leb128_len`, `quic`, `quic_len`, `vlq`, `vlq_len`, `crc32`, `crc::<..>`, `sum16`, `sum`, `fletcher16`, `adler32`, `matches` and `walk`
+  --> tests/compile-fail/rule_names.rs:57:14
+   |
+57 | #[pun(assert(matches!(kind, 1..=3)))]
+   |              ^^^^^^^^^^^^^^^^^^^^^
+
+error: expected a `bool`, found an integer (a rule reads a constant as an integer: write `EXPR != 0`, or `EXPR as u8 != 0` if it is a `bool`)
+  --> tests/compile-fail/rule_names.rs:66:27
+   |
+66 | #[pun(assert(kind == 1 || STRICT))]
+   |                           ^^^^^^
