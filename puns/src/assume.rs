@@ -23,8 +23,9 @@ enum Niche {
   None,
   /// One scalar: its offset, its size, and its valid range, which wraps if its start is greater.
   One(usize, usize, (u128, u128)),
-  /// Not known: two such scalars with as many free values, a scalar whose values for Rust `puns`
-  /// does not know, or a scalar whose place differs between the layouts that Rust allows.
+  /// Not known: of several such scalars, one that `rustc` chooses by what `puns` does not know, a
+  /// scalar whose values for Rust `puns` does not know, or a scalar whose place differs between the
+  /// layouts that Rust allows.
   Unknown,
 }
 
@@ -63,25 +64,43 @@ const fn niche(layout: &Layout) -> Niche {
       }
     }
     Kind::Struct(fields, _) => {
-      // The niche with the most free values. `rustc` chooses among equal ones by where they are.
-      let (mut found, mut most, mut tied, mut i) = (Niche::None, 0, false, 0);
+      // The niche with the most free values, and the offsets of the first and the last one with as
+      // many.
+      let (mut found, mut most, mut first, mut last, mut i) = (Niche::None, 0, 0, 0, 0);
       while i < fields.len() {
         match niche(fields[i].layout) {
           Niche::None => {}
           Niche::One(offset, size, range) => {
-            let free = free(size, range);
+            let (offset, free) = (fields[i].offset + offset, free(size, range));
             if free > most {
-              (found, most, tied) =
-                (Niche::One(fields[i].offset + offset, size, range), free, false);
+              (found, most) = (Niche::One(offset, size, range), free);
+              (first, last) = (offset, offset);
             } else if free == most {
-              tied = true;
+              // The fields of a tuple are in any order.
+              if offset < first {
+                (found, first) = (Niche::One(offset, size, range), offset);
+              }
+              if offset > last {
+                last = offset;
+              }
             }
           }
           Niche::Unknown => return Niche::Unknown,
         }
         i += 1;
       }
-      if tied { Niche::Unknown } else { found }
+      // `rustc` takes the first of equal niches. It may take the last one instead if the first is
+      // not at the start of the struct, and the last is farther from it than the first is from the
+      // end. It does unless the last field of the type may be unsized, as in `struct S<T: ?Sized>`,
+      // which the layout of an instance does not tell.
+      match found {
+        Niche::One(_, size, _)
+          if first > 0 && last > first && last > layout.size - first - size =>
+        {
+          Niche::Unknown
+        }
+        _ => found,
+      }
     }
     Kind::Enum(e) => {
       if e.union {
@@ -825,9 +844,11 @@ mod tests {
     assert!(
       fixed::<Result<bool, u8>>() && fixed::<Result<u8, bool>>() && fixed::<Result<char, ()>>()
     );
-    // Not assumed: a niche in a tuple, whose field may be anywhere, two niches with as many free
-    // values, and a part whose size differs between layouts.
-    assert!(!fixed::<Option<(bool, u16)>>() && !fixed::<Option<(bool, bool)>>());
+    // Two niches with as many free values: the first one, whichever field it is of.
+    assert!(fixed::<Option<(bool, bool)>>() && fixed::<Option<[(char, char); 2]>>());
+    // Not assumed: a niche in a tuple, whose field may be anywhere, and a part whose size differs
+    // between layouts.
+    assert!(!fixed::<Option<(bool, u16)>>());
     assert!(!fixed::<Option<(u8, u16, u8)>>() && !fixed::<Result<(bool, u8), ()>>());
   }
 }

@@ -736,42 +736,6 @@ fn a_view_keeps_the_pointees_of_a_variant_apart() {
   assert_eq!((first.off1.get(), second.off2.get()), (2, 3));
 }
 
-/// What an enum of no byte holds is checked where the enum is, though the enum has no byte that
-/// leads there.
-#[test]
-fn an_aim_in_an_enum_of_no_byte_is_checked() {
-  /// The byte that starts where it is.
-  #[derive(Pun)]
-  #[repr(C)]
-  struct Here {
-    #[pun(pointer(byte: u8 = 0))]
-    at: InPlace<()>,
-  }
-
-  #[derive(Pun)]
-  enum One {
-    A(Here),
-  }
-
-  #[derive(Pun)]
-  #[repr(C)]
-  struct After {
-    first: u8,
-    one: One,
-  }
-
-  let at = |at| Err(Error::Validity { at });
-  assert_eq!(puns::from_bytes::<One>(&[]).map(|_| ()), at(0));
-  assert_eq!(puns::from_bytes::<After>(&[7]).map(|_| ()), at(1));
-  let (One::A(here), _) = puns::from_head::<One>(&[7]).unwrap();
-  assert_eq!(here.byte(), &7);
-  let (After { first: 7, one: One::A(here) }, _) = puns::from_head::<After>(&[7, 9]).unwrap()
-  else {
-    panic!()
-  };
-  assert_eq!(here.byte(), &9);
-}
-
 /// Two shared pointers to one list, whose prefix holds a pointer that is not shared.
 #[derive(Pun)]
 #[repr(C)]
@@ -2326,6 +2290,42 @@ mod reads {
     assert_eq!(puns::as_bytes(root).len(), size_of::<Pair>());
   }
 
+  /// What an enum of no byte holds is checked where the enum is, though the enum has no byte that
+  /// leads there.
+  #[test]
+  fn an_aim_in_an_enum_of_no_byte_is_checked() {
+    /// The byte that starts where it is.
+    #[derive(Pun)]
+    #[repr(C)]
+    struct Here {
+      #[pun(pointer(byte: u8 = 0))]
+      at: InPlace<()>,
+    }
+
+    #[derive(Pun)]
+    enum One {
+      A(Here),
+    }
+
+    #[derive(Pun)]
+    #[repr(C)]
+    struct After {
+      first: u8,
+      one: One,
+    }
+
+    let at = |at| Err(Error::Validity { at });
+    assert_eq!(puns::from_bytes::<One>(&[]).map(|_| ()), at(0));
+    assert_eq!(puns::from_bytes::<After>(&[7]).map(|_| ()), at(1));
+    let (One::A(here), _) = puns::from_head::<One>(&[7]).unwrap();
+    assert_eq!(here.byte(), &7);
+    let (After { first: 7, one: One::A(here) }, _) = puns::from_head::<After>(&[7, 9]).unwrap()
+    else {
+      panic!()
+    };
+    assert_eq!(here.byte(), &9);
+  }
+
   #[test]
   fn where_a_value_holds_an_eager_aim() {
     const fn holds<T: ?Sized + puns::Pun>() -> bool {
@@ -2650,5 +2650,96 @@ mod reads {
     assert_eq!(generic.value(), "hi");
     let generic = puns::from_head::<Generic<u8>>(&bytes).unwrap().0;
     assert_eq!(generic.value(), &2);
+  }
+
+  /// An element of no byte: no extent tells how many of them a slice has.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Unit {}
+
+  /// Another one, with a rule, so that each is checked.
+  #[derive(Pun)]
+  #[repr(C)]
+  #[pun(assert(size_of_val(self) == 0))]
+  struct Checked {}
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Units {
+    count: u32,
+    #[pun(len = count)]
+    units: [Unit],
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct SameUnits {
+    count: u32,
+    #[pun(len = count)]
+    units: [Unit],
+  }
+
+  /// Its bytes end before its size, which its alignment rounds up.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Padded {
+    count: u32,
+    #[pun(len = count)]
+    bytes: [u8],
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Lazy {
+    kind: u32,
+    #[pun(regions(thin: Thin<[()], u32>, own: Units, sized: Units = 4, padded: Padded, rest))]
+    data: [u8],
+  }
+
+  #[test]
+  fn elements_of_no_byte_are_as_many_as_their_length_says() {
+    let words = [5u32, 9];
+    let bytes = puns::as_bytes(&words);
+    let (units, rest) = puns::from_head::<Units>(bytes).unwrap();
+    assert_eq!((units.units.len(), rest.len()), (5, 4));
+    let units = puns::from_bytes::<Units>(&bytes[..4]).unwrap();
+    assert_eq!(units.units.len(), 5);
+    // A rule that the source proves holds of the target too.
+    let same: &SameUnits = puns::pun_ref(units);
+    assert_eq!((same.count, same.units.len()), (5, 5));
+    assert_eq!(puns::try_pun_ref::<Units, SameUnits>(units).unwrap().units.len(), 5);
+    assert_eq!(puns::try_pun_ref::<u32, Units>(&words[0]).unwrap().units.len(), 5);
+    assert_eq!(puns::as_bytes(same), &bytes[..4]);
+    // Without a rule, the length is that of the source, if no extent tells it there either.
+    assert_eq!(puns::pun_ref::<[()], [Unit]>(&[(); 5]).len(), 5);
+    assert_eq!(puns::pun_ref::<[(); 5], [Unit]>(&[(); 5]).len(), 0);
+    // An element without a value is in no slice.
+    assert_eq!(puns::pun_ref::<[()], [core::convert::Infallible]>(&[(); 5]).len(), 0);
+  }
+
+  #[test]
+  fn a_region_has_the_length_that_its_check_found() {
+    let words = [0u32, 5, 6, 7, 1, 9, 3];
+    let lazy: &Lazy = puns::from_bytes(puns::as_bytes(&words)).unwrap();
+    assert_eq!(lazy.kind, 0);
+    assert_eq!(lazy.thin().unwrap().len(), 5);
+    assert_eq!(lazy.own().unwrap().units.len(), 6);
+    assert_eq!(lazy.sized().unwrap().units.len(), 7);
+    assert_eq!(lazy.padded().unwrap().bytes.len(), 1);
+    assert_eq!(lazy.rest(), puns::as_bytes(&[3u32]));
+  }
+
+  /// A length that no byte bounds takes no time: elements of no byte are all at one place.
+  #[test]
+  fn elements_of_no_byte_are_checked_once() {
+    #[derive(Pun)]
+    #[repr(transparent)]
+    struct To {
+      #[pun(pointer(checked: Thin<[Checked], u32>))]
+      off: InPlace<i32>,
+    }
+    let words = [4u32, u32::MAX];
+    let to = puns::from_head::<To>(puns::as_bytes(&words)).unwrap().0;
+    assert_eq!((to.off.get(), to.checked().len()), (4, u32::MAX as usize));
   }
 }

@@ -421,6 +421,11 @@ const unsafe fn validate_elems<C: Checks, P: Path, T: Pun>(
   len: usize,
   input: &mut Input,
 ) -> Fault {
+  // Elements of size 0 are all at one place, so the first one tells whether they are valid, unless
+  // each holds an eager aim, whose pointee it claims. So the time does not grow with a length that
+  // no byte bounds.
+  let one = const { size_of::<T>() == 0 && !T::LAYOUT.holds_eager_aims() };
+  let len = if one && len > 1 { 1 } else { len };
   let mut i = 0;
   // Without a stop within a block, the optimizer can vectorize the checks, which it cannot do in a
   // loop that may stop at each element.
@@ -1191,10 +1196,14 @@ const fn aim_deepest<L: Rules>(aim: &Aim) -> usize {
 /// Returns the frames of [`length`] below [`measure`] for the pointee `P` of `aim`.
 const fn measuring<P: ?Sized + Pointee>(aim: &Aim) -> usize {
   let layout = <P::Value as Pun>::LAYOUT;
-  if matches!(aim.extent, Extent::Pointee) && layout.is_unsized() && P::LENGTH.is_none() {
-    length_frames::<P::Value>()
-  } else {
-    0
+  match aim.extent {
+    _ if !layout.is_unsized() => 0,
+    Extent::Pointee if P::LENGTH.is_none() => length_frames::<P::Value>(),
+    // Through `sized_as` and `counted`.
+    Extent::Bytes(_) | Extent::Rest if layout.stride() == 0 && counts::<P::Value>() => {
+      2 + length_frames::<P::Value>()
+    }
+    _ => 0,
   }
 }
 
@@ -1915,7 +1924,8 @@ pub const unsafe fn cursor_step<T: ?Sized + Pun, L: Rules, const STRICT: bool>(
       value,
       size: rest,
       end: tail,
-      len: sized_as::<<L::Pointee as Pointee>::Value>(rest),
+      // SAFETY: As above, the `rest` bytes from `value` are valid for reads and initialized.
+      len: unsafe { sized_as::<<L::Pointee as Pointee>::Value>(base.add(value), rest) },
     }),
   }
 }
@@ -1974,7 +1984,9 @@ pub const unsafe fn measure<P: ?Sized + Pointee>(
     Size::Length(len) if len <= usize::MAX as u128 => len as usize,
     Size::Bytes(n) if n <= room as u128 => {
       let n = n as usize;
-      return Some((sized_as::<P::Value>(n), n));
+      // SAFETY: `addr` is valid for reads of `room` initialized bytes, by contract on the caller,
+      // and `n <= room`.
+      return Some((unsafe { sized_as::<P::Value>(addr, n) }, n));
     }
     Size::Length(_) | Size::Bytes(_) => return None,
   };
@@ -2051,21 +2063,28 @@ pub const unsafe fn own_length<P: ?Sized + Pointee>(addr: *const u8) -> usize {
   len
 }
 
-/// Returns the tail length of a `P` of `size` bytes, trailing padding included, if there is one.
+/// Returns the tail length of the `P` of `size` bytes at `addr`, trailing padding included, if there
+/// is one.
+///
+/// # Safety
+///
+/// The caller must ensure that `addr` is valid for reads of `size` initialized bytes.
 #[cfg_attr(not(debug_assertions), inline(always))]
-pub const fn sized_as<P: ?Sized + Pun>(size: usize) -> Option<usize> {
+pub const unsafe fn sized_as<P: ?Sized + Pun>(addr: *const u8, size: usize) -> Option<usize> {
   let layout = const { P::LAYOUT };
   if !layout.is_unsized() {
     return if size == layout.size() { Some(0) } else { None };
   }
   let (head, stride) = (layout.head(), layout.stride());
   let len = match size & !(layout.align() - 1) {
-    _ if stride == 0 => 0,
-    room if room >= head => (room - head) / stride,
-    _ => return None,
+    room if room < head => return None,
+    // SAFETY: `addr` is valid for reads of `size` initialized bytes, by contract on the caller,
+    // which cover the `head` bytes of the sized fields.
+    _ if stride == 0 => unsafe { counted::<P>(addr, size, 0) },
+    room => Some((room - head) / stride),
   };
-  match layout.size_of_val(len) {
-    Some(fits) if fits == size => Some(len),
+  match len {
+    Some(len) if matches!(layout.size_of_val(len), Some(fits) if fits == size) => Some(len),
     _ => None,
   }
 }
@@ -2372,8 +2391,8 @@ const fn covers<X: Ops, S: Steps>() -> bool {
 /// The caller must ensure that:
 ///
 /// - `T` has such a rule, by `length_rule`.
-/// - `base` is valid for reads of `n` initialized bytes, which cover the sized fields of the struct
-///   that has the rule.
+/// - `base` is valid for reads of `n` bytes, which cover the sized fields of the struct that has the
+///   rule, and those that the rule reads are initialized.
 ///
 /// # Compile-time errors
 ///
@@ -2413,9 +2432,40 @@ pub const unsafe fn length<T: ?Sized + Pun>(base: *const u8, n: usize) -> Option
   // which the assertion above shows. The `n` bytes at `base` cover the sized fields of the struct
   // that has the rule, which is in that field, by contract on the caller. So `offset <= n`, and
   // `add(offset)` stays within the `n` bytes, as `add` requires. The `n - offset` bytes from there
-  // are valid for reads, initialized, and cover the same sized fields. These are the
-  // requirements of `length` for the type of the last field.
+  // are valid for reads and cover the same sized fields, and those that the rule reads are
+  // initialized. These are the requirements of `length` for the type of the last field.
   unsafe { length::<<<T::Fields as Fields>::Last as Fields>::Type>(base.add(offset), n - offset) }
+}
+
+/// Returns the length of the tail of the `T` at `addr`, whose elements have size 0, so that no size
+/// tells it: what its `len` rule gives, or `other` without one. It is 0 if `T` is sized, or if its
+/// elements have no value, since the analysis finds nothing to check in elements without a byte.
+///
+/// # Safety
+///
+/// The caller must ensure the requirements of [`length`], if `T` has a `len` rule.
+#[cfg_attr(not(debug_assertions), inline(always))]
+pub const unsafe fn counted<T: ?Sized + Pun>(
+  addr: *const u8,
+  n: usize,
+  other: usize,
+) -> Option<usize> {
+  if const { !T::LAYOUT.is_unsized() || T::LAYOUT.ends_empty() } {
+    return Some(0);
+  }
+  if const { !counts::<T>() } {
+    return Some(other);
+  }
+  // SAFETY: `T` has a `len` rule, so the requirements are those of this call.
+  match unsafe { length::<T>(addr, n) } {
+    Some(value) if value <= usize::MAX as u128 => Some(value as usize),
+    _ => None,
+  }
+}
+
+/// Returns whether a `len` rule gives the length of a `T`.
+const fn counts<T: ?Sized + Pun>() -> bool {
+  matches!(T::LAYOUT.length_rule(), Some(rule) if rule.elements)
 }
 
 /// Returns the index of the first `size` or `len` rule of `T` in `L`, or `usize::MAX`.
@@ -2451,8 +2501,8 @@ const unsafe fn length_listed<T: ?Sized + Pun, L: Rules>(
   if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Size(_) | Rule::Len(_))) } {
     const { RulesOf::<T>::LISTED };
     // SAFETY: `InRule<T, L>` is a rule of `T`, the struct that has the rule. `base` is valid for
-    // reads of `n` initialized bytes, which cover its sized fields, by contract on the caller.
-    // This is what `eval` requires.
+    // reads of `n` bytes, which cover its sized fields, and those that the rule reads are
+    // initialized, by contract on the caller. This is what `eval` requires.
     return unsafe { eval::<InRule<T, L>, L::Expr>(base, n) };
   }
   // SAFETY: The requirements of the call for the next rules are those of this call.

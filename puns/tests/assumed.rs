@@ -59,6 +59,38 @@ enum Ticket {
   Paid(NonZero<u32>),
 }
 
+/// Two niches with as many free values: the first one holds the tag of an `Option`.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Edge {
+  from: NonZero<u32>,
+  to: NonZero<u32>,
+}
+
+/// The same, where the first niche is not at the start: the last one is no farther from it than the
+/// first is from the end.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Early {
+  before: u8,
+  first: bool,
+  last: bool,
+  after: [u8; 3],
+}
+
+/// Two niches with one free value each, of different sizes.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Uneven {
+  byte: NonZero<u8>,
+  word: NonZero<u16>,
+}
+
+/// Equal niches at two depths.
+#[derive(Pun, Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Path(Edge, [Edge; 2]);
+
 /// An enum without fields, of the `Rust` representation: a byte, 0, 1 or 2.
 #[derive(Pun, Clone, Copy, Debug, PartialEq)]
 enum Color {
@@ -213,6 +245,58 @@ fn option_of_a_type_with_a_niche_takes_a_value_outside_it() {
   assert_eq!(puns::try_pun::<u32, Option<char>>(u32::MAX), Ok(None));
   assert_eq!(puns::try_pun::<u32, Option<char>>(0x41), Ok(Some('A')));
   assert!(matches!(puns::try_pun::<u32, Option<char>>(0xD800), Err(Error::Validity { .. })));
+}
+
+#[test]
+fn the_first_of_equal_niches_holds_the_tag() {
+  // Of a tuple, whichever field is first.
+  assert_eq!(puns::try_pun::<[u8; 2], Option<(bool, bool)>>([2, 1]), Ok(None));
+  assert!(puns::try_pun::<[u8; 2], Option<(bool, bool)>>([1, 2]).is_err());
+  let edge = |from, to| Edge { from: NonZero::new(from).unwrap(), to: NonZero::new(to).unwrap() };
+  assert_eq!(puns::try_pun::<[u32; 2], Option<Edge>>([0, 7]), Ok(None));
+  assert_eq!(puns::try_pun::<[u32; 2], Option<Edge>>([3, 7]), Ok(Some(edge(3, 7))));
+  assert_eq!(puns::try_pun::<[u32; 2], Option<Edge>>([3, 0]), Err(Error::Validity { at: 4 }));
+  assert_eq!(puns::try_pun::<[u32; 6], Option<Path>>([0, 1, 1, 1, 1, 1]), Ok(None));
+  let path = Path(edge(1, 2), [edge(3, 4), edge(5, 6)]);
+  assert_eq!(puns::try_pun::<[u32; 6], Option<Path>>([1, 2, 3, 4, 5, 6]), Ok(Some(path)));
+
+  let early = Early { before: 9, first: true, last: false, after: [7; 3] };
+  assert_eq!(puns::try_pun::<[u8; 6], Option<Early>>([9, 1, 0, 7, 7, 7]), Ok(Some(early)));
+  assert_eq!(puns::try_pun::<[u8; 6], Option<Early>>([9, 2, 0, 7, 7, 7]), Ok(None));
+  assert!(puns::try_pun::<[u8; 6], Option<Early>>([9, 0, 2, 7, 7, 7]).is_err());
+
+  let uneven = Uneven { byte: NonZero::new(1).unwrap(), word: NonZero::new(0x0202).unwrap() };
+  assert_eq!(puns::try_pun::<[u8; 4], Option<Uneven>>([1, 9, 2, 2]), Ok(Some(uneven)));
+  assert_eq!(puns::try_pun::<[u8; 4], Option<Uneven>>([0, 9, 2, 2]), Ok(None));
+  assert!(puns::try_pun::<[u8; 4], Option<Uneven>>([1, 9, 0, 0]).is_err());
+}
+
+/// Returns `size_of::<T>()` bytes of `0xAA` in which the tag of the `V`th variant of `T` is set.
+fn marked<T: Pun, const V: usize, const N: usize>() -> [u8; N] {
+  const { assert!(N == size_of::<T>()) };
+  let mut bytes = [0xAA; N];
+  // SAFETY: `bytes` is valid for writes of its `N` bytes, the size of `T`, asserted above. They are
+  // read as bytes only.
+  unsafe { puns::set_variant::<T, V>(bytes.as_mut_ptr().cast()) };
+  bytes
+}
+
+#[test]
+fn a_variant_is_set_by_its_tag_alone() {
+  // A tag of its own.
+  let [zero, one] = 1u16.to_be_bytes();
+  let some = if cfg!(target_endian = "little") { [one, zero] } else { [zero, one] };
+  assert_eq!(marked::<Option<u16>, 0, 4>(), [0, 0, 0xAA, 0xAA]);
+  assert_eq!(marked::<Option<u16>, 1, 4>(), [some[0], some[1], 0xAA, 0xAA]);
+  assert_eq!(marked::<Shape, 2, 4>(), [2, 0xAA, 0xAA, 0xAA]);
+  // A niche: the fields of the variant that holds it are its tag.
+  assert_eq!(marked::<Option<bool>, 0, 1>(), [2]);
+  assert_eq!(marked::<Option<bool>, 1, 1>(), [0xAA]);
+  assert_eq!(marked::<Option<Edge>, 0, 8>(), [0, 0, 0, 0, 0xAA, 0xAA, 0xAA, 0xAA]);
+  assert_eq!(marked::<Option<Early>, 0, 6>(), [0xAA, 2, 0xAA, 0xAA, 0xAA, 0xAA]);
+  assert_eq!(marked::<Option<U32le>, 0, 4>(), [0; 4]);
+  // One variant has values: no tag.
+  assert_eq!(marked::<Result<u32, Infallible>, 0, 4>(), [0xAA; 4]);
 }
 
 #[test]
