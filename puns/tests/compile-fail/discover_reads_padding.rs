@@ -1,4 +1,4 @@
-// What the layout of an enum of the `Rust` representation rests on (`docs/what_puns_relies_on.md`,
+// What the layout of an enum of the `Rust` representation rests on (`docs/soundness.md`,
 // "Errors of const evaluation" and "The padding of a new value"). The padding of a value made in
 // const evaluation is uninitialized, and reading it is an error. Here, bytes 1 to 3 of `E::B`,
 // between its tag and its `u32`. If this ever compiles, padding would pass for a tag.

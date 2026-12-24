@@ -1,21 +1,31 @@
 // The chapter is docs/layouts.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
 //! [`as_bytes`]: as_bytes
+//! [`Dfa`]: layout::Dfa
+//! [`from_head`]: from_head
+//! [`head_mut`]: head_mut
 //! [`layout::UNSTABLE`]: layout::UNSTABLE
 //! [`num`]: num
-//! [`Scalar`]: Scalar
+//! [`Pun`]: trait@Pun
+//! [`Scalar`]: trait@Scalar
+//! [`Spec`]: layout::Spec
 //! [`Spec::maybe_uninit`]: layout::Spec::maybe_uninit
-//! [`transmute`]: core::mem::transmute
 //! [`Spec::stored_as`]: layout::Spec::stored_as
+//! [`tail_mut`]: tail_mut
+//! [`u8in`]: num::u8in
 //! [aims#checking-an-aim]: super::aims#checking-an-aim
-//! [errors#unspecified-layouts]: super::errors#unspecified-layouts
-//! [kinds]: super::how_puns_decides#proven-checked-and-refused
-//! [rule]: super::how_puns_decides#layouts-and-rules
-//! [what_puns_relies_on#how-rustc-places-fields]: super::what_puns_relies_on#how-rustc-places-fields
-//! [what_puns_relies_on#what-rust-documents]: super::what_puns_relies_on#what-rust-documents
-//! [trust-identity]: super::trust#the-identity-of-a-type-and-the-compiler
-//! [unspecified layout]: super::how_puns_decides#unspecified-layouts
-//! [macro@Pun#generic-types]: macro@Pun#generic-types
+//! [api#initialized-bytes]: super::api#initialized-bytes
+//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
+//! [macro@Pun#compile-time-errors]: macro@Pun#compile-time-errors
+//! [how_puns_decides#the-analysis]: super::how_puns_decides#the-analysis
+//! [rules]: super::rules
+//! [rules#reading-the-bytes-of-the-value]: super::rules#reading-the-bytes-of-the-value
+//! [soundness#how-rustc-places-fields]: super::soundness#how-rustc-places-fields
+//! [soundness#the-tag-of-an-enum-of-the-rust-representation]: super::soundness#the-tag-of-an-enum-of-the-rust-representation
+//! [soundness#the-tag-of-a-reprc-enum]: super::soundness#the-tag-of-a-reprc-enum
+//! [soundness#what-deriving-pun-means]: super::soundness#what-deriving-pun-means
+//! [soundness#what-rust-documents]: super::soundness#what-rust-documents
+//! [soundness#what-the-derive-trusts]: super::soundness#what-the-derive-trusts
 #![doc = include_str!("../../docs/layouts.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

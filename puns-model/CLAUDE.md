@@ -24,7 +24,7 @@ also with `full,unstable`. Run it when `rust-toolchain` changes.
 `puns-model` has an `unstable` feature that turns on the one of `puns`, so the model check runs
 both ways. A refusal for an unspecified layout is counted as imprecise, by design
 (`hook::Verdict::unspecified`). A rule of the target that other rules of the source imply is
-checked rather than proven ([Not yet](../docs/limits.md#not-yet)). This is sound, and the model
+checked rather than proven ([Not done yet](../docs/not_yet.md)). This is sound, and the model
 check does not count it as imprecise.
 
 ## Build cost
