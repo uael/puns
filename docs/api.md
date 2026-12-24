@@ -69,6 +69,8 @@ Each of these functions checks the size, and the address if the target's alignme
 order that its page gives. It then checks the values and
 [requirements][how_puns_decides#requirements] that the bytes do not prove, and the pointees of the
 target's eager [aims], at any depth up to a bound ([Bounds of a check][aims#bounds-of-a-check]).
+The result depends only on the bytes, their address and the layout of the target. So a second check
+of the same bytes at the same address gives the same result.
 
 [`from_bytes`], [`from_bytes_mut`] and [`as_bytes`] are `try_pun_ref::<[u8], D>`,
 `try_pun_mut::<[u8], D>` and `pun_ref::<S, [u8]>` with one type parameter, so that a literal such as

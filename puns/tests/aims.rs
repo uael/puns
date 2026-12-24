@@ -2291,6 +2291,26 @@ mod reads {
   }
 
   #[test]
+  fn where_a_value_holds_an_eager_aim() {
+    const fn holds<T: ?Sized + puns::Pun>() -> bool {
+      T::LAYOUT.holds_eager_aims()
+    }
+
+    #[derive(puns::Pun)]
+    #[repr(C)]
+    struct Lazy {
+      #[pun(regions(near: Near<u32> = 4, rest))]
+      data: [u8],
+    }
+
+    assert!(holds::<Near<u32>>());
+    assert!(holds::<[Option<Near<u32>>]>());
+    // Neither in a pointee, nor in bytes that may be uninitialized.
+    assert!(!holds::<Lazy>());
+    assert!(!holds::<core::mem::MaybeUninit<Near<u32>>>());
+  }
+
+  #[test]
   fn an_empty_slice_proves_no_element() {
     #[derive(puns::Pun)]
     #[repr(C)]

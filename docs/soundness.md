@@ -122,7 +122,9 @@ changes a layout or an identity:
 The derive trusts the compiler for what it parses, such as `repr`, from which it takes whether Rust
 specifies the layout ([Layout independence][layouts#layout-independence]). It trusts that the
 arguments of its process, if they name a crate, are those of the `rustc` that compiles it ([How the
-derive names a type][layouts#how-the-derive-names-a-type]). `Pun` must not be implemented by hand.
+derive names a type][layouts#how-the-derive-names-a-type]). With `-Z cache-proc-macros`, `rustc` may
+keep what the derive wrote in an earlier build, so the derive gives no type an identity there, and a
+pun that needs one does not compile. `Pun` must not be implemented by hand.
 
 An attribute macro below `#[derive(Pun)]` runs after the derive has read the item, and may change
 it. The build fails if the macro puts an item of another kind in place of it, such as a union in
