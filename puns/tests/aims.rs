@@ -1259,7 +1259,7 @@ fn literals_that_differ_in_their_high_half_are_two_types() {
 
   const N: usize = 40;
   let mut bytes = [0; 17 * N];
-  for (k, link) in bytes.chunks_exact_mut(17).enumerate() {
+  for (k, link) in bytes.as_chunks_mut::<17>().0.iter_mut().enumerate() {
     link[8] = u8::from(k % 2 == 0);
     link[16] = u8::from(k + 1 < N);
   }
