@@ -977,6 +977,20 @@ impl Enum {
     Self { tag: Field::new(offset, tag), variants, specified, union: false }
   }
 
+  /// Returns whether a variant has rules. The analysis checks an enum as a whole where it meets its
+  /// bytes. It meets none of an enum of no byte, so what such an enum requires counts as its rules
+  /// ([`Layout::has_rules`]).
+  const fn has_rules(&self) -> bool {
+    let mut i = 0;
+    while i < self.variants.len() {
+      if self.variants[i].layout.has_rules {
+        return true;
+      }
+      i += 1;
+    }
+    false
+  }
+
   /// Returns the `repr(C)` union of `fields`.
   #[doc(hidden)]
   #[must_use]
@@ -1317,8 +1331,9 @@ pub struct Layout {
   /// slice counts once.
   pub(crate) leaves: usize,
   pub(crate) uniform: Uniform,
-  /// Whether a struct in the layout, at any depth, has rules. Those in the variants of an enum do
-  /// not count, since the enum is checked as a whole.
+  /// Whether a struct in the layout, at any depth, has rules. Those in the variants of an enum or
+  /// the fields of a union count only if it has no byte ([`Enum::has_rules`]). Any other is checked
+  /// as a whole.
   pub(crate) has_rules: bool,
   pub(crate) stable: Stable,
   pub(crate) id: Id,
@@ -2118,8 +2133,8 @@ impl Layout {
     }
     assert!(holders <= 1, "the tag is in the fields of two variants");
     Self {
-      // `has_rules` is `false`: what the variants require is a matter of the enum as a whole.
       stable: Stable::of_variants(layout.variants),
+      has_rules: size == 0 && layout.has_rules(),
       ..Self::node(Kind::Enum(layout), size, align_of::<T>(), 1, Uniform::No)
     }
   }
@@ -2645,6 +2660,7 @@ impl Layout {
     }
     Self {
       stable: Stable::of_variants(layout.variants),
+      has_rules: size == 0 && layout.has_rules(),
       ..Self::node(Kind::Enum(layout), size, align_of::<T>(), 1, Uniform::No)
     }
   }

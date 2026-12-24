@@ -2160,7 +2160,9 @@ const fn mark_rules(
       };
       mark_rules(source, elem, base, leaf, out);
     }
-    Kind::Scalar(_) | Kind::Pattern(_) | Kind::Enum(_) => {}
+    // It has no byte (`Layout::has_rules`), and is checked as a whole.
+    Kind::Enum(_) => out.mark(leaf, base),
+    Kind::Scalar(_) | Kind::Pattern(_) => {}
   }
 }
 

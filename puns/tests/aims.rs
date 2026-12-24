@@ -2290,6 +2290,42 @@ mod reads {
     assert_eq!(puns::as_bytes(root).len(), size_of::<Pair>());
   }
 
+  /// What an enum of no byte holds is checked where the enum is, though the enum has no byte that
+  /// leads there.
+  #[test]
+  fn an_aim_in_an_enum_of_no_byte_is_checked() {
+    /// The byte that starts where it is.
+    #[derive(Pun)]
+    #[repr(C)]
+    struct Here {
+      #[pun(pointer(byte: u8 = 0))]
+      at: InPlace<()>,
+    }
+
+    #[derive(Pun)]
+    enum One {
+      A(Here),
+    }
+
+    #[derive(Pun)]
+    #[repr(C)]
+    struct After {
+      first: u8,
+      one: One,
+    }
+
+    let at = |at| Err(Error::Validity { at });
+    assert_eq!(puns::from_bytes::<One>(&[]).map(|_| ()), at(0));
+    assert_eq!(puns::from_bytes::<After>(&[7]).map(|_| ()), at(1));
+    let (One::A(here), _) = puns::from_head::<One>(&[7]).unwrap();
+    assert_eq!(here.byte(), &7);
+    let (After { first: 7, one: One::A(here) }, _) = puns::from_head::<After>(&[7, 9]).unwrap()
+    else {
+      panic!()
+    };
+    assert_eq!(here.byte(), &9);
+  }
+
   #[test]
   fn where_a_value_holds_an_eager_aim() {
     const fn holds<T: ?Sized + puns::Pun>() -> bool {

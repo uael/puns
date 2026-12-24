@@ -1,10 +1,10 @@
-//! Checks parts without values, unions that may hold anything, and niches in arrays, against the
-//! oracles.
+//! Checks parts without values, unions that may hold anything, niches in arrays, and requirements of
+//! parts of no byte, against the oracles.
 //!
 //! The pairs put each of these shapes where the library has to see it: a part without values in a
 //! struct, a variant, an array and a union; a union without values in a source; a niche in an
-//! array; and a part that a check need not read next to a part that it checks, over bytes that may
-//! be uninitialized. Natively, the oracles judge the verdicts. Under Miri, the checks run on values
+//! array; a rule in an enum and a union of no byte; and a part that a check need not read next to a
+//! part that it checks, over bytes that may be uninitialized. Natively, the oracles judge the verdicts. Under Miri, the checks run on values
 //! whose bytes are uninitialized wherever the type allows, and Miri reports a check that reads one:
 //! no oracle sees a read whose value does not change the result. These types are not in the
 //! product of the full run (`size*.rs`, `parts*.rs`), which they would grow by half: each shape is
@@ -80,6 +80,20 @@ fn parts_without_values() {
     ([u8; 1], Void1), (u8, [Void1; 1]), ([u8; 2], [Void1; 2]), ([u8; 2], VoidBools),
   );
   puns_model::finish("parts without values");
+}
+
+/// An enum and a union of size 0 whose field has a rule that no value meets, alone, in a struct and
+/// in an array: no byte of the source leads to them.
+#[test]
+#[cfg_attr(miri, ignore = "verdicts from initialized bytes, which the native run checks")]
+fn requirements_of_no_byte() {
+  puns_model::pairs!(check_pair, LIMIT;
+    ((), UnmetIn), ((), UnmetU), (u8, ByteUnmetIn), (u8, ByteUnmetU), ([u8; 2], [ByteUnmetIn; 2]),
+    (ByteUnmetIn, ByteUnmetIn),
+  );
+  #[cfg(not(miri))]
+  puns_model::pairs!(check_part, LIMIT; ([u8; 2], ByteUnmetIn), ([u8; 2], ByteUnmetU));
+  puns_model::finish("requirements of no byte");
 }
 
 /// An array of small elements under an enum and a union of the target, and an enum whose tag

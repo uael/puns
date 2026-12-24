@@ -1242,6 +1242,61 @@ model_struct!(
   }
 );
 
+/// A struct of size 0 whose rule no value meets.
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+#[pun(assert(1 == 2))]
+pub struct Unmet;
+
+impl Oracle for Unmet {
+  fn check(_: &Bytes, off: usize, _: &mut [bool], mode: Mode) -> Valid {
+    if mode.required { require(off, "Unmet: 1 == 2", Ok(false)) } else { Ok(true) }
+  }
+}
+
+/// An enum of size 0 whose one variant holds an `Unmet`.
+#[derive(Pun, Clone, Copy)]
+pub enum UnmetIn {
+  A(Unmet),
+}
+
+impl Oracle for UnmetIn {
+  fn check(b: &Bytes, off: usize, reads: &mut [bool], mode: Mode) -> Valid {
+    Unmet::check(b, off, reads, mode)
+  }
+}
+
+/// A union of size 0 whose one field is an `Unmet`.
+#[derive(Pun, Clone, Copy)]
+#[repr(C)]
+pub union UnmetU {
+  pub a: Unmet,
+}
+
+impl Oracle for UnmetU {
+  fn check(b: &Bytes, off: usize, reads: &mut [bool], mode: Mode) -> Valid {
+    any(b, off, reads, mode, &[Unmet::check])
+  }
+}
+
+model_struct!(
+  /// A byte, then an `UnmetIn`.
+  #[repr(C)]
+  struct ByteUnmetIn {
+    x: u8,
+    e: UnmetIn,
+  }
+);
+
+model_struct!(
+  /// A byte, then an `UnmetU`.
+  #[repr(C)]
+  struct ByteUnmetU {
+    x: u8,
+    u: UnmetU,
+  }
+);
+
 /// A union of a byte and of `()`: any byte, or uninitialized, under every rule.
 #[derive(Pun, Clone, Copy)]
 #[repr(C)]
