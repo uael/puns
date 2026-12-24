@@ -8,8 +8,8 @@
 //! The derive takes sizes and alignments from the compiler, and measures the offset of each field
 //! on the type as compiled, except in a variant without a sample (below). Instead of `offset_of!`,
 //! a macro named by a path, it projects a pointer (`&raw const (*p).field`) and subtracts with
-//! `byte_offset_from`, in const evaluation only. For a struct of the `Rust` representation and for
-//! a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
+//! `byte_offset_from_unsigned`, in const evaluation only. For a struct of the `Rust` representation
+//! and for a union, which are `Sized`, the pointer is to an uninitialized value. A `repr(C)` or
 //! `repr(transparent)` struct may be unsized, so the pointer is into uninitialized bytes that hold
 //! it with a trailing slice of no element: the smallest power of two from 4096 bytes up, a local of
 //! const evaluation. A struct of any size is measured, or, if const evaluation cannot allocate
@@ -21,10 +21,10 @@
 //! makes. A fake `MaybeUninit` or `Option`, named by a path, does not have the
 //! type that the functions of `Layout` take or return, and does not compile.
 //!
-//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195]
-//! specifies from the sizes and alignments of the fields, and checks it against the size and
-//! alignment of the enum. It finds the offsets of a variant's fields on its sample, by matching on
-//! it with `byte_offset_from`, a pointer method that no path names. A variant without a sample has
+//! With a primitive or `C` representation, the derive computes the layout that [RFC 2195] specifies
+//! from the sizes and alignments of the fields, and checks it against the size and alignment of the
+//! enum. It finds the offsets of a variant's fields on its sample, by matching on it with
+//! `byte_offset_from_unsigned`, a pointer method that no path names. A variant without a sample has
 //! the offsets that RFC 2195 specifies.
 //!
 //! The tags are those of an enum without fields that the derive declares next to its
@@ -140,9 +140,9 @@
 //!
 //! The derive names no other item of `::core` than these:
 //!
-//! - `Option` with `Some` and `None`, `MaybeUninit`, and the integers `u8`, `u128` and `usize`, as
-//!   types only, checked by the types of the traits that it implements and of the functions of
-//!   `puns` that it calls.
+//! - `Option` with `Some` and `None`, `MaybeUninit`, `bool`, and the integers `u8`, `u128` and
+//!   `usize`, as types only, checked by the types of the traits that it implements and of the
+//!   functions of `puns` that it calls.
 //! - `PhantomData`, only as the field of the types that the derive declares as markers, whose bytes
 //!   nothing reads.
 //! - `Result`, only in the signatures of safe functions, the methods that read the pointees of aims
@@ -152,10 +152,8 @@
 //! - `ptr::null()`, the probe of a sized type, which nothing reads, and `panic!`, written only next
 //!   to a compile error of the derive.
 //!
-//! It also names `bool`, `u128` and `usize` without a path, where an item of the deriving crate may
-//! have one of these names, and the types check them as they check the integers above. It derives
-//! `Clone` and `Copy`, by these names, for the enum of tags that it declares next to the
-//! implementation, of which no function of `puns` requires either trait.
+//! Each of these names is a whole path in what the derive writes, so an item of the deriving crate
+//! of the same name, such as a type `usize`, changes nothing.
 //!
 //! # Attribute macros below the derive
 //!
@@ -1485,7 +1483,7 @@ fn compile(
         return Err(Error::new_spanned(size, READ_SIZE));
       }
       let endian = quote!(#root::layout::Endian::#endian);
-      ops.push(located(quote!(#op::at((#size) as usize, #endian)), size.span()));
+      ops.push(located(quote!(#op::at((#size) as ::core::primitive::usize, #endian)), size.span()));
       Ty::Int
     }
     // `matches(DFA, start, end)`: whether an automaton accepts the bytes.
@@ -1708,10 +1706,12 @@ fn literal(lit: &Lit) -> Result<TokenStream> {
         let value = int.base10_parse::<u128>()?;
         Ok(quote!(#value))
       }
-      "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => Ok(quote!((#int as u128))),
+      "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => {
+        Ok(quote!((#int as ::core::primitive::u128)))
+      }
       suffix => Err(Error::new(lit.span(), format!("{unsigned}: `{suffix}` is not one"))),
     },
-    Lit::Byte(byte) => Ok(quote!((#byte as u128))),
+    Lit::Byte(byte) => Ok(quote!((#byte as ::core::primitive::u128))),
     Lit::Float(_) => Err(Error::new(
       lit.span(),
       format!("{unsigned}: a floating-point number is not one (scale both sides instead)"),
@@ -2060,7 +2060,6 @@ fn valid_ranges(
       }
     })
   };
-  let count = ranges.len();
   let ranges = ranges
     .iter()
     .map(|range| {
@@ -2078,8 +2077,7 @@ fn valid_ranges(
     })
     .collect::<Result<Vec<_>>>()?;
   Ok(quote!({
-    let merged: &'static ([(u128, u128); #count], usize) =
-      const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
+    let merged = const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
     merged.0.split_at(merged.1).0
   }))
 }
@@ -2249,7 +2247,7 @@ fn homes(input: &DeriveInput, fields: &[(Ident, &Type)], check: &TokenStream) ->
   quote! {
     // As visible as the type, so that the implementations of the lists can name its types.
     #vis trait __PunTypes {
-      #(type #names: ?Sized;)*
+      #(type #names: ?::core::marker::Sized;)*
       fn item(p: *mut Self);
     }
 
@@ -2626,8 +2624,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // implementation requires it), so `(*start).#member` is a place in its allocation. `&raw
         // const` makes a pointer to it without reading it, which needs neither initialized
         // bytes nor alignment. That pointer and `start` are derived from the same allocation, and
-        // the bytes between them are in it, as `byte_offset_from` requires [1]. The distance is
-        // the offset of the field, which is not negative, so `as usize` keeps it.
+        // the bytes between them are in it, as `byte_offset_from_unsigned` requires [1]. The
+        // distance is the offset of the field, which is not negative, as it requires too.
         //
         // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
         //
@@ -2636,7 +2634,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*start).#member).byte_offset_from(start) as usize }
+        unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
       }),
     };
   }
@@ -2667,8 +2665,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // allocation (`Layout::measure_base`). `(*base).#member` is a place there, and `&raw const`
         // makes a pointer to it without reading it, which needs neither initialized bytes nor
         // alignment. That pointer and `base` are derived from the same allocation, and the bytes
-        // between them are in it, as `byte_offset_from` requires [1]. The distance is the offset
-        // of the field, which is not negative, so `as usize` keeps it.
+        // between them are in it, as `byte_offset_from_unsigned` requires [1]. The distance is the
+        // offset of the field, which is not negative, as it requires too.
         //
         // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
         //
@@ -2677,7 +2675,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         //     - point to the same address, or
         //     - both be derived from a pointer to the same allocation, and the memory range
         //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*base).#member).byte_offset_from(base) as ::core::primitive::usize }
+        unsafe { (&raw const (*base).#member).byte_offset_from_unsigned(base) }
       }
     });
     // The impl of `Offsets` for memory of any size.
@@ -2946,7 +2944,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   // alignment 1, which no such type has.
   let null_optimized = repr.transparent.then(|| {
     let types = fields.iter().map(|field| &field.home);
-    quote!(const NULL_OPTIMIZED: bool = false #(|| <#types as #root::Pun>::NULL_OPTIMIZED)*;)
+    quote! {
+      const NULL_OPTIMIZED: ::core::primitive::bool =
+        false #(|| <#types as #root::Pun>::NULL_OPTIMIZED)*;
+    }
   });
 
   // The home of the type of each field, and of the `T` of the `InPlace<T>` of an eager aim, and
@@ -3206,7 +3207,9 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       quote! {
         #[doc(hidden)]
         #[inline(always)]
-        const fn #name<const HEAD: bool>(known: &mut #known) -> #option<&#lifetime #ty> {
+        const fn #name<const HEAD: ::core::primitive::bool>(
+          known: &mut #known,
+        ) -> #option<&#lifetime #ty> {
           #base
           #root::view::decide::<Self, #at, #count, HEAD>(known)
         }
@@ -3295,7 +3298,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     variants.push(quote!(unsafe { #root::layout::Spec::bits_of(Self::#variant) }));
     discriminants.push(quote!(Self::#variant as ::core::primitive::i128));
   }
-  let count = variants.len();
   let repr = parse_repr(&input.attrs)?;
   // With the `Rust` representation, Rust does not specify how a variant is stored, nor its size:
   // `puns` assumes it, and checks it against the bytes of each variant.
@@ -3336,12 +3338,11 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     //     that discriminant must be valid at their respective type.
     unsafe impl #impl_generics #root::Scalar for #ident #ty_generics #where_clause {
       const ID: #root::layout::Id = #id;
-      const SPECIFIED: bool = #specified;
+      const SPECIFIED: ::core::primitive::bool = #specified;
       const SPEC: #root::layout::Spec = if #root::layout::Spec::is_zero_sized::<Self>() {
         #root::layout::Spec::any::<Self>()
       } else {
-        let merged: &'static ([(u128, u128); #count], usize) =
-          const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
+        let merged = const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
         #root::layout::Spec::native_ranges::<Self>(merged.0.split_at(merged.1).0)
       };
     }
@@ -3611,9 +3612,10 @@ fn derive_tagged(
             Self::#name { #(#members: #bindings),* } => [#(
               // SAFETY (of the generated code): Each binding is a reference to a field of the
               // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as `byte_offset_from`
-              // requires. The distance is the offset of the field, not negative.
-              unsafe { (#bindings as *const #types).byte_offset_from(base) } as #usize
+              // allocation, and the bytes between them are in it, as
+              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
+              // not negative, as it requires too.
+              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
             ),*],
             // Not the variant: a sample is made as its variant, so this is not reached.
             #[allow(unreachable_patterns)]
@@ -3704,7 +3706,6 @@ fn derive_tagged(
       #homes
 
       #[repr(#tag_repr)]
-      #[derive(Clone, Copy)]
       #[allow(dead_code, non_camel_case_types, clippy::enum_variant_names)]
       enum #tag { #(#tags),* }
 
@@ -3713,7 +3714,7 @@ fn derive_tagged(
       // variants, which are its valid values, and it holds no `UnsafeCell`.
       unsafe impl #root::Scalar for #tag {
         const SPEC: #root::layout::Spec = {
-          let merged: &'static ([(u128, u128); #count], usize) = const {
+          let merged = const {
             // SAFETY: `bits_of` requires every byte of a value of `#tag` to be initialized. As for
             // `TAGS` below, this holds with a primitive representation, and is not established
             // with `repr(C)` alone, where the error of const evaluation is relied on.
@@ -3981,9 +3982,10 @@ fn derive_discovered(
             Self::#name { #(#members: #bindings),* } => [#(
               // SAFETY (of the generated code): Each binding is a reference to a field of the
               // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as `byte_offset_from`
-              // requires. The distance is the offset of the field, not negative.
-              unsafe { (#bindings as *const #types).byte_offset_from(base) } as #usize
+              // allocation, and the bytes between them are in it, as
+              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
+              // not negative, as it requires too.
+              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
             ),*],
             // Not the variant: `Layout::discover` finds that the sample is not.
             #[allow(unreachable_patterns)]
@@ -4218,8 +4220,8 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       // union is, so `(*start).#member` is a place in its allocation. `&raw const` makes a pointer
       // to it without reading it, which needs neither initialized bytes nor alignment. That
       // pointer and `start` are derived from the same allocation, and the bytes between them are
-      // in it, as `byte_offset_from` requires [1]. The distance is the offset of the field, which
-      // is not negative, so `as usize` keeps it.
+      // in it, as `byte_offset_from_unsigned` requires [1]. The distance is the offset of the
+      // field, which is not negative, as it requires too.
       //
       // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
       //
@@ -4228,7 +4230,7 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
       //     - point to the same address, or
       //     - both be derived from a pointer to the same allocation, and the memory range
       //       between the two pointers must be in bounds of that object.
-      unsafe { (&raw const (*start).#member).byte_offset_from(start) as ::core::primitive::usize }
+      unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
     });
     let layout = match &options.valid {
       None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
