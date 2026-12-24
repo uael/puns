@@ -335,6 +335,9 @@ jobs:
           toolchain: nightly-2026-11-17
           components: rustfmt
       - run: cargo +nightly-2026-11-17 fmt --all -- --check
+      # Only a push to `main` reads the configuration of the releases, so a pull request that breaks it
+      # would pass.
+      - run: python3 -c 'import tomllib; tomllib.load(open("release-plz.toml", "rb"))'
       # What docs.rs measures: every public item of `puns` documented (`#![deny(missing_docs)]`),
       # and every item that rustdoc counts with an example, which only a nightly rustdoc tells
       # (the lint lists the items that have none). Here, where the nightly already is: it builds
