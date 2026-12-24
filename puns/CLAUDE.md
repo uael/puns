@@ -57,8 +57,11 @@ The other invariants that cross modules are in the chapters that the first secti
   type that its bytes are, if its `Spec` declares one (`Spec::stored_as`). `Layout::assumed` returns
   the layout that the experiments found, never the predicted one.
 - Each rule of a struct is a leaf of its own (`Layout::rule_leaf`), proven by the same rule of a
-  struct of the same extent at the same place, after the same aims at the cursor if it is one, and
-  checked on its own otherwise.
+  struct of the same extent at the same place, and checked on its own otherwise. The aims at the
+  cursor and those that claim a pointee are proven in their order, each by a separate one
+  (`Layout::has_rule`), and those that claim are checked all together or not at all
+  (`Relation::settle`). `puns-model/tests/proven_aims.rs` compares each such proof with the check of
+  the target.
 - An identity (`layout::Id`, `Pun::ID`) is defined in [The same
   type](../docs/layouts.md#the-same-type), with its two uses and the types that have one. What the
   derive makes it of, and where it cannot make one, is in the crate docs of `puns-derive`. The
@@ -97,7 +100,9 @@ The other invariants that cross modules are in the chapters that the first secti
   aim](../docs/soundness.md#the-provenance-of-a-reference-to-a-value-with-an-eager-aim)).
   It is the one safe read of that pointee. `Thin::get` is the `unsafe` read from a pointer, for code
   that owns the bytes. The tests of the safe read are the module `reads` of `tests/aims.rs`
-  ([Miri](../docs/testing.md#miri)). `aim_mut` writes a pointee from a pointer to the bytes that
+  ([Miri](../docs/testing.md#miri)). A test outside of it runs with stacked borrows too, which
+  refuse that read, so it compares the stored offset and not the pointee.
+  `aim_mut` writes a pointee from a pointer to the bytes that
   unsafe code owns, and names an aim by its name, a field of the constant `AIMS` that the derive
   writes (`AimOf`). The derive writes no method that writes a pointee: such a method would be
   `unsafe`, and would call a function that the crate path names. The length of a pointee that stores
@@ -256,11 +261,19 @@ included. Only what is about the feature runs with it: the targets of
 (`.github/tests.sh` lists both), and the cases of `compile-fail-unstable`. A test that does not
 compile without the feature is one of these, or relies on an unspecified layout. A change of the
 analysis that changes a verdict of `tests/seeds.txt` is written again with `PUNS_BLESS=1` and read,
-since the record must be the same under every seed (CI runs three).
+since the record must be the same under every seed (CI runs three). A type has one layout in a
+build, so to look for a verdict that the choice of `rustc` decides, declare the same types in a
+dozen modules: one build under a seed then has as many layouts of each.
 
 The trybuild test has passing cases (`tests/compile-pass/` and `tests/compile-pass-kept/`), so that
-trybuild builds instead of checking. Miri ignores it. Generate its `.stderr` files with the pinned
-stable.
+trybuild builds instead of checking. A filter by case (`-- trybuild=<case>`) leaves them out, so a
+refusal that a constant makes is then not seen: write `.stderr` files with a whole run. The one of
+`rust_enum_absent_fields` names an allocation of `rustc` by a number, which any change of the
+analysis may change. Miri ignores it. Generate its `.stderr` files with the pinned
+stable, or copy each from the log of its CI job, where `ACTUAL OUTPUT` is the new file. `gh api
+repos/uael/puns/actions/jobs/<job>/logs` gives that log while other jobs of the run go on, which
+`gh run view --log` does not. A program that `puns` must accept, and refused once, is a passing case
+of its own: in another test file, a refusal keeps the whole file from building, and names no test.
 
 Each Miri run of the tests is ten jobs in CI. Without the feature, there are eight parts: seven
 name their files, of which `tests/aims.rs` is four, by the names of its tests, and the eighth takes

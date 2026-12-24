@@ -87,7 +87,8 @@
 //! `tests/shapes.rs`. It checks slices and structs that end with a slice on every pattern of up to
 //! 6 bytes, among them a slice of elements without values, a struct that ends with a struct
 //! without values, and a string type whose automaton refuses the empty string, alone and after a
-//! field.
+//! field. It also checks slices of up to 2 values as sources of arrays, with elements of size 0
+//! among them.
 //!
 //! Nothing of the test of the library (the same rules, the same extent) is in the oracle. So a rule
 //! of the target wrongly taken as proven by another rule is reported. The types include the same

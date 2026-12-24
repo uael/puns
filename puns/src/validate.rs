@@ -643,10 +643,9 @@ const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
   if const { L::RULE == usize::MAX } {
     return VALID;
   }
-  // What the rule is, as constants, which a copy of the rule would be a local of this function,
-  // on the stack while a pointee is checked, in a build without optimizations: whether it is an
-  // aim, and what the value of its expression must be. The end of the list, which is not reached
-  // here, has no rule.
+  // Whether the rule is an aim, and what the value of its expression must be. These are constants,
+  // since a copy of the rule would stay on the stack while a pointee is checked, in a build without
+  // optimizations. The end of the list has no rule, and is not reached here.
   let (aim, wanted) = const {
     match T::LAYOUT.rule(L::RULE) {
       Some(Rule::Aim(_)) => (true, Wanted::NotZero),
@@ -688,24 +687,22 @@ const unsafe fn check_listed<C: Checks, P: Path, T: ?Sized + Pun, L: Rules>(
       cursor
     }
   } else {
-    {
-      // SAFETY: `InRule<T, L>` is the rule `L::RULE` of `T`, whose expression is `L::Expr`. `base`
-      // is valid for reads of the `size` bytes of a `T`, which cover its sized fields, and the
-      // bytes that the rule reads are initialized, by contract on the caller. This is what `eval`
-      // requires.
-      let Some(value) = (unsafe { eval::<InRule<T, L>, L::Expr>(base, size) }) else {
-        return base;
-      };
-      let holds = match wanted {
-        Wanted::Size => value == size as u128,
-        Wanted::Len => value == len as u128,
-        Wanted::NotZero => value != 0,
-      };
-      if !holds {
-        return base;
-      }
-      cursor
+    // SAFETY: `InRule<T, L>` is the rule `L::RULE` of `T`, whose expression is `L::Expr`. `base`
+    // is valid for reads of the `size` bytes of a `T`, which cover its sized fields, and the
+    // bytes that the rule reads are initialized, by contract on the caller. This is what `eval`
+    // requires.
+    let Some(value) = (unsafe { eval::<InRule<T, L>, L::Expr>(base, size) }) else {
+      return base;
+    };
+    let holds = match wanted {
+      Wanted::Size => value == size as u128,
+      Wanted::Len => value == len as u128,
+      Wanted::NotZero => value != 0,
+    };
+    if !holds {
+      return base;
     }
+    cursor
   };
   // SAFETY: `cursor <= tail`: an aim at the cursor moves it to at most `tail`. The other
   // requirements of the call for the next rules are those of this call.
@@ -2452,7 +2449,7 @@ const unsafe fn length_listed<T: ?Sized + Pun, L: Rules>(
     return None;
   }
   if const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Size(_) | Rule::Len(_))) } {
-    const { assert!(listed::<T, T::Rules>(0), "not the rules of the struct") };
+    const { RulesOf::<T>::LISTED };
     // SAFETY: `InRule<T, L>` is a rule of `T`, the struct that has the rule. `base` is valid for
     // reads of `n` initialized bytes, which cover its sized fields, by contract on the caller.
     // This is what `eval` requires.
@@ -2482,7 +2479,7 @@ pub const unsafe fn region_at<T: ?Sized + Pun, L: Rules>(
   rule: usize,
   cursor: usize,
 ) -> Step {
-  const { assert!(listed::<T, T::Rules>(0), "not the rules of the struct") };
+  const { RulesOf::<T>::LISTED };
   let next =
     const { matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Next(_), .. }))) };
   assert!(L::RULE != usize::MAX, "no such aim");
@@ -2519,7 +2516,7 @@ pub const unsafe fn pointer_at<T: ?Sized + Pun, L: Rules>(
   size: usize,
 ) -> Option<i128> {
   let stored = const {
-    assert!(listed::<T, T::Rules>(0), "not the rules of the struct");
+    let () = RulesOf::<T>::LISTED;
     matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Stored(_), .. })))
   };
   if !stored {
@@ -2548,7 +2545,7 @@ pub const unsafe fn pointer_at<T: ?Sized + Pun, L: Rules>(
 #[cfg_attr(not(debug_assertions), inline(always))]
 pub const unsafe fn given<T: ?Sized + Pun, L: Rules>(base: *const u8, size: usize) -> Option<u128> {
   let given = const {
-    assert!(listed::<T, T::Rules>(0), "not the rules of the struct");
+    let () = RulesOf::<T>::LISTED;
     matches!(
       T::LAYOUT.rule(L::RULE),
       Some(Rule::Aim(Aim { extent: Extent::Length(_) | Extent::Bytes(_), .. }))

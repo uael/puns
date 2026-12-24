@@ -870,3 +870,24 @@ fn a_rule_of_the_last_field_is_not_one_of_another_field() {
   // `Bytes` has 4 bytes where its rule wants 2, so no value of it is accepted.
   assert!(matches!(puns::try_pun_ref::<Words, Bytes>(&words), Err(Error::Validity { .. })));
 }
+
+/// The derive accepts a struct of one field in place of a union of that field, which is checked as
+/// the field of the union.
+#[test]
+fn a_struct_in_place_of_a_union_of_its_field_is_checked() {
+  #[derive(Pun)]
+  #[rewrite::replace_with(
+    #[derive(Clone, Copy)]
+    #[repr(C)]
+    struct One {
+      on: bool,
+    }
+  )]
+  #[repr(C)]
+  union One {
+    on: bool,
+  }
+
+  assert!(puns::try_pun::<u8, One>(1).is_ok_and(|one| one.on));
+  assert!(puns::try_pun::<u8, One>(3).is_err());
+}

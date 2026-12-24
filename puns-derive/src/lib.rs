@@ -128,6 +128,8 @@
 //! - It cannot read them: where rust-analyzer expands the derive, on another system (illumos and
 //!   Solaris without such a `/proc`, Haiku, AIX), or where `/proc/self/cmdline` may be cut (a
 //!   length that is a multiple of 4096 bytes, as before Linux 4.2).
+//! - `rustc` may keep what the derive wrote in an earlier build (`-Z cache-proc-macros`), where
+//!   another type may have had the same number.
 //! - They are not what `rustc` reads: not exactly one `--crate-name`, an argument that is not
 //!   UTF-8, an `@file` that cannot be read, an `@shell:` file after `-Z shell-argfiles`, or an
 //!   option that no `rustc` from 1.99 to 1.100 has, such as one of a later version.
@@ -166,8 +168,14 @@
 //! the build. A narrower one leaves a byte of padding or of a field where the derive reads its tag,
 //! so the comparison with the samples or the size of the enum fails the build.
 //!
+//! An item of another kind in place of the one that the derive read fails the build. The derive
+//! matches a struct with a second pattern, `Self { .. }`, which a union refuses. It matches a union
+//! with a pattern of one field, which a struct of several fields refuses. It names the variants of
+//! an enum, which no other item has.
+//!
 //! A field that such a macro adds to a union is sound: the layout does not accept the field's
-//! values in a target union, and guarantees nothing of a source union.
+//! values in a target union, and guarantees nothing of a source union. So is a struct of one field
+//! in place of a union of that field, since the union accepts only the valid values of the field.
 //!
 // The definitions of the links above, which name the version of `puns`, which is this crate's.
 #![doc = concat!(
@@ -196,7 +204,7 @@ use std::{
 
 mod args;
 
-use proc_macro2::{Span, TokenStream};
+use proc_macro2::{Group, Span, TokenStream, TokenTree};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
   Attribute, BinOp, Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, ExprRange,
@@ -322,8 +330,8 @@ fn fallback(input: &DeriveInput) -> TokenStream {
 /// Returns the first identifier of `tokens` that starts with `__Pun`, if any.
 fn find_reserved(tokens: TokenStream) -> Option<Ident> {
   tokens.into_iter().find_map(|token| match token {
-    proc_macro2::TokenTree::Ident(ident) if ident.to_string().starts_with("__Pun") => Some(ident),
-    proc_macro2::TokenTree::Group(group) => find_reserved(group.stream()),
+    TokenTree::Ident(ident) if ident.to_string().starts_with("__Pun") => Some(ident),
+    TokenTree::Group(group) => find_reserved(group.stream()),
     _ => None,
   })
 }
@@ -352,8 +360,9 @@ fn find_reserved(tokens: TokenStream) -> Option<Ident> {
 /// read by its name, so a parameter bounded by another trait named `Pun` does not compile. Lifetime
 /// parameters do not count, since `rustc` lays out a type whatever its lifetimes.
 fn identity(input: &DeriveInput, generics: &syn::Generics, root: &TokenStream) -> TokenStream {
-  // One crate is expanded by one process, in which each call takes the next number of its copy, so
-  // no two types of a crate have the same one. A derive of an enum with fields calls this twice.
+  // One crate is expanded by one process, in which each derive takes the next number of its copy,
+  // so no two types of a crate have the same one. Under `-Z cache-proc-macros`, `rustc` keeps the
+  // output of earlier processes, so the crate has no name (`crate_of`).
   static DERIVES: AtomicUsize = AtomicUsize::new(0);
   let Some(krate) = compiled_crate() else {
     return quote!(#root::layout::Id::NONE);
@@ -480,7 +489,9 @@ const CRATE_TYPES: &[(&str, bool)] = &[
 /// `--crate-name`, an argument that is not UTF-8 (which `rustc` refuses), an `@file` that cannot be
 /// read, an `@shell:` file after `-Z shell-argfiles`, an option of no list above, or, for a crate
 /// without `--crate-type` nor `--test`, a root file whose attributes cannot be read
-/// (`attributed_types`) or `-Z crate-attr`, which adds attributes.
+/// (`attributed_types`) or `-Z crate-attr`, which adds attributes. Also returns `None` with
+/// `-Z cache-proc-macros`, where the numbers of the types come from more than one process
+/// (`identity`).
 fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Option<String> {
   // As `rustc_driver_impl::args::Expander`, which sees `-Z shell-argfiles` as it expands.
   let mut expanded = vec![];
@@ -546,7 +557,12 @@ fn crate_of(args: impl Iterator<Item = OsString>, forced: Option<&OsStr>) -> Opt
         metadata
           .extend(value.strip_prefix("metadata=").into_iter().flat_map(str::split_whitespace));
       }
-      "Z" => crate_attr |= value.starts_with("crate-attr"),
+      // `rustc` takes `_` and `-` for one another in the name.
+      "Z" => match value.split('=').next().unwrap_or_default().replace('_', "-").as_str() {
+        "crate-attr" => crate_attr = true,
+        "cache-proc-macros" => return None,
+        _ => {}
+      },
       _ => {}
     }
   }
@@ -671,17 +687,13 @@ fn parse_repr(attrs: &[Attribute]) -> Result<Repr> {
         repr.transparent = true;
       } else if meta.path.is_ident("packed") {
         repr.packed = Some(if meta.input.peek(syn::token::Paren) {
-          let content;
-          syn::parenthesized!(content in meta.input);
-          content.parse::<Lit>()?.into_token_stream()
+          parenthesized(&meta, Lit::parse)?.into_token_stream()
         } else {
           quote!(1)
         });
       } else if meta.input.peek(syn::token::Paren) {
         // `align(N)`
-        let content;
-        syn::parenthesized!(content in meta.input);
-        content.parse::<TokenStream>()?;
+        parenthesized(&meta, TokenStream::parse)?;
       } else if let Some(ident) = meta.path.get_ident() {
         const INTS: [&str; 12] =
           ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"];
@@ -937,72 +949,71 @@ fn parse_options(attrs: &[Attribute], place: &str, allowed: &[&str]) -> Result<O
   let mut given = Vec::new();
   for attr in attrs.iter().filter(|attr| attr.path().is_ident("pun")) {
     attr.parse_nested_meta(|meta| {
-      if let Some(name) = meta.path.get_ident().map(ToString::to_string)
-        && ALL_OPTIONS.contains(&name.as_str())
-      {
-        if !allowed.contains(&name.as_str()) {
-          let of = match name.as_str() {
-            "crate" => "the type",
-            "bound" => "a struct, an enum with fields that is not a view, or a union",
-            "size" | "assert" | "tag" | "get" => "a struct",
-            "valid" => "a field",
-            "pointer" => "a field of a struct",
-            _ => "the last field of a struct",
-          };
-          return Err(meta.error(format!("`{name}` is an option of {of}, not of {place}")));
-        }
-        // `bound`, `assert`, `tag` and `get` add to what they gave before.
-        if !matches!(name.as_str(), "bound" | "assert" | "tag" | "get") && given.contains(&name) {
-          return Err(meta.error(format!("`{name}` is given twice")));
-        }
-        given.push(name);
-      }
-      if meta.path.is_ident("crate") {
-        options.root = Some(if meta.input.peek(Token![=]) {
-          meta.value()?.parse::<Path>()?.into_token_stream()
-        } else {
-          quote!(crate)
-        });
-      } else if meta.path.is_ident("bound") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        let bounds = Bounds::parse_terminated(&content)?;
-        options.bounds.get_or_insert_default().extend(bounds);
-      } else if meta.path.is_ident("size") {
-        options.size = Some(meta.value()?.parse()?);
-      } else if meta.path.is_ident("len") {
-        options.len = Some(meta.value()?.parse()?);
-      } else if meta.path.is_ident("assert") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        options.asserts.push(content.parse()?);
-      } else if meta.path.is_ident("tag") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        options.tags.extend(Punctuated::<TagOption, Token![,]>::parse_terminated(&content)?);
-      } else if meta.path.is_ident("get") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        options.getters.extend(Punctuated::<Getter, Token![,]>::parse_terminated(&content)?);
-      } else if meta.path.is_ident("valid") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        options.valid = Some(Punctuated::parse_terminated(&content)?);
-      } else if meta.path.is_ident("regions") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        options.regions = Some(Punctuated::parse_terminated(&content)?);
-      } else if meta.path.is_ident("pointer") {
-        let content;
-        syn::parenthesized!(content in meta.input);
-        options.pointer = Some(content.parse()?);
-      } else {
+      let Some(name) = ALL_OPTIONS.into_iter().find(|name| meta.path.is_ident(name)) else {
         return Err(meta.error("unknown `pun` option"));
+      };
+      if !allowed.contains(&name) {
+        let of = match name {
+          "crate" => "the type",
+          "bound" => "a struct, an enum with fields that is not a view, or a union",
+          "size" | "assert" | "tag" | "get" => "a struct",
+          "valid" => "a field",
+          "pointer" => "a field of a struct",
+          _ => "the last field of a struct",
+        };
+        return Err(meta.error(format!("`{name}` is an option of {of}, not of {place}")));
+      }
+      // `bound`, `assert`, `tag` and `get` add to what they gave before.
+      if !matches!(name, "bound" | "assert" | "tag" | "get") && given.contains(&name) {
+        return Err(meta.error(format!("`{name}` is given twice")));
+      }
+      given.push(name);
+      match name {
+        "crate" => {
+          options.root = Some(if meta.input.peek(Token![=]) {
+            meta.value()?.parse::<Path>()?.into_token_stream()
+          } else {
+            quote!(crate)
+          });
+        }
+        "bound" => {
+          let bounds = parenthesized(&meta, Bounds::parse_terminated)?;
+          options.bounds.get_or_insert_default().extend(bounds);
+        }
+        "size" => options.size = Some(meta.value()?.parse()?),
+        "len" => options.len = Some(meta.value()?.parse()?),
+        "assert" => options.asserts.push(parenthesized(&meta, Expr::parse)?),
+        "tag" => {
+          let tags = parenthesized(&meta, Punctuated::<_, Token![,]>::parse_terminated)?;
+          options.tags.extend(tags);
+        }
+        "get" => {
+          let getters = parenthesized(&meta, Punctuated::<_, Token![,]>::parse_terminated)?;
+          options.getters.extend(getters);
+        }
+        "valid" => options.valid = Some(parenthesized(&meta, Punctuated::parse_terminated)?),
+        "regions" => options.regions = Some(parenthesized(&meta, Punctuated::parse_terminated)?),
+        "pointer" => options.pointer = Some(parenthesized(&meta, AimOption::parse)?),
+        _ => unreachable!("an option of `ALL_OPTIONS`"),
       }
       Ok(())
     })?;
   }
   Ok(options)
+}
+
+/// Returns what `parse` reads in the parentheses after the name of an option.
+///
+/// # Errors
+///
+/// Returns an error if there are no parentheses, or if what they hold does not parse.
+fn parenthesized<T>(
+  meta: &syn::meta::ParseNestedMeta,
+  parse: fn(ParseStream) -> Result<T>,
+) -> Result<T> {
+  let content;
+  syn::parenthesized!(content in meta.input);
+  parse(&content)
 }
 
 /// Every option of `#[pun(..)]`.
@@ -1042,51 +1053,44 @@ const MAX_WALKS: usize = 4;
 /// Why the size of `le` or `be` is refused, as `layout::check_ops` says it of a constant.
 const READ_SIZE: &str = "`le` and `be` read 1 to 16 bytes, an unsigned integer of at most 128 bits";
 
-/// Returns `tokens` located at `span`, so that an error in what they compute is reported there.
-///
-/// What their names resolve to does not change.
-fn located(tokens: TokenStream, span: Span) -> TokenStream {
+/// Returns `tokens` with the span that `to` gives for the one of each of them.
+fn respanned(tokens: TokenStream, to: &impl Fn(Span) -> Span) -> TokenStream {
   tokens
     .into_iter()
     .map(|mut token| {
-      if let proc_macro2::TokenTree::Group(group) = &token {
-        let mut located = proc_macro2::Group::new(group.delimiter(), located(group.stream(), span));
-        located.set_span(group.span().located_at(span));
-        token = proc_macro2::TokenTree::Group(located);
-      } else {
-        token.set_span(token.span().located_at(span));
+      let span = to(token.span());
+      if let TokenTree::Group(group) = &token {
+        token = Group::new(group.delimiter(), respanned(group.stream(), to)).into();
       }
+      token.set_span(span);
       token
     })
     .collect()
 }
 
-/// Returns the name of an operation: the first identifier after `Op::`.
-fn op_name(op: &TokenStream) -> Option<String> {
-  let tokens = op.clone().into_iter().collect::<Vec<_>>();
-  tokens.windows(4).find_map(|window| match window {
-    [
-      proc_macro2::TokenTree::Ident(op),
-      proc_macro2::TokenTree::Punct(_),
-      proc_macro2::TokenTree::Punct(_),
-      proc_macro2::TokenTree::Ident(name),
-    ] if op == "Op" => Some(name.to_string()),
-    _ => None,
-  })
+/// Returns `tokens` located at `span`, so that an error in what they compute is reported there.
+///
+/// What their names resolve to does not change.
+fn located(tokens: TokenStream, span: Span) -> TokenStream {
+  respanned(tokens, &|own| own.located_at(span))
 }
 
-/// Returns how many values an operation takes off the stack of the evaluator, and how many it
-/// puts on it.
-fn effect(op: &TokenStream) -> (usize, usize) {
-  match op_name(op).as_deref() {
-    Some("Lit" | "load" | "load_as" | "Size" | "Get") => (0, 1),
-    Some("at" | "Varint" | "Not" | "Walk" | "Shortcut" | "Then") => (1, 1),
-    // After a branch, which it does not take off: see `layout::check_ops`.
-    Some("Else") => (0, 0),
-    Some("Select") => (3, 1),
-    Some("CrcZeros") => (4, 1),
-    Some("Set") => (1, 0),
-    _ => (2, 1),
+/// An operation of an expression.
+struct Operation {
+  /// The `layout::Op`.
+  tokens: TokenStream,
+  /// How many values it takes off the stack of the evaluator.
+  pops: usize,
+  /// How many values it puts on the stack.
+  pushes: usize,
+  /// The two expressions of a `walk`, as types ([`steps`]).
+  walk: Option<(TokenStream, TokenStream)>,
+}
+
+impl Operation {
+  /// Returns the operation `tokens`, which takes `pops` values and puts one.
+  const fn new(pops: usize, tokens: TokenStream) -> Self {
+    Self { tokens, pops, pushes: 1, walk: None }
   }
 }
 
@@ -1097,7 +1101,7 @@ fn effect(op: &TokenStream) -> (usize, usize) {
 ///
 /// Returns an error at `spanned`, with the numbers, if there are more than [`MAX_OPS`]
 /// operations or they need more than [`STACK`] values.
-fn limits(ops: &[TokenStream], spanned: &impl ToTokens) -> Result<()> {
+fn limits(ops: &[Operation], spanned: &impl ToTokens) -> Result<()> {
   if ops.len() > MAX_OPS {
     return Err(Error::new_spanned(
       spanned,
@@ -1111,8 +1115,7 @@ fn limits(ops: &[TokenStream], spanned: &impl ToTokens) -> Result<()> {
   }
   let (mut depth, mut deepest) = (0usize, 0);
   for op in ops {
-    let (pops, pushes) = effect(op);
-    depth = depth.saturating_sub(pops) + pushes;
+    depth = depth.saturating_sub(op.pops) + op.pushes;
     deepest = deepest.max(depth);
   }
   if deepest > STACK {
@@ -1147,41 +1150,30 @@ impl Ty {
   }
 }
 
-/// Checks that `found` is `expected`.
-///
-/// # Errors
-///
-/// Returns an error at `spanned`, with a hint, if `found` is not `expected`.
-fn expect(found: Ty, expected: Ty, spanned: &impl ToTokens) -> Result<()> {
-  if found == expected {
-    return Ok(());
-  }
-  let hint = match expected {
-    Ty::Int => "`EXPR as u8` is `0` or `1`",
-    Ty::Bool => "Rust does not convert an integer to a `bool`: write `EXPR != 0`",
-  };
-  Err(Error::new_spanned(
-    spanned,
-    format!("expected {}, found {} ({hint})", expected.name(), found.name()),
-  ))
-}
-
-/// The variables of an expression: its `let`s, and the parameters of the closures of a `walk`.
-#[derive(Default)]
-struct Scope {
-  /// Each variable in scope: its name, its index and its type.
+/// The compiler of an expression to operations.
+struct Compiler<'a> {
+  /// The fields of the struct.
+  fields: &'a [FieldInfo<'a>],
+  /// The path of the `puns` crate.
+  root: &'a TokenStream,
+  /// The operations so far.
+  ops: Vec<Operation>,
+  /// Each variable in scope, a `let` or the parameter of a closure of a `walk`: its name, its index
+  /// and its type.
   names: Vec<(Ident, u8, Ty)>,
   /// How many closures of `walk`s the expression is in.
   walking: usize,
-  /// For each `walk` of the expression that is being compiled, in order (not those in another
-  /// `walk`): its two expressions, as types.
-  walks: Vec<(TokenStream, TokenStream)>,
   /// Whether the expression is a `size` or a `len`, which cannot be computed from
   /// `size_of_val(self)`.
   sizing: bool,
 }
 
-impl Scope {
+impl<'a> Compiler<'a> {
+  /// Adds the operation `tokens`, which takes `pops` values off the stack and puts one on it.
+  fn push(&mut self, pops: usize, tokens: TokenStream) {
+    self.ops.push(Operation::new(pops, tokens));
+  }
+
   /// Declares the variable `name` of type `ty`, and returns its index.
   ///
   /// # Errors
@@ -1203,76 +1195,441 @@ impl Scope {
   }
 
   /// Returns the index and the type of the variable `name` in scope, the last one declared.
-  fn get(&self, name: &Ident) -> Option<(u8, Ty)> {
-    self
-      .names
-      .iter()
-      .rev()
-      .find(|(declared, ..)| declared == name)
-      .map(|(_, index, ty)| (*index, *ty))
+  fn variable(&self, name: &Ident) -> Option<(u8, Ty)> {
+    let found = self.names.iter().rev().find(|(declared, ..)| declared == name);
+    found.map(|&(_, index, ty)| (index, ty))
   }
-}
 
-/// Compiles the block `{ let name = EXPR; .. EXPR }` to operations, and returns its type.
-///
-/// # Errors
-///
-/// Returns an error if a statement is not `let name = EXPR;` or `let name: TYPE = EXPR;`, if the
-/// block does not end with its value, or if an expression does not compile.
-fn compile_block(
-  block: &syn::Block,
-  fields: &[FieldInfo],
-  root: &TokenStream,
-  ops: &mut Vec<TokenStream>,
-  scope: &mut Scope,
-) -> Result<Ty> {
-  let (op, visible) = (quote!(#root::layout::Op), scope.names.len());
-  let Some((last, statements)) = block.stmts.split_last() else {
-    return Err(Error::new(block.span(), "a block in a rule must end with its value"));
-  };
-  for statement in statements {
-    let syn::Stmt::Local(local) = statement else {
-      return Err(Error::new(statement.span(), "expected `let name = EXPR;`"));
+  /// Returns the field that `expr` names, alone or in parentheses, and where it names it: `name`,
+  /// unless a variable in scope has that name, or `self.name`.
+  fn field(&self, expr: &Expr) -> Option<(&'a FieldInfo<'a>, Span)> {
+    let member = match expr {
+      Expr::Paren(inner) => return self.field(&inner.expr),
+      Expr::Group(inner) => return self.field(&inner.expr),
+      Expr::Path(path) => {
+        let name = path.path.get_ident().filter(|name| self.variable(name).is_none())?;
+        Member::Named(name.clone())
+      }
+      Expr::Field(field) if is_self(&field.base) => field.member.clone(),
+      _ => return None,
     };
-    // `name`, or `name: TYPE`.
-    let (name, annotation) = match &local.pat {
-      syn::Pat::Ident(pat) => (&pat.ident, None),
-      syn::Pat::Type(typed) => match &*typed.pat {
-        syn::Pat::Ident(pat) => (&pat.ident, Some(&*typed.ty)),
-        pat => return Err(Error::new(pat.span(), "expected a name")),
-      },
-      pat => return Err(Error::new(pat.span(), "expected a name")),
+    let field = self.fields.iter().find(|field| field.member == member)?;
+    Some((field, member.span()))
+  }
+
+  /// Compiles `expr`, whose value is a `ty`.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error as [`Compiler::compile`] does, or, with a hint, if `expr` has another type.
+  fn typed(&mut self, expr: &Expr, ty: Ty) -> Result<()> {
+    let found = self.compile(expr)?;
+    if found == ty {
+      return Ok(());
+    }
+    let hint = match ty {
+      Ty::Int => "`EXPR as u8` is `0` or `1`",
+      Ty::Bool => "Rust does not convert an integer to a `bool`: write `EXPR != 0`",
     };
-    let Some(syn::LocalInit { expr, diverge: None, .. }) = &local.init else {
-      return Err(Error::new(local.span(), "expected `let name = EXPR;`"));
+    Err(Error::new_spanned(
+      expr,
+      format!("expected {}, found {} ({hint})", ty.name(), found.name()),
+    ))
+  }
+
+  /// Compiles the block `{ let name = EXPR; .. EXPR }`, and returns its type.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if a statement is not `let name = EXPR;` or `let name: TYPE = EXPR;`, if the
+  /// block does not end with its value, or if an expression does not compile.
+  fn block(&mut self, block: &syn::Block) -> Result<Ty> {
+    let (root, visible) = (self.root, self.names.len());
+    let Some((last, statements)) = block.stmts.split_last() else {
+      return Err(Error::new(block.span(), "a block in a rule must end with its value"));
     };
-    let ty = compile(expr, fields, root, ops, scope)?;
-    if let Some(annotation) = annotation {
-      let named = match annotation {
-        Type::Path(path) if path.path.is_ident("u128") => Some(Ty::Int),
-        Type::Path(path) if path.path.is_ident("bool") => Some(Ty::Bool),
-        _ => None,
+    for statement in statements {
+      let syn::Stmt::Local(local) = statement else {
+        return Err(Error::new(statement.span(), "expected `let name = EXPR;`"));
       };
-      if named != Some(ty) {
+      // `name`, or `name: TYPE`.
+      let (name, annotation) = match &local.pat {
+        syn::Pat::Ident(pat) => (&pat.ident, None),
+        syn::Pat::Type(typed) => match &*typed.pat {
+          syn::Pat::Ident(pat) => (&pat.ident, Some(&*typed.ty)),
+          pat => return Err(Error::new(pat.span(), "expected a name")),
+        },
+        pat => return Err(Error::new(pat.span(), "expected a name")),
+      };
+      let Some(syn::LocalInit { expr, diverge: None, .. }) = &local.init else {
+        return Err(Error::new(local.span(), "expected `let name = EXPR;`"));
+      };
+      let ty = self.compile(expr)?;
+      if let Some(annotation) = annotation {
+        let named = if ty == Ty::Int { "u128" } else { "bool" };
+        if !matches!(annotation, Type::Path(path) if path.path.is_ident(named)) {
+          return Err(Error::new_spanned(
+            annotation,
+            format!("the values of a rule are `u128`s and `bool`s: this one is a `{named}`"),
+          ));
+        }
+      }
+      // What a `let` binds is computed, as in Rust, whether it is used or not.
+      let index = self.declare(name, ty)?;
+      let set = Operation::new(1, quote!(#root::layout::Op::Set(#index)));
+      self.ops.push(Operation { pushes: 0, ..set });
+    }
+    let syn::Stmt::Expr(value, None) = last else {
+      return Err(Error::new(last.span(), "a block ends with its value"));
+    };
+    let ty = self.compile(value)?;
+    self.names.truncate(visible);
+    Ok(ty)
+  }
+
+  /// Compiles the closure `|name| EXPR` of a `walk`, whose value is a `ty`, and returns the index
+  /// of its parameter and its expression.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if `closure` is not one, or if its expression does not compile, is not a
+  /// `ty`, or exceeds the limits of the evaluator.
+  fn closure(&mut self, closure: &Expr, ty: Ty) -> Result<(u8, Expression)> {
+    let (name, body) = match closure {
+      Expr::Closure(closure)
+        if closure.inputs.len() == 1
+          && let syn::Pat::Ident(pat) = &closure.inputs[0] =>
+      {
+        (&pat.ident, &closure.body)
+      }
+      _ => return Err(Error::new(closure.span(), "expected `|name| EXPR`")),
+    };
+    let (visible, outer) = (self.names.len(), std::mem::take(&mut self.ops));
+    let index = self.declare(name, Ty::Int)?;
+    self.walking += 1;
+    self.typed(body, ty)?;
+    self.walking -= 1;
+    self.names.truncate(visible);
+    let ops = std::mem::replace(&mut self.ops, outer);
+    Ok((index, Expression::new(&ops, body, self.root)?))
+  }
+
+  /// Compiles `expr`, and returns its type.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error at what Rust would not compile, or at what a rule does not compute.
+  fn compile(&mut self, expr: &Expr) -> Result<Ty> {
+    let root = self.root;
+    let op = quote!(#root::layout::Op);
+    Ok(match expr {
+      Expr::Paren(expr) => self.compile(&expr.expr)?,
+      Expr::Group(expr) => self.compile(&expr.expr)?,
+      // `as` to an unsigned integer: the bits that it has, as in Rust.
+      Expr::Cast(cast) => {
+        let mask = cast_mask(&cast.ty, &op)?;
+        // Of a constant: what Rust makes of it, `-1i8 as u8` or `'a' as u32`.
+        if !self.mentions(cast.expr.to_token_stream()) {
+          self.push(0, quote_spanned!(expr.span()=> #op::Lit(#op::constant(&(#expr)))));
+          return Ok(Ty::Int);
+        }
+        let ty = match self.field(&cast.expr) {
+          // A field, signed or not: its value as `as` converts it, a signed one sign-extended.
+          Some((field, span)) => {
+            let (ty, offset) = (&field.home, &field.offset);
+            self.push(0, located(quote!(#op::load_as::<#ty>(#offset)), span));
+            Ty::Int
+          }
+          None => self.compile(&cast.expr)?,
+        };
+        if let (Some(mask), Ty::Int) = (mask, ty) {
+          self.push(0, quote!(#op::Lit(#mask)));
+          self.push(2, quote!(#op::And));
+        }
+        Ty::Int
+      }
+      Expr::Lit(ExprLit { lit: Lit::Bool(lit), .. }) => {
+        let value = u128::from(lit.value);
+        self.push(0, quote!(#op::Lit(#value)));
+        Ty::Bool
+      }
+      Expr::Lit(ExprLit { lit, .. }) => {
+        let value = literal(lit)?;
+        self.push(0, quote!(#op::Lit(#value)));
+        Ty::Int
+      }
+      Expr::Unary(unary) if matches!(unary.op, UnOp::Neg(_)) => {
         return Err(Error::new_spanned(
-          annotation,
-          format!(
-            "the values of a rule are `u128`s and `bool`s: this one is a `{}`",
-            if ty == Ty::Int { "u128" } else { "bool" }
-          ),
+          unary,
+          "a rule computes on unsigned integers: there is no negative number",
         ));
       }
-    }
-    // What a `let` binds is computed, as in Rust, whether it is used or not.
-    let index = scope.declare(name, ty)?;
-    ops.push(quote!(#op::Set(#index)));
+      // `!`: bitwise on an integer, logical on a `bool`.
+      Expr::Unary(unary) if matches!(unary.op, UnOp::Not(_)) => {
+        let ty = self.compile(&unary.expr)?;
+        match ty {
+          Ty::Int => {
+            self.push(0, quote!(#op::Lit(0xffff_ffff_ffff_ffff_ffff_ffff_ffff_ffff)));
+            self.push(2, quote!(#op::Xor));
+          }
+          Ty::Bool => self.push(1, quote!(#op::Not)),
+        }
+        ty
+      }
+      Expr::Block(block) => self.block(&block.block)?,
+      // `if COND { EXPR } else { EXPR }`
+      Expr::If(branch) => {
+        let Some((_, otherwise)) = &branch.else_branch else {
+          return Err(Error::new(branch.span(), "an `if` in a rule needs an `else`"));
+        };
+        self.typed(&branch.cond, Ty::Bool)?;
+        // Only the branch that is taken is computed: `Then` skips the first one and its `Else`,
+        // `Else` the second one.
+        let start = self.ops.len();
+        let ty = self.block(&branch.then_branch)?;
+        let middle = self.ops.len();
+        self.typed(otherwise, ty)?;
+        let (first, second) = (part(middle - start + 1), part(self.ops.len() - middle));
+        // The value of the first branch stays below that of the second: see `layout::check_ops`.
+        let skip = Operation::new(0, quote!(#op::Else(#second)));
+        self.ops.insert(middle, Operation { pushes: 0, ..skip });
+        self.ops.insert(start, Operation::new(1, quote!(#op::Then(#first))));
+        self.push(3, quote!(#op::Select));
+        ty
+      }
+      // A variable.
+      Expr::Path(path)
+        if let Some((index, ty)) = path.path.get_ident().and_then(|name| self.variable(name)) =>
+      {
+        self.push(0, quote!(#op::Get(#index)));
+        ty
+      }
+      // A field, where it is named: if it is not an integer, the error is there.
+      Expr::Path(_) | Expr::Field(_) if let Some((field, span)) = self.field(expr) => {
+        let (ty, offset) = (&field.home, &field.offset);
+        self.push(0, located(quote!(#op::load::<#ty>(#offset)), span));
+        Ty::Int
+      }
+      Expr::Field(field) if is_self(&field.base) => {
+        return Err(Error::new(field.member.span(), "no such field"));
+      }
+      Expr::Binary(binary) => {
+        // The name of the operation, the type of its operands (`None` for either type, if both are
+        // the same), and whether it compares them.
+        let (name, operands, compares) = match binary.op {
+          BinOp::Add(_) => ("Add", Some(Ty::Int), false),
+          BinOp::Sub(_) => ("Sub", Some(Ty::Int), false),
+          BinOp::Mul(_) => ("Mul", Some(Ty::Int), false),
+          BinOp::Div(_) => ("Div", Some(Ty::Int), false),
+          BinOp::Rem(_) => ("Rem", Some(Ty::Int), false),
+          BinOp::Shl(_) => ("Shl", Some(Ty::Int), false),
+          BinOp::Shr(_) => ("Shr", Some(Ty::Int), false),
+          BinOp::BitAnd(_) => ("And", None, false),
+          BinOp::BitOr(_) => ("Or", None, false),
+          BinOp::BitXor(_) => ("Xor", None, false),
+          BinOp::Eq(_) => ("Eq", None, true),
+          BinOp::Ne(_) => ("Ne", None, true),
+          BinOp::Lt(_) => ("Lt", None, true),
+          BinOp::Le(_) => ("Le", None, true),
+          BinOp::Gt(_) => ("Gt", None, true),
+          BinOp::Ge(_) => ("Ge", None, true),
+          BinOp::And(_) => ("Both", Some(Ty::Bool), false),
+          BinOp::Or(_) => ("Either", Some(Ty::Bool), false),
+          _ => return Err(Error::new(binary.op.span(), "unsupported operator")),
+        };
+        let ty = match operands {
+          Some(ty) => {
+            self.typed(&binary.left, ty)?;
+            ty
+          }
+          None => self.compile(&binary.left)?,
+        };
+        let start = self.ops.len();
+        self.typed(&binary.right, ty)?;
+        // The right side of `&&` and `||` is only computed if the left one does not decide.
+        if operands == Some(Ty::Bool) {
+          let either = matches!(binary.op, BinOp::Or(_));
+          let len = part(self.ops.len() - start + 1);
+          let shortcut = quote!(#op::Shortcut { either: #either, len: #len });
+          self.ops.insert(start, Operation::new(1, shortcut));
+        }
+        let name = Ident::new(name, binary.op.span());
+        self.push(2, quote!(#op::#name));
+        if compares { Ty::Bool } else { ty }
+      }
+      // `size_of_val(self)`
+      Expr::Call(call)
+        if call.args.len() == 1
+          && matches!(&*call.func, Expr::Path(path)
+            if path.path.segments.last().is_some_and(|segment| segment.ident == "size_of_val"))
+          && is_self(&call.args[0]) =>
+      {
+        if self.sizing {
+          return Err(Error::new_spanned(
+            call,
+            "a size or a length cannot be computed from `size_of_val(self)`, which it defines",
+          ));
+        }
+        self.push(0, quote!(#op::Size));
+        Ty::Int
+      }
+      // `crc32(start, end)`, `sum16(start, end)`, `adler32(start, end)`...: over the bytes of the
+      // value; a CRC can take a range as zeros.
+      Expr::Call(call) if let Some(checksum) = checksum(call, &op, root) => {
+        for arg in &call.args {
+          self.typed(arg, Ty::Int)?;
+        }
+        self.push(call.args.len(), checksum?);
+        Ty::Int
+      }
+      // `le(offset, size)` and `be(offset, size)`: an unsigned integer, anywhere in the value.
+      Expr::Call(call) if call.args.len() == 2 && (is_call(call, "le") || is_call(call, "be")) => {
+        let (offset, size) = (&call.args[0], &call.args[1]);
+        self.typed(offset, Ty::Int)?;
+        // A constant is checked by `Op::at`, a literal here, where it is written.
+        if let Expr::Lit(ExprLit { lit: Lit::Int(int), .. }) = size
+          && !matches!(int.base10_parse::<u8>(), Ok(1..=16))
+        {
+          return Err(Error::new_spanned(size, READ_SIZE));
+        }
+        let endian = if is_call(call, "be") { quote!(Big) } else { quote!(Little) };
+        let read =
+          quote!(#op::at((#size) as ::core::primitive::usize, #root::layout::Endian::#endian));
+        self.push(1, located(read, size.span()));
+        Ty::Int
+      }
+      // `matches(DFA, start, end)`: whether an automaton accepts the bytes.
+      Expr::Call(call) if call.args.len() == 3 && is_call(call, "matches") => {
+        self.typed(&call.args[1], Ty::Int)?;
+        self.typed(&call.args[2], Ty::Int)?;
+        let dfa = &call.args[0];
+        self.push(2, located(quote!(#op::matches(#dfa)), dfa.span()));
+        Ty::Bool
+      }
+      // `leb128(offset)`, `quic_len(offset)`...: a variable-length integer, or its length.
+      Expr::Call(call)
+        if call.args.len() == 1
+          && let Some((form, length)) = varint(call) =>
+      {
+        self.typed(&call.args[0], Ty::Int)?;
+        let form = Ident::new(form, call.func.span());
+        self.push(1, quote!(#op::Varint { form: #root::layout::Varint::#form, length: #length }));
+        Ty::Int
+      }
+      // `walk(START, |at| COND, |at| NEXT)`: `START`, replaced by `NEXT` for as long as `COND`.
+      Expr::Call(call) if call.args.len() == 3 && is_call(call, "walk") => {
+        if self.walking >= MAX_WALKS {
+          return Err(Error::new_spanned(
+            call,
+            format!(
+              "walks are nested {} deep here, and at most {MAX_WALKS}: the validation applies \
+               their expressions in functions of their own",
+              self.walking + 1
+            ),
+          ));
+        }
+        self.typed(&call.args[0], Ty::Int)?;
+        let (_, cond) = self.closure(&call.args[1], Ty::Bool)?;
+        let (var, next) = self.closure(&call.args[2], Ty::Int)?;
+        let (cond_ops, next_ops) = (cond.ops, next.ops);
+        let walk = quote!(#op::Walk {
+          var: #var,
+          cond: const { #cond_ops },
+          next: const { #next_ops },
+        });
+        let steps = Some((cond.steps, next.steps));
+        self.ops.push(Operation { walk: steps, ..Operation::new(1, walk) });
+        Ty::Int
+      }
+      // Anything else must be a constant, which Rust computes.
+      expr => {
+        self.constant(expr)?;
+        self.push(0, quote_spanned!(expr.span()=> #op::Lit(#op::constant(&(#expr)))));
+        Ty::Int
+      }
+    })
   }
-  let syn::Stmt::Expr(value, None) = last else {
-    return Err(Error::new(last.span(), "a block ends with its value"));
-  };
-  let ty = compile(value, fields, root, ops, scope)?;
-  scope.names.truncate(visible);
-  Ok(ty)
+
+  /// Returns whether `tokens` name a field or a variable of the expression, or `self`, which a
+  /// constant cannot name.
+  fn mentions(&self, tokens: TokenStream) -> bool {
+    // After `.` or `::`, a name is a field or an item of something else.
+    let mut qualified = false;
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(token) = tokens.next() {
+      match token {
+        TokenTree::Ident(ident) if !qualified => {
+          // `self::` starts the path of an item of this module, such as `self::f(3)`, not the
+          // value.
+          let path =
+            matches!(tokens.peek(), Some(TokenTree::Punct(punct)) if punct.as_char() == ':');
+          if (ident == "self" && !path)
+            || self.variable(&ident).is_some()
+            || self.fields.iter().any(|field| field.member == Member::Named(ident.clone()))
+          {
+            return true;
+          }
+        }
+        TokenTree::Group(group) if self.mentions(group.stream()) => return true,
+        TokenTree::Punct(punct) if matches!(punct.as_char(), '.' | ':') => {
+          qualified = true;
+          continue;
+        }
+        _ => {}
+      }
+      qualified = false;
+    }
+    false
+  }
+
+  /// Checks that `expr`, which is not something that a rule computes, is a constant.
+  ///
+  /// Rust computes a constant, which must be an unsigned integer. A macro (`offset_of!(Self,
+  /// field)`) is one.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error, which says what a rule computes, if `expr` names a field, a variable or
+  /// `self`, or if it calls a function by its name alone: a function of rules with the wrong number
+  /// of arguments, or another function.
+  fn constant(&self, expr: &Expr) -> Result<()> {
+    let error = |message: String| Err(Error::new_spanned(expr, message));
+    let bytes = "read its bytes with `le(offset, size)` or `be(offset, size)`";
+    let computes = format!("it computes with operators, `if`, `let`, and {FUNCTIONS}");
+    match expr {
+      Expr::Macro(_) => Ok(()),
+      Expr::Call(call) if is_crc(call) => error(
+        "`crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>` takes 2 arguments, or 4 (the last two a range \
+         taken as zeros)"
+          .into(),
+      ),
+      // A function of rules is called by its name alone.
+      Expr::Call(call)
+        if let Expr::Path(path) = &*call.func
+          && let Some(name) = path.path.get_ident() =>
+      {
+        if let Some((_, arity)) = ARITIES.iter().find(|(function, _)| name == function) {
+          let more = if name == "crc32" { " (or 4)" } else { "" };
+          return error(format!("`{name}` takes {arity} arguments{more}"));
+        }
+        error(format!(
+          "`{name}` is not a function of rules, which are {FUNCTIONS}; a constant can be computed \
+           by a `const fn` named by its path (`self::{name}(..)`)"
+        ))
+      }
+      _ if !self.mentions(expr.to_token_stream()) => Ok(()),
+      Expr::Path(_) => error("`self` is only `size_of_val(self)` in a rule".into()),
+      Expr::Index(_) => error(format!(
+        "a rule reads the integer fields of its struct, not the elements of an array: {bytes}"
+      )),
+      Expr::Field(_) => error(format!(
+        "a rule reads the integer fields of its struct, not the fields of a field: {bytes}"
+      )),
+      Expr::MethodCall(_) => error(format!("a rule cannot call methods: {computes}")),
+      Expr::Call(_) => error(format!("a rule cannot call this function: {computes}")),
+      _ => error(format!("not something that a rule computes: {computes}")),
+    }
+  }
 }
 
 /// Returns the number of operations in a branch of an expression that may not be computed, as an
@@ -1282,304 +1639,6 @@ fn compile_block(
 /// [`MAX_OPS`] operations, which [`limits`] reports with the numbers before any operation is used.
 fn part(len: usize) -> u16 {
   u16::try_from(len).unwrap_or(u16::MAX)
-}
-
-/// Compiles `expr` to the operations of a postfix expression, and returns its type.
-///
-/// # Errors
-///
-/// Returns an error at what Rust would not compile, or at what a rule does not compute.
-fn compile(
-  expr: &Expr,
-  fields: &[FieldInfo],
-  root: &TokenStream,
-  ops: &mut Vec<TokenStream>,
-  scope: &mut Scope,
-) -> Result<Ty> {
-  let op = quote!(#root::layout::Op);
-  // A field, where it is named: if it is not an integer, the error is there.
-  let load = |member: &Member, span: Span, ops: &mut Vec<TokenStream>| {
-    let field = fields.iter().find(|field| &field.member == member)?;
-    let (ty, offset) = (&field.home, &field.offset);
-    ops.push(located(quote!(#op::load::<#ty>(#offset)), span));
-    Some(())
-  };
-  // An integer, of what `expr` holds.
-  let int = |expr: &Expr, ops: &mut Vec<TokenStream>, scope: &mut Scope| {
-    let ty = compile(expr, fields, root, ops, scope)?;
-    expect(ty, Ty::Int, expr)
-  };
-  Ok(match expr {
-    Expr::Paren(expr) => compile(&expr.expr, fields, root, ops, scope)?,
-    Expr::Group(expr) => compile(&expr.expr, fields, root, ops, scope)?,
-    // `as` to an unsigned integer: the bits that it has, as in Rust.
-    Expr::Cast(cast) => {
-      let mask = cast_mask(&cast.ty, &op)?;
-      // Of a constant: what Rust makes of it, `-1i8 as u8` or `'a' as u32`.
-      if !mentions(cast.expr.to_token_stream(), fields, scope) {
-        ops.push(quote_spanned!(expr.span()=> #op::Lit(#op::constant(&(#expr)))));
-        return Ok(Ty::Int);
-      }
-      let ty = match named_field(&cast.expr, fields, scope) {
-        // A field, signed or not: its value as `as` converts it, a signed one sign-extended.
-        Some((field, span)) => {
-          let (ty, offset) = (&field.home, &field.offset);
-          ops.push(located(quote!(#op::load_as::<#ty>(#offset)), span));
-          Ty::Int
-        }
-        None => compile(&cast.expr, fields, root, ops, scope)?,
-      };
-      if let (Some(mask), Ty::Int) = (mask, ty) {
-        ops.push(quote!(#op::Lit(#mask)));
-        ops.push(quote!(#op::And));
-      }
-      Ty::Int
-    }
-    Expr::Lit(ExprLit { lit: Lit::Bool(lit), .. }) => {
-      let value = u128::from(lit.value);
-      ops.push(quote!(#op::Lit(#value)));
-      Ty::Bool
-    }
-    Expr::Lit(ExprLit { lit, .. }) => {
-      let value = literal(lit)?;
-      ops.push(quote!(#op::Lit(#value)));
-      Ty::Int
-    }
-    Expr::Unary(unary) if matches!(unary.op, UnOp::Neg(_)) => {
-      return Err(Error::new_spanned(
-        unary,
-        "a rule computes on unsigned integers: there is no negative number",
-      ));
-    }
-    Expr::Block(block) => compile_block(&block.block, fields, root, ops, scope)?,
-    // `if COND { EXPR } else { EXPR }`
-    Expr::If(branch) => {
-      let Some((_, otherwise)) = &branch.else_branch else {
-        return Err(Error::new(branch.span(), "an `if` in a rule needs an `else`"));
-      };
-      let cond = compile(&branch.cond, fields, root, ops, scope)?;
-      expect(cond, Ty::Bool, &branch.cond)?;
-      // Only the branch that is taken is computed: `Then` skips the first one and its `Else`,
-      // `Else` the second one.
-      let start = ops.len();
-      let then = compile_block(&branch.then_branch, fields, root, ops, scope)?;
-      let middle = ops.len();
-      let other = compile(otherwise, fields, root, ops, scope)?;
-      expect(other, then, otherwise)?;
-      let (first, second) = (part(middle - start + 1), part(ops.len() - middle));
-      ops.insert(middle, quote!(#op::Else(#second)));
-      ops.insert(start, quote!(#op::Then(#first)));
-      ops.push(quote!(#op::Select));
-      then
-    }
-    // A variable.
-    Expr::Path(path) if path.path.get_ident().is_some_and(|ident| scope.get(ident).is_some()) => {
-      let Some((index, ty)) = path.path.get_ident().and_then(|ident| scope.get(ident)) else {
-        unreachable!()
-      };
-      ops.push(quote!(#op::Get(#index)));
-      ty
-    }
-    Expr::Path(path)
-      if path
-        .path
-        .get_ident()
-        .is_some_and(|ident| load(&Member::Named(ident.clone()), ident.span(), ops).is_some()) =>
-    {
-      Ty::Int
-    }
-    Expr::Field(field) if is_self(&field.base) => {
-      load(&field.member, field.span(), ops)
-        .ok_or_else(|| Error::new(field.member.span(), "no such field"))?;
-      Ty::Int
-    }
-    // `!`: bitwise on an integer, logical on a `bool`.
-    Expr::Unary(unary) if matches!(unary.op, UnOp::Not(_)) => {
-      let ty = compile(&unary.expr, fields, root, ops, scope)?;
-      match ty {
-        Ty::Int => {
-          ops.push(quote!(#op::Lit(0xffff_ffff_ffff_ffff_ffff_ffff_ffff_ffff)));
-          ops.push(quote!(#op::Xor));
-        }
-        Ty::Bool => ops.push(quote!(#op::Not)),
-      }
-      ty
-    }
-    Expr::Binary(binary) => {
-      // The name of the operation, the type of its operands (`None` for either type, if both are
-      // the same), and whether it compares them.
-      let (name, operands, compares) = match binary.op {
-        BinOp::Add(_) => ("Add", Some(Ty::Int), false),
-        BinOp::Sub(_) => ("Sub", Some(Ty::Int), false),
-        BinOp::Mul(_) => ("Mul", Some(Ty::Int), false),
-        BinOp::Div(_) => ("Div", Some(Ty::Int), false),
-        BinOp::Rem(_) => ("Rem", Some(Ty::Int), false),
-        BinOp::Shl(_) => ("Shl", Some(Ty::Int), false),
-        BinOp::Shr(_) => ("Shr", Some(Ty::Int), false),
-        BinOp::BitAnd(_) => ("And", None, false),
-        BinOp::BitOr(_) => ("Or", None, false),
-        BinOp::BitXor(_) => ("Xor", None, false),
-        BinOp::Eq(_) => ("Eq", None, true),
-        BinOp::Ne(_) => ("Ne", None, true),
-        BinOp::Lt(_) => ("Lt", None, true),
-        BinOp::Le(_) => ("Le", None, true),
-        BinOp::Gt(_) => ("Gt", None, true),
-        BinOp::Ge(_) => ("Ge", None, true),
-        BinOp::And(_) => ("Both", Some(Ty::Bool), false),
-        BinOp::Or(_) => ("Either", Some(Ty::Bool), false),
-        _ => return Err(Error::new(binary.op.span(), "unsupported operator")),
-      };
-      let left = compile(&binary.left, fields, root, ops, scope)?;
-      if let Some(ty) = operands {
-        expect(left, ty, &binary.left)?;
-      }
-      let start = ops.len();
-      let right = compile(&binary.right, fields, root, ops, scope)?;
-      expect(right, left, &binary.right)?;
-      // The right side of `&&` and `||` is only computed if the left one does not decide.
-      if let BinOp::And(_) | BinOp::Or(_) = binary.op {
-        let (either, len) = (matches!(binary.op, BinOp::Or(_)), part(ops.len() - start + 1));
-        ops.insert(start, quote!(#op::Shortcut { either: #either, len: #len }));
-      }
-      let name = Ident::new(name, binary.op.span());
-      ops.push(quote!(#op::#name));
-      if compares { Ty::Bool } else { left }
-    }
-    // `size_of_val(self)`
-    Expr::Call(call)
-      if call.args.len() == 1
-        && matches!(&*call.func, Expr::Path(path)
-          if path.path.segments.last().is_some_and(|segment| segment.ident == "size_of_val"))
-        && is_self(&call.args[0]) =>
-    {
-      if scope.sizing {
-        return Err(Error::new_spanned(
-          call,
-          "a size or a length cannot be computed from `size_of_val(self)`, which it defines",
-        ));
-      }
-      ops.push(quote!(#op::Size));
-      Ty::Int
-    }
-    // `crc32(start, end)`, `sum16(start, end)`, `adler32(start, end)`...: over the bytes of the
-    // value; a CRC can take a range as zeros.
-    Expr::Call(call) if checksum(call, &op, root).is_some() => {
-      let Some(checksum) = checksum(call, &op, root) else { unreachable!() };
-      for arg in &call.args {
-        int(arg, ops, scope)?;
-      }
-      ops.push(checksum?);
-      Ty::Int
-    }
-    // `le(offset, size)` and `be(offset, size)`: an unsigned integer, anywhere in the value.
-    Expr::Call(call) if call.args.len() == 2 && (is_call(call, "le") || is_call(call, "be")) => {
-      let (size, endian) = (&call.args[1], if is_call(call, "be") { "Big" } else { "Little" });
-      let endian = format_ident!("{endian}");
-      int(&call.args[0], ops, scope)?;
-      // A constant is checked by `Op::at`, a literal here, where it is written.
-      if let Expr::Lit(ExprLit { lit: Lit::Int(int), .. }) = size
-        && !matches!(int.base10_parse::<u8>(), Ok(1..=16))
-      {
-        return Err(Error::new_spanned(size, READ_SIZE));
-      }
-      let endian = quote!(#root::layout::Endian::#endian);
-      ops.push(located(quote!(#op::at((#size) as ::core::primitive::usize, #endian)), size.span()));
-      Ty::Int
-    }
-    // `matches(DFA, start, end)`: whether an automaton accepts the bytes.
-    Expr::Call(call) if call.args.len() == 3 && is_call(call, "matches") => {
-      int(&call.args[1], ops, scope)?;
-      int(&call.args[2], ops, scope)?;
-      let dfa = &call.args[0];
-      ops.push(located(quote!(#op::matches(#dfa)), dfa.span()));
-      Ty::Bool
-    }
-    // `leb128(offset)`, `quic_len(offset)`...: a variable-length integer, or its length.
-    Expr::Call(call) if call.args.len() == 1 && varint(call).is_some() => {
-      let Some((form, length)) = varint(call) else { unreachable!() };
-      int(&call.args[0], ops, scope)?;
-      let form = Ident::new(form, call.func.span());
-      ops.push(quote!(#op::Varint { form: #root::layout::Varint::#form, length: #length }));
-      Ty::Int
-    }
-    // `walk(START, |at| COND, |at| NEXT)`: `START`, replaced by `NEXT` for as long as `COND`.
-    Expr::Call(call) if call.args.len() == 3 && is_call(call, "walk") => {
-      if scope.walking >= MAX_WALKS {
-        return Err(Error::new_spanned(
-          call,
-          format!(
-            "walks are nested {} deep here, and at most {MAX_WALKS}: the validation applies their \
-             expressions in functions of their own",
-            scope.walking + 1
-          ),
-        ));
-      }
-      int(&call.args[0], ops, scope)?;
-      let (mut var, mut programs, mut types) = (0, vec![], vec![]);
-      for (closure, ty) in [(&call.args[1], Ty::Bool), (&call.args[2], Ty::Int)] {
-        let parameter = match closure {
-          Expr::Closure(closure) if closure.inputs.len() == 1 => match &closure.inputs[0] {
-            syn::Pat::Ident(pat) => Some((&pat.ident, &closure.body)),
-            _ => None,
-          },
-          _ => None,
-        };
-        let Some((name, body)) = parameter else {
-          return Err(Error::new(closure.span(), "expected `|name| EXPR`"));
-        };
-        let (visible, mut program) = (scope.names.len(), vec![]);
-        var = scope.declare(name, Ty::Int)?;
-        // The walks of this expression are its own.
-        let outer = std::mem::take(&mut scope.walks);
-        scope.walking += 1;
-        let compiled = compile(body, fields, root, &mut program, scope);
-        scope.walking -= 1;
-        let inner = std::mem::replace(&mut scope.walks, outer);
-        scope.names.truncate(visible);
-        expect(compiled?, ty, body)?;
-        limits(&program, body)?;
-        types.push(steps(&program, inner, root));
-        programs.push(program);
-      }
-      let (cond, next) = (&programs[0], &programs[1]);
-      scope.walks.push((types[0].clone(), types[1].clone()));
-      ops.push(quote!(#op::Walk {
-        var: #var,
-        cond: const { &[#(#cond),*] },
-        next: const { &[#(#next),*] },
-      }));
-      Ty::Int
-    }
-    // Anything else must be a constant, which Rust computes.
-    expr => {
-      constant(expr, fields, scope)?;
-      ops.push(quote_spanned!(expr.span()=> #op::Lit(#op::constant(&(#expr)))));
-      Ty::Int
-    }
-  })
-}
-
-/// Returns the field that `expr` names, alone or in parentheses, and where it names it: `name`,
-/// unless a variable of `scope` has that name, or `self.name`.
-fn named_field<'f, 'a>(
-  expr: &Expr,
-  fields: &'f [FieldInfo<'a>],
-  scope: &Scope,
-) -> Option<(&'f FieldInfo<'a>, Span)> {
-  match expr {
-    Expr::Paren(inner) => named_field(&inner.expr, fields, scope),
-    Expr::Group(inner) => named_field(&inner.expr, fields, scope),
-    Expr::Path(path) => {
-      let ident = path.path.get_ident().filter(|ident| scope.get(ident).is_none())?;
-      let member = Member::Named(ident.clone());
-      fields.iter().find(|field| field.member == member).map(|field| (field, ident.span()))
-    }
-    Expr::Field(field) if is_self(&field.base) => fields
-      .iter()
-      .find(|found| found.member == field.member)
-      .map(|found| (found, field.member.span())),
-    _ => None,
-  }
 }
 
 /// The functions that a rule can call, as messages name them.
@@ -1619,58 +1678,51 @@ fn checksum(
   root: &TokenStream,
 ) -> Option<Result<TokenStream>> {
   let layout = quote!(#root::layout);
-  let zeros = call.args.len() == 4;
-  if call.args.len() == 2 || zeros {
-    if is_call(call, "crc32") {
-      return Some(Ok(if zeros {
-        quote!(#op::CrcZeros(const { &#layout::Crc::CRC32 }))
-      } else {
-        quote!(#op::Crc32)
-      }));
-    }
-    // `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(..)`
-    if let Expr::Path(path) = &*call.func
-      && path.qself.is_none()
-      && path.path.segments.len() == 1
-      && path.path.segments[0].ident == "crc"
-    {
-      let syn::PathArguments::AngleBracketed(arguments) = &path.path.segments[0].arguments else {
-        return Some(Err(Error::new_spanned(
-          path,
-          "a CRC has parameters: `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`",
-        )));
-      };
-      if arguments.args.len() != 5 {
-        return Some(Err(Error::new_spanned(
-          arguments,
-          "a CRC has 5 parameters: `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`",
-        )));
-      }
-      let parameters = arguments.args.iter();
-      let variant = if zeros { quote!(CrcZeros) } else { quote!(Crc) };
-      // An error of the parameters is at the call.
-      let crc = located(quote!(#layout::Crc::new(#(#parameters),*)), call.span());
-      return Some(Ok(quote!(#op::#variant(const { &#crc }))));
-    }
+  let zeros = match call.args.len() {
+    2 => false,
+    4 => true,
+    _ => return None,
+  };
+  if is_call(call, "crc32") {
+    return Some(Ok(if zeros {
+      quote!(#op::CrcZeros(const { &#layout::Crc::CRC32 }))
+    } else {
+      quote!(#op::Crc32)
+    }));
   }
-  if call.args.len() == 2 {
-    let checksum = [
-      ("sum16", None),
-      ("sum", Some("Sum")),
-      ("fletcher16", Some("Fletcher16")),
-      ("adler32", Some("Adler32")),
-    ]
+  // `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(..)`
+  if let Expr::Path(path) = &*call.func
+    && is_crc(call)
+  {
+    let syn::PathArguments::AngleBracketed(arguments) = &path.path.segments[0].arguments else {
+      return Some(Err(Error::new_spanned(
+        path,
+        "a CRC has parameters: `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`",
+      )));
+    };
+    if arguments.args.len() != 5 {
+      return Some(Err(Error::new_spanned(
+        arguments,
+        "a CRC has 5 parameters: `crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>(start, end)`",
+      )));
+    }
+    let parameters = arguments.args.iter();
+    let variant = if zeros { quote!(CrcZeros) } else { quote!(Crc) };
+    // An error of the parameters is at the call.
+    let crc = located(quote!(#layout::Crc::new(#(#parameters),*)), call.span());
+    return Some(Ok(quote!(#op::#variant(const { &#crc }))));
+  }
+  if zeros {
+    return None;
+  }
+  if is_call(call, "sum16") {
+    return Some(Ok(quote!(#op::Sum16)));
+  }
+  let (_, checksum) = [("sum", "Sum"), ("fletcher16", "Fletcher16"), ("adler32", "Adler32")]
     .into_iter()
     .find(|(name, _)| is_call(call, name))?;
-    return Some(Ok(checksum.1.map_or_else(
-      || quote!(#op::Sum16),
-      |name| {
-        let name = Ident::new(name, call.func.span());
-        quote!(#op::Checksum(#layout::Checksum::#name))
-      },
-    )));
-  }
-  None
+  let checksum = Ident::new(checksum, call.func.span());
+  Some(Ok(quote!(#op::Checksum(#layout::Checksum::#checksum))))
 }
 
 /// Returns the form of the variable-length integer that `call` reads, and whether `call` reads
@@ -1721,94 +1773,6 @@ fn literal(lit: &Lit) -> Result<TokenStream> {
       format!("{unsigned}: a `char` is not one (write `b'a'`, or `'a' as u32`)"),
     )),
     _ => Err(Error::new(lit.span(), format!("{unsigned}: this literal is not one"))),
-  }
-}
-
-/// Returns whether `tokens` name a field or a variable of the expression, or `self`, which a
-/// constant cannot name.
-fn mentions(tokens: TokenStream, fields: &[FieldInfo], scope: &Scope) -> bool {
-  // After `.` or `::`, a name is a field or an item of something else.
-  let mut qualified = false;
-  let mut tokens = tokens.into_iter().peekable();
-  while let Some(token) = tokens.next() {
-    match token {
-      proc_macro2::TokenTree::Ident(ident) => {
-        // `self::` starts the path of an item of this module, such as `self::f(3)`, not the value.
-        let path = matches!(tokens.peek(), Some(proc_macro2::TokenTree::Punct(punct)) if punct.as_char() == ':');
-        let named = (ident == "self" && !path)
-          || scope.get(&ident).is_some()
-          || fields.iter().any(|field| field.member == Member::Named(ident.clone()));
-        if named && !qualified {
-          return true;
-        }
-        qualified = false;
-      }
-      proc_macro2::TokenTree::Punct(punct) => {
-        qualified = matches!(punct.as_char(), '.' | ':');
-      }
-      proc_macro2::TokenTree::Group(group) => {
-        if mentions(group.stream(), fields, scope) {
-          return true;
-        }
-        qualified = false;
-      }
-      proc_macro2::TokenTree::Literal(_) => qualified = false,
-    }
-  }
-  false
-}
-
-/// Checks that `expr`, which is not something that a rule computes, is a constant.
-///
-/// Rust computes a constant, which must be an unsigned integer. A macro (`offset_of!(Self,
-/// field)`) is one.
-///
-/// # Errors
-///
-/// Returns an error, which says what a rule computes, if `expr` names a field, a variable or
-/// `self`, or if it calls a function by its name alone: a function of rules with the wrong number
-/// of arguments, or another function.
-fn constant(expr: &Expr, fields: &[FieldInfo], scope: &Scope) -> Result<()> {
-  let error = |message: String| Err(Error::new_spanned(expr, message));
-  let bytes = "read its bytes with `le(offset, size)` or `be(offset, size)`";
-  match expr {
-    Expr::Macro(_) => Ok(()),
-    Expr::Call(call) if is_crc(call) => error(
-      "`crc::<WIDTH, POLY, INIT, REFLECT, XOROUT>` takes 2 arguments, or 4 (the last two a range \
-       taken as zeros)"
-        .into(),
-    ),
-    // A function of rules is called by its name alone.
-    Expr::Call(call) if matches!(&*call.func, Expr::Path(path) if path.path.get_ident().is_some()) =>
-    {
-      let name = call.func.to_token_stream();
-      if let Some((_, arity)) = ARITIES.iter().find(|(f, _)| is_call(call, f)) {
-        let more = if is_call(call, "crc32") { " (or 4)" } else { "" };
-        return error(format!("`{name}` takes {arity} arguments{more}"));
-      }
-      error(format!(
-        "`{name}` is not a function of rules, which are {FUNCTIONS}; a constant can be computed \
-         by a `const fn` named by its path (`self::{name}(..)`)"
-      ))
-    }
-    _ if !mentions(expr.to_token_stream(), fields, scope) => Ok(()),
-    Expr::Path(_) => error("`self` is only `size_of_val(self)` in a rule".into()),
-    Expr::Index(_) => error(format!(
-      "a rule reads the integer fields of its struct, not the elements of an array: {bytes}"
-    )),
-    Expr::Field(_) => error(format!(
-      "a rule reads the integer fields of its struct, not the fields of a field: {bytes}"
-    )),
-    Expr::MethodCall(_) => error(format!(
-      "a rule cannot call methods: it computes with operators, `if`, `let`, and {FUNCTIONS}"
-    )),
-    Expr::Call(_) => error(format!(
-      "a rule cannot call this function: it computes with operators, `if`, `let`, and {FUNCTIONS}"
-    )),
-    _ => error(format!(
-      "not something that a rule computes: it computes with operators, `if`, `let`, and \
-       {FUNCTIONS}"
-    )),
   }
 }
 
@@ -1965,6 +1929,19 @@ struct Expression {
   steps: TokenStream,
 }
 
+impl Expression {
+  /// Returns the expression of the operations `ops`, which `spanned` is.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if they exceed the limits of the evaluator ([`limits`]).
+  fn new(ops: &[Operation], spanned: &impl ToTokens, root: &TokenStream) -> Result<Self> {
+    limits(ops, spanned)?;
+    let tokens = ops.iter().map(|op| &op.tokens);
+    Ok(Self { ops: quote!(&[#(#tokens),*]), steps: steps(ops, root) })
+  }
+}
+
 /// Compiles an expression whose value is a `ty`.
 ///
 /// With `sizing`, the expression is a size or a length, which `size_of_val(self)` cannot be in.
@@ -1980,30 +1957,19 @@ fn expression(
   fields: &[FieldInfo],
   root: &TokenStream,
 ) -> Result<Expression> {
-  let (mut ops, mut scope) = (vec![], Scope { sizing, ..Scope::default() });
-  let found = compile(expr, fields, root, &mut ops, &mut scope)?;
-  expect(found, ty, expr)?;
-  limits(&ops, expr)?;
-  let steps = steps(&ops, std::mem::take(&mut scope.walks), root);
-  Ok(Expression { ops: quote!(&[#(#ops),*]), steps })
+  let mut compiler = Compiler { fields, root, ops: vec![], names: vec![], walking: 0, sizing };
+  compiler.typed(expr, ty)?;
+  Expression::new(&compiler.ops, expr, root)
 }
 
 /// Returns the operations `ops` as a type: a balanced tree (`puns::steps::Two`) whose leaves are
 /// the operations.
 ///
 /// Each leaf is `One<INDEX>`, or `Walk<INDEX, COND, NEXT>` for a walk, where `COND` and `NEXT` are
-/// its expressions as types. `walks` holds them, in the order of the walks of `ops`. The
-/// validation applies each operation in an instance of its own, down this tree. The tree is
-/// balanced, so the recursion is as deep as the logarithm of the number of operations.
-///
-/// # Panics
-///
-/// Panics if `walks` has fewer entries than `ops` has walks.
-fn steps(
-  ops: &[TokenStream],
-  walks: Vec<(TokenStream, TokenStream)>,
-  root: &TokenStream,
-) -> TokenStream {
+/// its expressions as types. The validation applies each operation in an instance of its own, down
+/// this tree. The tree is balanced, so the recursion is as deep as the logarithm of the number of
+/// operations.
+fn steps(ops: &[Operation], root: &TokenStream) -> TokenStream {
   fn tree(leaves: &[TokenStream], root: &TokenStream) -> TokenStream {
     match leaves {
       [] => quote!(()),
@@ -2015,20 +1981,13 @@ fn steps(
       }
     }
   }
-  let mut walks = walks.into_iter();
-  let leaves = ops
-    .iter()
-    .enumerate()
-    .map(|(index, op)| {
-      if op_name(op).as_deref() == Some("Walk") {
-        let (cond, next) = walks.next().expect("a walk and its expressions");
-        quote!(#root::steps::Walk<#index, #cond, #next>)
-      } else {
-        quote!(#root::steps::One<#index>)
-      }
-    })
-    .collect::<Vec<_>>();
-  tree(&leaves, root)
+  let leaves = ops.iter().enumerate().map(|(index, op)| {
+    op.walk.as_ref().map_or_else(
+      || quote!(#root::steps::One<#index>),
+      |(cond, next)| quote!(#root::steps::Walk<#index, #cond, #next>),
+    )
+  });
+  tree(&leaves.collect::<Vec<_>>(), root)
 }
 
 /// Returns the ranges of `#[pun(valid(..))]`, as an expression of type
@@ -2206,23 +2165,8 @@ fn pin(root: &TokenStream) -> TokenStream {
 /// an error in the item rather than in the code of the derive. Names resolve with that span as they
 /// do in `ty`, in the same scope, where the generated items are visible (none of them is a local).
 fn home(this: &TokenStream, name: &Ident, ty: &Type) -> TokenStream {
-  fn respan(tokens: TokenStream, span: Span) -> TokenStream {
-    tokens
-      .into_iter()
-      .map(|mut token| {
-        if let proc_macro2::TokenTree::Group(group) = &token {
-          let mut respanned =
-            proc_macro2::Group::new(group.delimiter(), respan(group.stream(), span));
-          respanned.set_span(span);
-          token = proc_macro2::TokenTree::Group(respanned);
-        } else {
-          token.set_span(span);
-        }
-        token
-      })
-      .collect()
-  }
-  respan(quote!(<#this as __PunTypes>::#name), ty.span())
+  let span = ty.span();
+  respanned(quote!(<#this as __PunTypes>::#name), &|_| span)
 }
 
 /// Returns the one home of the type of each field, and the function that ties it to the item as
@@ -2284,27 +2228,288 @@ fn variant_homes(input: &DeriveInput, data: &DataEnum) -> (TokenStream, Vec<Vec<
   let this = quote!(#ident #ty_generics);
   let (mut named, mut paths, mut arms) = (vec![], vec![], vec![]);
   for (i, variant) in data.variants.iter().enumerate() {
-    let (mut members, mut bindings, mut checks, mut row) = (vec![], vec![], vec![], vec![]);
+    let (mut bindings, mut checks, mut row) = (vec![], vec![], vec![]);
     for (j, field) in variant.fields.iter().enumerate() {
       let name = format_ident!("V{}F{}", i, j);
       let path = home(&this, &name, &field.ty);
       let binding = format_ident!("__pun_field{}", j);
-      members.push(
-        field
-          .ident
-          .as_ref()
-          .map_or_else(|| Member::Unnamed(Index::from(j)), |ident| Member::Named(ident.clone())),
-      );
       checks.push(same_type(&quote!(*#binding), &path, &field.ty));
       named.push((name, &field.ty));
       bindings.push(binding);
       row.push(path);
     }
-    let name = &variant.ident;
+    let (name, members) = (&variant.ident, variant.fields.members());
     arms.push(quote!(Self::#name { #(#members: ref mut #bindings),* } => { #(#checks)* }));
     paths.push(row);
   }
   (homes(input, &named, &quote!(match *p { #(#arms)* })), paths)
+}
+
+// -------------------------------------------------------------------------------------------------
+// What the implementations share
+
+/// A type that derives `Pun`, as the generated code names it.
+struct Target<'a> {
+  input: &'a DeriveInput,
+  /// The generics of the implementations: those of the type, with the bounds of [`bounded`].
+  generics: &'a syn::Generics,
+  root: &'a TokenStream,
+  /// The type, with its parameters.
+  this: TokenStream,
+}
+
+impl<'a> Target<'a> {
+  fn new(input: &'a DeriveInput, generics: &'a syn::Generics, root: &'a TokenStream) -> Self {
+    let (ident, (_, ty_generics, _)) = (&input.ident, generics.split_for_impl());
+    Self { input, generics, root, this: quote!(#ident #ty_generics) }
+  }
+
+  /// Returns the list, at the type level, that starts with `marker`: `()`, the end of a list,
+  /// without one.
+  fn list(&self, marker: Option<&Ident>) -> TokenStream {
+    let (_, ty_generics, _) = self.generics.split_for_impl();
+    marker.map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics))
+  }
+
+  /// Returns the declaration of `marker`, an item of a list. It is as visible as the type, whose
+  /// implementation of `Pun` names it.
+  fn marker(&self, marker: &Ident) -> TokenStream {
+    let (this, vis) = (&self.this, &self.input.vis);
+    let (impl_generics, _, where_clause) = self.generics.split_for_impl();
+    quote! {
+      #[allow(dead_code, non_camel_case_types)]
+      #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
+    }
+  }
+
+  /// Returns the list of the fields of a struct or of a variant, named `markers`, whose types have
+  /// the homes `types`, in the order of their declarations. `field` gives the `FIELD` of the one at
+  /// an index, and `last` is the last field of a struct, or `()` for a variant.
+  fn fields(
+    &self,
+    markers: &[Ident],
+    types: &[TokenStream],
+    last: &TokenStream,
+    field: impl Fn(usize) -> TokenStream,
+  ) -> TokenStream {
+    let root = self.root;
+    let (impl_generics, ty_generics, where_clause) = self.generics.split_for_impl();
+    let items = markers.iter().zip(types).enumerate().map(|(j, (marker, ty))| {
+      let (declaration, field) = (self.marker(marker), field(j));
+      let next = self.list(markers.get(j + 1));
+      quote! {
+        #declaration
+
+        // SAFETY: `FIELD` is the field `#j` of the struct, or of the variant, in the layout of the
+        // type, which holds each field with the layout of its type or a restriction of it, and
+        // finds it by the index of its declaration, which `Layout::sort_fields` and
+        // `Layout::sort_rust_fields` give it. Its type is `#ty`, the `T` of the `InPlace<T>` of an
+        // eager aim. `Next` is the field declared after it, or `()` after the last, and `Last` is
+        // the last field of a struct. So the list from the first marker is the fields of the
+        // layout, in the order of their declarations, as the `# Safety` of `Fields` requires. In an
+        // enum of the `Rust` representation, a variant without values has no field in the layout:
+        // there, `FIELD` is `None`, which ends the list.
+        unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
+          type Type = #ty;
+          type Next = #next;
+          type Last = #last;
+          type Path<__P: #root::Path> = #root::At<__P, Self>;
+          const FIELD: ::core::option::Option<#root::layout::Field> = #field;
+        }
+      }
+    });
+    quote!(#(#items)*)
+  }
+
+  /// Returns the list of the variants that starts with the variant `i` of `count`.
+  fn variants(&self, i: usize, count: usize) -> TokenStream {
+    self.list((i < count).then(|| variant_marker(i)).as_ref())
+  }
+
+  /// Returns the variant `i` of `count` in the list of the variants of an enum or a union, and the
+  /// list of its fields, whose types have the homes `types`. For an enum of the `Rust`
+  /// representation, `inhabited` is an expression that says whether the variant has values: the
+  /// layout holds the fields of one that has, and more than one tag for a variant.
+  fn variant(
+    &self,
+    (i, count): (usize, usize),
+    types: &[TokenStream],
+    inhabited: Option<&TokenStream>,
+  ) -> TokenStream {
+    let (root, this) = (self.root, &self.this);
+    let (impl_generics, ty_generics, where_clause) = self.generics.split_for_impl();
+    let layout = quote!(<#this as #root::Pun>::LAYOUT);
+    let markers =
+      (0..types.len()).map(|j| format_ident!("__PunVariant{}Field{}", i, j)).collect::<Vec<_>>();
+    let fields = self.fields(&markers, types, &quote!(()), |j| {
+      let field = quote!(::core::option::Option::Some(*#layout.variant_field(#i, #j)));
+      match inhabited {
+        None => field,
+        Some(inhabited) => {
+          quote!(if #inhabited { #field } else { ::core::option::Option::None })
+        }
+      }
+    });
+    let (shadow, first) = (variant_marker(i), self.list(markers.first()));
+    let (declaration, next) = (self.marker(&shadow), self.variants(i + 1, count));
+    let ranges = inhabited.map(|_| {
+      let tag = quote!((::core::primitive::u128, ::core::primitive::u128));
+      quote! {
+        const RANGES: ::core::option::Option<&'static [#tag]> = #layout.variant_ranges(#i);
+      }
+    });
+    quote! {
+      #fields
+
+      #declaration
+
+      // SAFETY: `TAG` is the tag of the variant `#i` of the layout, which is its index in a union
+      // and in an enum of the `Rust` representation, whose tags are in `RANGES`. `Fields` is the
+      // list of its fields, and `Next` the variant after it, or `()` after the last. So the list
+      // from the first variant is the variants of the layout, in order, as the `# Safety` of
+      // `Variants` requires.
+      unsafe impl #impl_generics #root::Variants for #shadow #ty_generics #where_clause {
+        type Fields = #first;
+        type Next = #next;
+        const TAG: ::core::option::Option<::core::primitive::u128> =
+          ::core::option::Option::Some(#layout.variant_tag(#i));
+        #ranges
+      }
+    }
+  }
+}
+
+/// Returns the name of the variant `i` in the list of the variants.
+fn variant_marker(i: usize) -> Ident {
+  format_ident!("__PunVariant{}", i)
+}
+
+/// Returns the field at `offset` of a layout, whose type has the home `ty`, restricted to the
+/// values of `#[pun(valid(..))]`, if any.
+///
+/// # Errors
+///
+/// Returns the errors of [`valid_ranges`].
+fn layout_field(
+  offset: &TokenStream,
+  ty: &TokenStream,
+  valid: Option<&Punctuated<Expr, Token![,]>>,
+  root: &TokenStream,
+) -> Result<TokenStream> {
+  let layout = quote!(&<#ty as #root::Pun>::LAYOUT);
+  let Some(ranges) = valid else {
+    return Ok(quote!(#root::layout::Field::new(#offset, #layout)));
+  };
+  let ranges = valid_ranges(ranges, ty, root)?;
+  Ok(quote!(#root::layout::Field::restricted(
+    #offset,
+    const { &<#ty as #root::Pun>::LAYOUT.restricted(#ranges) },
+  )))
+}
+
+/// Returns the offset of the field `member`, measured on the type as compiled from `start`, a
+/// pointer to a `Self` whose places are all in one allocation, initialized or not.
+fn projected(start: &Ident, member: &impl ToTokens) -> TokenStream {
+  quote! {
+    // SAFETY: `start` points to memory that holds a `Self`, so `(*start).#member` is a place in its
+    // allocation. `&raw const` makes a pointer to it without reading it, which needs neither
+    // initialized bytes nor alignment. That pointer and `start` are derived from the same
+    // allocation, and the bytes between them are in it, as `byte_offset_from_unsigned` requires
+    // [1]. The distance is the offset of the field, which is not negative, as it requires too.
+    //
+    // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
+    //
+    //     `self` and `origin` must either
+    //
+    //     - point to the same address, or
+    //     - both be derived from a pointer to the same allocation, and the memory range
+    //       between the two pointers must be in bounds of that object.
+    unsafe { (&raw const (*#start).#member).byte_offset_from_unsigned(#start) }
+  }
+}
+
+/// Returns the offset of the field `member` of a `Sized` struct or a union, measured on an
+/// uninitialized value.
+fn measured(member: &impl ToTokens, root: &TokenStream) -> TokenStream {
+  let offset = projected(&format_ident!("start"), member);
+  quote!({
+    let value = #root::layout::Layout::uninit::<Self>();
+    let start: *const Self = value.as_ptr();
+    #offset
+  })
+}
+
+/// Returns the fields of `variant`, whose types have the homes `types`, at the offsets that the
+/// array `offsets` holds.
+///
+/// # Errors
+///
+/// Returns an error if an option of a field does not parse or does not belong there.
+fn variant_fields(
+  variant: &syn::Variant,
+  types: &[TokenStream],
+  offsets: &TokenStream,
+  root: &TokenStream,
+) -> Result<Vec<TokenStream>> {
+  let fields = variant.fields.iter().zip(types).enumerate();
+  fields
+    .map(|(j, (field, ty))| {
+      let options = parse_options(&field.attrs, "a field of an enum", &["valid"])?;
+      layout_field(&quote!(#offsets[#j]), ty, options.valid.as_ref(), root)
+    })
+    .collect()
+}
+
+/// Returns the layouts of the fields of a variant, whose types have the homes `types`.
+fn layouts(types: &[TokenStream], root: &TokenStream) -> TokenStream {
+  quote!(&[#(&<#types as #root::Pun>::LAYOUT),*])
+}
+
+/// Returns the sample of `variant`, in code that runs only if each of its fields, whose types have
+/// the homes `types`, has values.
+fn variant_sample(
+  variant: &syn::Variant,
+  types: &[TokenStream],
+  root: &TokenStream,
+) -> TokenStream {
+  let (name, members) = (&variant.ident, variant.fields.members());
+  quote! {
+    #root::layout::Layout::wrap(Self::#name {
+      // SAFETY (of the generated code): Each field type has values, which is checked before, so
+      // `Layout::sample` makes a valid value of it from its layout, as `assume_init` requires (see
+      // the samples of `Option<T>` in `std_enums.rs`).
+      #(#members: unsafe { #root::layout::Layout::sample::<#types>().assume_init() }),*
+    })
+  }
+}
+
+/// Returns the offsets of the fields of `variant`, whose types have the homes `types`, in its
+/// sample, to which `base` points, or `otherwise` if the value there is of another variant.
+fn sample_offsets(
+  variant: &syn::Variant,
+  types: &[TokenStream],
+  otherwise: &TokenStream,
+) -> TokenStream {
+  let (name, members) = (&variant.ident, variant.fields.members());
+  let bindings = (0..types.len()).map(|j| format_ident!("__pun_field{}", j)).collect::<Vec<_>>();
+  quote! {
+    // SAFETY (of the generated code): The reference made from `base` meets the requirements of a
+    // reference. It is not null, aligned and not dangling, because `base` is `as_ptr` of a
+    // `MaybeUninit<Self>` in the constant `SAMPLES`, which nothing writes. It points to a valid
+    // `Self`, because the variant has values, which is checked before, so the sample is the variant
+    // made of samples of its fields, which are valid.
+    match unsafe { &*base } {
+      Self::#name { #(#members: #bindings),* } => [#(
+        // SAFETY (of the generated code): Each binding is a reference to a field of the value at
+        // `base`, made from `base`. So both pointers are derived from the same allocation, and the
+        // bytes between them are in it, as `byte_offset_from_unsigned` requires. The distance is
+        // the offset of the field, not negative, as it requires too.
+        unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
+      ),*],
+      #[allow(unreachable_patterns)]
+      _ => #otherwise,
+    }
+  }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -2549,11 +2754,13 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   let ident = &input.ident;
   let (_, ty_generics, _) = input.generics.split_for_impl();
   let this = quote!(#ident #ty_generics);
+  // Only the layout of `repr(C)` and `repr(transparent)` is known without the size of the fields.
+  let sized = !(repr.c || repr.transparent);
   // The offsets of the fields of any other representation are found on a value, which an unsized
   // struct cannot be. Without this, the build fails in the generated code, where the struct is
   // required to be `Sized`. A tail that is unsized by a type of the user (another struct, a
   // parameter that is `?Sized`) is not seen here, and still fails there.
-  if !(repr.c || repr.transparent)
+  if sized
     && let Some(last) = data.fields.iter().next_back()
     && is_unsized(&last.ty)
   {
@@ -2564,18 +2771,14 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     ));
   }
 
-  let fields = match &data.fields {
-    Fields::Named(fields) => Some(&fields.named),
-    Fields::Unnamed(fields) => Some(&fields.unnamed),
-    Fields::Unit => None,
-  };
-  let declared = fields.into_iter().flatten().collect::<Vec<_>>();
   // The `T` of each field, were it the `InPlace<T>` of an eager aim.
-  let inner = declared.iter().map(|field| in_place(&field.ty, &root)).collect::<Vec<_>>();
-  let mut fields = declared
+  let inner = data.fields.iter().map(|field| in_place(&field.ty, &root)).collect::<Vec<_>>();
+  let fields = data
+    .fields
     .iter()
+    .zip(data.fields.members())
     .enumerate()
-    .map(|(i, field)| {
+    .map(|(i, (field, member))| {
       let options =
         parse_options(&field.attrs, "a field", &["valid", "len", "regions", "pointer"])?;
       if let (Some(pointer), true) =
@@ -2592,55 +2795,19 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       } else {
         (&field.ty, format_ident!("F{}", i))
       };
-      Ok(FieldInfo {
-        member: field
-          .ident
-          .as_ref()
-          .map_or_else(|| Member::Unnamed(Index::from(i)), |ident| Member::Named(ident.clone())),
-        ty,
-        home: home(&this, &name, ty),
-        vis: &field.vis,
-        options,
-        offset: TokenStream::new(),
-      })
+      // The offset of the field, measured on the struct as compiled by projecting a pointer to it
+      // (`&raw const (*p).field`), which the language does, and not with `offset_of!`, which comes
+      // from whatever crate `::core` names (`extern crate other as core;` makes it another crate).
+      // With `repr(C)` and `repr(transparent)`, the struct may be unsized, so the pointer is into
+      // uninitialized memory that holds it (`Layout::offsets`, `__PunOffsets`). Otherwise the
+      // struct is `Sized`, and the pointer is to an uninitialized value.
+      let offset =
+        if sized { measured(&member, &root) } else { quote!(<Self as __PunOffsets>::OFFSETS[#i]) };
+      Ok(FieldInfo { member, ty, home: home(&this, &name, ty), vis: &field.vis, options, offset })
     })
     .collect::<Result<Vec<_>>>()?;
   let count = fields.len();
 
-  // The offsets of the fields, measured on the struct as compiled by projecting a pointer to it
-  // (`&raw const (*p).field`), which the language does, and not with `offset_of!`, which comes
-  // from whatever crate `::core` names (`extern crate other as core;` makes it another crate).
-  // With `repr(C)` and `repr(transparent)`, the struct may be unsized, so the pointer is into
-  // uninitialized memory that holds it (`Layout::offsets`, `__PunOffsets`). Otherwise the struct is
-  // `Sized`, and the pointer is to an uninitialized value.
-  for (i, field) in fields.iter_mut().enumerate() {
-    let member = &field.member;
-    field.offset = match () {
-      () if repr.c || repr.transparent => quote!(<Self as __PunOffsets>::OFFSETS[#i]),
-      () => quote!({
-        let value = #root::layout::Layout::uninit::<Self>();
-        let start: *const Self = value.as_ptr();
-        // SAFETY: `start` points to `value`, an uninitialized `Self` that is `Sized` (the
-        // implementation requires it), so `(*start).#member` is a place in its allocation. `&raw
-        // const` makes a pointer to it without reading it, which needs neither initialized
-        // bytes nor alignment. That pointer and `start` are derived from the same allocation, and
-        // the bytes between them are in it, as `byte_offset_from_unsigned` requires [1]. The
-        // distance is the offset of the field, which is not negative, as it requires too.
-        //
-        // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
-        //
-        //     `self` and `origin` must either
-        //
-        //     - point to the same address, or
-        //     - both be derived from a pointer to the same allocation, and the memory range
-        //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
-      }),
-    };
-  }
-
-  // Only the layout of `repr(C)` and `repr(transparent)` is known without the size of the fields.
-  let sized = !(repr.c || repr.transparent);
   // The types of the fields, which are `Pun`, and the pointees that depend on a type parameter,
   // which are `Pointee`s, as every aim requires (`Aim::new`): a `Thin` is one, and every `Pun`
   // type. `#[pun(bound(..))]` gives all of them instead.
@@ -2655,29 +2822,14 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   }
   // The bounds of the implementations, which `bounded` puts on the parameters where it can.
   let (impl_generics, _, where_clause) = generics.split_for_impl();
+  let target = Target::new(input, &generics, &root);
 
   // Layout of the fields.
-  let offsets_trait = (repr.c || repr.transparent).then(|| {
-    let measured = fields.iter().map(|field| {
-      let member = &field.member;
-      quote! {
-        // SAFETY: `base` points to a `Self` in `memory`, all of whose places are in that
-        // allocation (`Layout::measure_base`). `(*base).#member` is a place there, and `&raw const`
-        // makes a pointer to it without reading it, which needs neither initialized bytes nor
-        // alignment. That pointer and `base` are derived from the same allocation, and the bytes
-        // between them are in it, as `byte_offset_from_unsigned` requires [1]. The distance is the
-        // offset of the field, which is not negative, as it requires too.
-        //
-        // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
-        //
-        //     `self` and `origin` must either
-        //
-        //     - point to the same address, or
-        //     - both be derived from a pointer to the same allocation, and the memory range
-        //       between the two pointers must be in bounds of that object.
-        unsafe { (&raw const (*base).#member).byte_offset_from_unsigned(base) }
-      }
-    });
+  let offsets_trait = (!sized).then(|| {
+    // `base` points to a `Self` in `memory`, all of whose places are in that allocation
+    // (`Layout::measure_base`).
+    let base = format_ident!("base");
+    let measured = fields.iter().map(|field| projected(&base, &field.member));
     // The impl of `Offsets` for memory of any size.
     let mut sized_memory = generics.clone();
     sized_memory.params.push(parse_quote!(const __PunMemory: ::core::primitive::usize));
@@ -2724,20 +2876,10 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       }
     }
   });
-  let mut layouts = vec![];
-  for field in &fields {
-    let (offset, ty) = (&field.offset, &field.home);
-    layouts.push(match &field.options.valid {
-      None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
-      Some(ranges) => {
-        let ranges = valid_ranges(ranges, ty, &root)?;
-        quote!(#root::layout::Field::restricted(
-          #offset,
-          const { &<#ty as #root::Pun>::LAYOUT.restricted(#ranges) },
-        ))
-      }
-    });
-  }
+  let layouts = fields
+    .iter()
+    .map(|field| layout_field(&field.offset, &field.home, field.options.valid.as_ref(), &root))
+    .collect::<Result<Vec<_>>>()?;
 
   // Rules.
   let rule = quote!(#root::layout::Rule);
@@ -2877,34 +3019,14 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
   // The list of the fields, at the type level.
   let markers = (0..count).map(|i| format_ident!("__PunField{}", i)).collect::<Vec<_>>();
-  let first = markers.first().map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics));
-  let last = markers.last().map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics));
-  let vis = &input.vis;
-  let lists = fields.iter().enumerate().map(|(i, field)| {
-    let (marker, ty) = (&markers[i], &field.home);
-    let next = markers.get(i + 1).map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics));
-    quote! {
-      // As visible as the struct, so that it can be named by its implementation of `Pun`.
-      #[allow(non_camel_case_types)]
-      #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-      // SAFETY: `FIELD` is the field of the layout of the struct whose declaration index is `#i`:
-      // `layouts` holds the fields in the order of their declarations, each with the layout of its
-      // type or a restriction of it, and `Layout::sort_fields` gives each its index, as does
-      // `Layout::sort_rust_fields`. Its type is `#ty`, the `T` of the `InPlace<T>` of an eager aim.
-      // `Next` is the field declared after it, or `()` after the last, and `Last` is the last. So
-      // the list from the first marker is the fields of the layout, in the order of their
-      // declarations, as the `# Safety` of `Fields` requires.
-      unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
-        type Type = #ty;
-        type Next = #next;
-        type Last = #last;
-        type Path<__P: #root::Path> = #root::At<__P, Self>;
-        const FIELD: ::core::option::Option<#root::layout::Field> =
-          ::core::option::Option::Some(*<#this as #root::Pun>::LAYOUT.field(#i));
-      }
-    }
-  });
+  let types = fields.iter().map(|field| field.home.clone()).collect::<Vec<_>>();
+  let first = target.list(markers.first());
+  let lists = target.fields(
+    &markers,
+    &types,
+    &target.list(markers.last()),
+    |i| quote!(::core::option::Option::Some(*<#this as #root::Pun>::LAYOUT.field(#i))),
+  );
 
   // The metadata of a pointer to the struct is that of its last field, as in Rust.
   let metadata = fields.last().map_or_else(
@@ -2934,11 +3056,11 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   // The `Rust` representation: what every order of the fields has (`Layout::rust`).
   // Without a packing, `usize::MAX` is written `!0usize`: `::core::primitive::usize::MAX` is a
   // path, which `extern crate other as core;` can make another value of type `usize`.
-  let (sorted, rust) = if repr.c || repr.transparent {
-    (quote!(sort_fields), None)
-  } else {
+  let (sorted, rust) = if sized {
     let pack = repr.packed.clone().unwrap_or_else(|| quote!(!0usize));
     (quote!(sort_rust_fields::<Self, _>), Some(quote!(.rust(#pack))))
+  } else {
+    (quote!(sort_fields), None)
   };
   let id = identity(input, &generics, &root);
   // A `repr(transparent)` struct around a type that `core` lays out in `Option` without a tag has
@@ -2954,15 +3076,16 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
   // The home of the type of each field, and of the `T` of the `InPlace<T>` of an eager aim, and
   // what ties the fields to the struct.
-  let mut named = declared
+  let mut named = data
+    .fields
     .iter()
     .enumerate()
     .map(|(i, field)| (format_ident!("F{}", i), &field.ty))
     .collect::<Vec<_>>();
   let aims = fields.iter().enumerate().filter(|(_, field)| in_place_field(&field.options));
   named.extend(aims.map(|(i, field)| (format_ident!("I{}", i), field.ty)));
-  let members = fields.iter().map(|field| &field.member).collect::<Vec<_>>();
-  let same = declared.iter().zip(&fields).enumerate().map(|(i, (declared, field))| {
+  let members = data.fields.members();
+  let same = data.fields.iter().zip(&fields).enumerate().map(|(i, (declared, field))| {
     let member = &field.member;
     let written = home(&this, &format_ident!("F{}", i), &declared.ty);
     let same = same_type(&quote!((*p).#member), &written, &declared.ty);
@@ -2978,11 +3101,14 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     });
     quote!(#same #in_place)
   });
+  // An attribute below the derive may put a union in place of the struct. The pattern of a union
+  // refuses the `..`.
   let homes = homes(
     input,
     &named,
     &quote! {
       let Self { #(#members: _),* } = *p;
+      let Self { .. } = *p;
       #(#same)*
     },
   );
@@ -2993,7 +3119,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
       #homes
 
-      #(#lists)*
+      #lists
 
       #offsets_trait
 
@@ -3088,23 +3214,16 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 // Enums
 
 fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
+  let references = data.variants.iter().map(reference).collect::<Option<Vec<_>>>();
+  let fieldless = data.variants.iter().all(|variant| matches!(variant.fields, Fields::Unit));
+  let place = match &references {
+    _ if data.variants.is_empty() => "an enum without variants",
+    Some(_) => "a view",
+    None if fieldless => "an enum without fields",
+    None => "an enum",
+  };
   // Only an enum with fields that is not a view has bounds of its own: the others have no field
   // whose type needs one.
-  let reference = |fields: &Fields| match fields {
-    Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
-      matches!(&fields.unnamed[0].ty, Type::Reference(reference) if reference.mutability.is_none())
-    }
-    _ => false,
-  };
-  let place = if data.variants.is_empty() {
-    "an enum without variants"
-  } else if data.variants.iter().all(|variant| reference(&variant.fields)) {
-    "a view"
-  } else if data.variants.iter().all(|variant| matches!(variant.fields, Fields::Unit)) {
-    "an enum without fields"
-  } else {
-    "an enum"
-  };
   let allowed: &[&str] = if place == "an enum" { &["crate", "bound"] } else { &["crate"] };
   let options = parse_options(&input.attrs, place, allowed)?;
   // No option means something on a variant, nor on the field of a view.
@@ -3117,11 +3236,28 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     }
   }
   let root = options.root.unwrap_or_else(|| quote!(::puns));
+  if let Some(references) = &references
+    && !references.is_empty()
+  {
+    return derive_view(input, references, &root);
+  }
+  let repr = parse_repr(&input.attrs)?;
+  if !fieldless {
+    let types = data.variants.iter().flat_map(|variant| &variant.fields).map(|field| &field.ty);
+    let generics = bounded(input, (types, core::iter::empty()), options.bounds.as_ref(), &root);
+    let (target, id) = (Target::new(input, &generics, &root), identity(input, &generics, &root));
+    return if repr.c || repr.int.is_some() {
+      derive_tagged(&target, data, &repr, &id)
+    } else {
+      derive_discovered(&target, data, &id)
+    };
+  }
   let ident = &input.ident;
   let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
   let id = identity(input, &input.generics, &root);
+  // No variant but those that the derive read.
+  let (homes, _) = variant_homes(input, data);
   if data.variants.is_empty() {
-    let (homes, _) = variant_homes(input, data);
     // No value: nothing is ever made of one, and nothing is valid for it.
     return Ok(quote! {
     const _: () = {
@@ -3153,142 +3289,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       }
     });
   }
-  // An enum of references: a view of data that is one of several types.
-  let references = data
-    .variants
-    .iter()
-    .filter_map(|variant| match &variant.fields {
-      Fields::Unnamed(fields) if fields.unnamed.len() == 1 => match &fields.unnamed[0].ty {
-        Type::Reference(reference) if reference.mutability.is_none() => {
-          Some((&variant.ident, reference))
-        }
-        _ => None,
-      },
-      _ => None,
-    })
-    .collect::<Vec<_>>();
-  if references.len() == data.variants.len() {
-    let lifetime = &references[0].1.lifetime;
-    // The error is at the first reference without the named lifetime of the first one.
-    let other = references
-      .iter()
-      .find(|(_, reference)| lifetime.is_none() || &reference.lifetime != lifetime);
-    if let Some((_, reference)) = other {
-      return Err(Error::new_spanned(
-        reference,
-        "the references of the variants must have the same lifetime",
-      ));
-    }
-    let (vis, bytes) = (&input.vis, quote!(&#lifetime [::core::primitive::u8]));
-    let (result, option) = (quote!(::core::result::Result), quote!(::core::option::Option));
-    let count = references.len();
-    let types: Vec<&Type> = references.iter().map(|(_, reference)| &*reference.elem).collect();
-    // The types of the variants, as a balanced tree; the place of each in it, as a type.
-    let list = view_tree(&types, &root);
-    let index = |i: usize| view_place(i, count, &root);
-    let decide = |i: usize| format_ident!("__pun_view_{}", i);
-    let known = quote!(#root::view::Known<#lifetime, Self, #count, HEAD>);
-    // Each variant is decided by a function of its own, which decides its base first: a later
-    // variant, chosen at compile time (`puns::view`), whose function it calls.
-    let deciders = types.iter().enumerate().map(|(i, ty)| {
-      let (name, at) = (decide(i), index(i));
-      let bases = (i + 1..count).map(|j| {
-        let base = decide(j);
-        quote!(#j => { let _ = Self::#base::<HEAD>(known); })
-      });
-      // The last variant has no later one to be decided from.
-      let base = (i + 1 < count).then(|| {
-        quote! {
-          if #root::view::open::<Self, #at, #count, HEAD>(known) {
-            match const { #root::view::base_of::<Self, #at, HEAD>() } {
-              #(#bases)*
-              _ => {}
-            }
-          }
-        }
-      });
-      quote! {
-        #[doc(hidden)]
-        #[inline(always)]
-        const fn #name<const HEAD: ::core::primitive::bool>(
-          known: &mut #known,
-        ) -> #option<&#lifetime #ty> {
-          #base
-          #root::view::decide::<Self, #at, #count, HEAD>(known)
-        }
-      }
-    });
-    let from_heads = references.iter().enumerate().map(|(i, (variant, _))| {
-      let name = decide(i);
-      quote! {
-        if let #option::Some(value) = Self::#name::<true>(&mut known) {
-          return #result::Ok((Self::#variant(value), known.rest(#i)));
-        }
-      }
-    });
-    let wholes = references.iter().enumerate().map(|(i, (variant, _))| {
-      let name = decide(i);
-      quote! {
-        if let #option::Some(value) = Self::#name::<false>(&mut known) {
-          return #result::Ok(Self::#variant(value));
-        }
-      }
-    });
-    let examples = format!(
-      "The view `Message` of [the examples]({DOCS}derive.Pun.html#examples) shows an example."
-    );
-    return Ok(quote! {
-      impl #impl_generics #root::view::Views for #ident #ty_generics #where_clause {
-        type List = #list;
-      }
-
-      impl #impl_generics #ident #ty_generics #where_clause {
-        #(#deciders)*
-
-        /// Returns the first variant, in order, such that `bytes` start with a valid value of its
-        /// type, and the bytes after that value.
-        ///
-        #[doc = #examples]
-        ///
-        /// # Errors
-        ///
-        /// Returns `Err(Error::Validity { at: 0 })` if `bytes` start with a value of no variant's
-        /// type.
-        ///
-        /// # Compile-time errors
-        ///
-        /// A call compiles only if the type of each variant meets the compile-time conditions of
-        /// `puns::from_bytes`.
-        #vis const fn from_head(bytes: #bytes) -> #result<(Self, #bytes), #root::Error> {
-          let mut known = #root::view::Known::<Self, #count, true>::new(bytes);
-          #(#from_heads)*
-          #result::Err(#root::Error::Validity { at: 0 })
-        }
-
-        /// Returns the first variant, in order, such that `bytes` as a whole are a valid value of
-        /// its type.
-        ///
-        #[doc = #examples]
-        ///
-        /// # Errors
-        ///
-        /// Returns `Err(Error::Validity { at: 0 })` if `bytes` are a value of no variant's type.
-        ///
-        /// # Compile-time errors
-        ///
-        /// A call compiles only if the type of each variant meets the compile-time conditions of
-        /// `puns::from_bytes`.
-        #vis const fn from_bytes(bytes: #bytes) -> #result<Self, #root::Error> {
-          let mut known = #root::view::Known::<Self, #count, false>::new(bytes);
-          #(#wholes)*
-          #result::Err(#root::Error::Validity { at: 0 })
-        }
-      }
-    });
-  }
-  if data.variants.iter().any(|variant| !matches!(variant.fields, Fields::Unit)) {
-    return derive_tagged(input, data, &root, options.bounds.as_ref());
-  }
   let (mut variants, mut discriminants) = (vec![], vec![]);
   for variant in &data.variants {
     let variant = &variant.ident;
@@ -3301,7 +3301,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
     variants.push(quote!(unsafe { #root::layout::Spec::bits_of(Self::#variant) }));
     discriminants.push(quote!(Self::#variant as ::core::primitive::i128));
   }
-  let repr = parse_repr(&input.attrs)?;
   // With the `Rust` representation, Rust does not specify how a variant is stored, nor its size:
   // `puns` assumes it, and checks it against the bytes of each variant.
   let specified = if repr.c || repr.transparent || repr.int.is_some() {
@@ -3312,8 +3311,6 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       &[#(#variants),*],
     ))
   };
-  // No variant but those of `SPEC`.
-  let (homes, _) = variant_homes(input, data);
   Ok(quote! {
     const _: () = {
       #homes
@@ -3348,6 +3345,151 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         let merged = const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
         #root::layout::Spec::native_ranges::<Self>(merged.0.split_at(merged.1).0)
       };
+    }
+  })
+}
+
+/// Returns the name of `variant` and its field, if it holds one shared reference, as each variant of
+/// a view does.
+fn reference(variant: &syn::Variant) -> Option<(&Ident, &syn::TypeReference)> {
+  if let Fields::Unnamed(fields) = &variant.fields
+    && fields.unnamed.len() == 1
+    && let Type::Reference(reference) = &fields.unnamed[0].ty
+    && reference.mutability.is_none()
+  {
+    Some((&variant.ident, reference))
+  } else {
+    None
+  }
+}
+
+/// Derives `from_head` and `from_bytes` for a view, an enum of `references`, whose bytes are a value
+/// of one of several types.
+///
+/// # Errors
+///
+/// Returns an error if the references do not all have the same named lifetime.
+fn derive_view(
+  input: &DeriveInput,
+  references: &[(&Ident, &syn::TypeReference)],
+  root: &TokenStream,
+) -> Result<TokenStream> {
+  let ident = &input.ident;
+  let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+  let lifetime = &references[0].1.lifetime;
+  // The error is at the first reference without the named lifetime of the first one.
+  let other =
+    references.iter().find(|(_, reference)| lifetime.is_none() || &reference.lifetime != lifetime);
+  if let Some((_, reference)) = other {
+    return Err(Error::new_spanned(
+      reference,
+      "the references of the variants must have the same lifetime",
+    ));
+  }
+  let (vis, bytes) = (&input.vis, quote!(&#lifetime [::core::primitive::u8]));
+  let (result, option) = (quote!(::core::result::Result), quote!(::core::option::Option));
+  let count = references.len();
+  let types: Vec<&Type> = references.iter().map(|(_, reference)| &*reference.elem).collect();
+  // The types of the variants, as a balanced tree; the place of each in it, as a type.
+  let list = view_tree(&types, root);
+  let index = |i: usize| view_place(i, count, root);
+  let decide = |i: usize| format_ident!("__pun_view_{}", i);
+  let known = quote!(#root::view::Known<#lifetime, Self, #count, HEAD>);
+  // Each variant is decided by a function of its own, which decides its base first: a later
+  // variant, chosen at compile time (`puns::view`), whose function it calls.
+  let deciders = types.iter().enumerate().map(|(i, ty)| {
+    let (name, at) = (decide(i), index(i));
+    let bases = (i + 1..count).map(|j| {
+      let base = decide(j);
+      quote!(#j => { let _ = Self::#base::<HEAD>(known); })
+    });
+    // The last variant has no later one to be decided from.
+    let base = (i + 1 < count).then(|| {
+      quote! {
+        if #root::view::open::<Self, #at, #count, HEAD>(known) {
+          match const { #root::view::base_of::<Self, #at, HEAD>() } {
+            #(#bases)*
+            _ => {}
+          }
+        }
+      }
+    });
+    quote! {
+      #[doc(hidden)]
+      #[inline(always)]
+      const fn #name<const HEAD: ::core::primitive::bool>(
+        known: &mut #known,
+      ) -> #option<&#lifetime #ty> {
+        #base
+        #root::view::decide::<Self, #at, #count, HEAD>(known)
+      }
+    }
+  });
+  let from_heads = references.iter().enumerate().map(|(i, (variant, _))| {
+    let name = decide(i);
+    quote! {
+      if let #option::Some(value) = Self::#name::<true>(&mut known) {
+        return #result::Ok((Self::#variant(value), known.rest(#i)));
+      }
+    }
+  });
+  let wholes = references.iter().enumerate().map(|(i, (variant, _))| {
+    let name = decide(i);
+    quote! {
+      if let #option::Some(value) = Self::#name::<false>(&mut known) {
+        return #result::Ok(Self::#variant(value));
+      }
+    }
+  });
+  let examples = format!(
+    "The view `Message` of [the examples]({DOCS}derive.Pun.html#examples) shows an example."
+  );
+  Ok(quote! {
+    impl #impl_generics #root::view::Views for #ident #ty_generics #where_clause {
+      type List = #list;
+    }
+
+    impl #impl_generics #ident #ty_generics #where_clause {
+      #(#deciders)*
+
+      /// Returns the first variant, in order, such that `bytes` start with a valid value of its
+      /// type, and the bytes after that value.
+      ///
+      #[doc = #examples]
+      ///
+      /// # Errors
+      ///
+      /// Returns `Err(Error::Validity { at: 0 })` if `bytes` start with a value of no variant's
+      /// type.
+      ///
+      /// # Compile-time errors
+      ///
+      /// A call compiles only if the type of each variant meets the compile-time conditions of
+      /// `puns::from_bytes`.
+      #vis const fn from_head(bytes: #bytes) -> #result<(Self, #bytes), #root::Error> {
+        let mut known = #root::view::Known::<Self, #count, true>::new(bytes);
+        #(#from_heads)*
+        #result::Err(#root::Error::Validity { at: 0 })
+      }
+
+      /// Returns the first variant, in order, such that `bytes` as a whole are a valid value of
+      /// its type.
+      ///
+      #[doc = #examples]
+      ///
+      /// # Errors
+      ///
+      /// Returns `Err(Error::Validity { at: 0 })` if `bytes` are a value of no variant's type.
+      ///
+      /// # Compile-time errors
+      ///
+      /// A call compiles only if the type of each variant meets the compile-time conditions of
+      /// `puns::from_bytes`.
+      #vis const fn from_bytes(bytes: #bytes) -> #result<Self, #root::Error> {
+        let mut known = #root::view::Known::<Self, #count, false>::new(bytes);
+        #(#wholes)*
+        #result::Err(#root::Error::Validity { at: 0 })
+      }
     }
   })
 }
@@ -3438,8 +3580,8 @@ impl VisitMut for Discriminant<'_> {
 fn needs_bound(ty: &Type, input: &DeriveInput) -> bool {
   fn names(tokens: TokenStream, idents: &[String]) -> bool {
     tokens.into_iter().any(|token| match token {
-      proc_macro2::TokenTree::Ident(ident) => idents.iter().any(|name| ident == name),
-      proc_macro2::TokenTree::Group(group) => names(group.stream(), idents),
+      TokenTree::Ident(ident) => idents.iter().any(|name| ident == name),
+      TokenTree::Group(group) => names(group.stream(), idents),
       _ => false,
     })
   }
@@ -3449,31 +3591,20 @@ fn needs_bound(ty: &Type, input: &DeriveInput) -> bool {
   names(ty.to_token_stream(), &parameters) && !names(ty.to_token_stream(), &this)
 }
 
-/// Derives `Pun` for an enum with fields, and passes one of the `Rust` representation to
-/// [`derive_discovered`].
+/// Derives `Pun` for an enum with fields of `repr(C)` or of an integer, whose layout Rust specifies
+/// (RFC 2195).
 ///
-/// With `repr(C)` or an integer, Rust specifies the layout (RFC 2195): the offsets of the fields
-/// are those of `repr(C)` structs, measured on the sample of the variant, or, for a variant without
-/// a sample, computed from the sizes and the alignments of the fields (`Layout::repr_c`). `bounds`
-/// are those of `#[pun(bound(..))]`, if any.
+/// The offsets of the fields are those of `repr(C)` structs, measured on the sample of the variant,
+/// or, for a variant without a sample, computed from the sizes and the alignments of the fields
+/// (`Layout::repr_c`). `id` is the identity of the enum.
 fn derive_tagged(
-  input: &DeriveInput,
+  target: &Target<'_>,
   data: &DataEnum,
-  root: &TokenStream,
-  bounds: Option<&Bounds>,
+  repr: &Repr,
+  id: &TokenStream,
 ) -> Result<TokenStream> {
-  let repr = parse_repr(&input.attrs)?;
-  if !repr.c && repr.int.is_none() {
-    return derive_discovered(input, data, root, bounds);
-  }
-  let (ident, vis) = (&input.ident, &input.vis);
-  let (_, ty_generics, _) = input.generics.split_for_impl();
-  let this = quote!(#ident #ty_generics);
-  let types = data.variants.iter().flat_map(|variant| &variant.fields).map(|field| &field.ty);
-  let generics = bounded(input, (types, core::iter::empty()), bounds, root);
-  let id = identity(input, &generics, root);
-  // The bounds of the implementations, which `bounded` puts on the parameters where it can.
-  let (impl_generics, _, where_clause) = generics.split_for_impl();
+  let (input, root, this) = (target.input, target.root, &target.this);
+  let (impl_generics, _, where_clause) = target.generics.split_for_impl();
 
   // The tag: an enum without fields of the same variants and discriminants, with `Self` replaced
   // by the enum (`Discriminant`). It evaluates the discriminants again, here, so
@@ -3485,7 +3616,7 @@ fn derive_tagged(
     .iter()
     .map(|variant| {
       variant.discriminant.as_ref().map(|(_, expr)| {
-        let mut discriminant = Discriminant { this: ident, items: 0, opaque: false };
+        let mut discriminant = Discriminant { this: &input.ident, items: 0, opaque: false };
         let mut expr = expr.clone();
         discriminant.visit_expr_mut(&mut expr);
         (expr, discriminant.opaque)
@@ -3510,8 +3641,7 @@ fn derive_tagged(
       quote!(#option::Some(#known))
     }
   });
-  // A value of each variant whose fields have samples, made as `derive_discovered` makes them,
-  // whose first bytes are its tag.
+  // A value of each variant whose fields have samples, whose first bytes are its tag.
   let layout = quote!(#root::layout::Layout);
   let (homes, home_types) = variant_homes(input, data);
   let (samples, exists): (Vec<_>, Vec<_>) = data
@@ -3519,22 +3649,11 @@ fn derive_tagged(
     .iter()
     .zip(&home_types)
     .map(|(variant, types)| {
-      let name = &variant.ident;
-      let members = variant.fields.iter().enumerate().map(|(j, field)| {
-        field
-          .ident
-          .as_ref()
-          .map_or_else(|| Member::Unnamed(Index::from(j)), |ident| Member::Named(ident.clone()))
-      });
-      let layouts = quote!(&[#(&<#types as #root::Pun>::LAYOUT),*]);
+      let (sample, layouts) = (variant_sample(variant, types, root), layouts(types, root));
       (
         quote! {
           if #layout::inhabited_all(#layouts) {
-            #option::Some(#layout::wrap(Self::#name {
-              // SAFETY (of the generated code): Each field type has values, which is checked
-              // above, so `Layout::sample` makes a valid value of it, as `assume_init` requires.
-              #(#members: unsafe { #layout::sample::<#types>().assume_init() }),*
-            }))
+            #option::Some(#sample)
           } else {
             #option::None
           }
@@ -3548,7 +3667,6 @@ fn derive_tagged(
   // `repr(C)`: their layouts, from the sizes and alignments of the fields. Not measured from
   // structs declared here, which would hold a marker of the generic parameters, `PhantomData`,
   // named by a path that `extern crate other as core;` can make name another type.
-  let shadows = (0..count).map(|i| format_ident!("__PunVariant{}", i)).collect::<Vec<_>>();
   let shapes = (0..count).map(|i| format_ident!("V{}", i)).collect::<Vec<_>>();
   let usize = quote!(::core::primitive::usize);
   let (shape_decls, shape_defs): (Vec<_>, Vec<_>) = home_types
@@ -3576,118 +3694,28 @@ fn derive_tagged(
   let fields =
     if repr.c { quote!(#root::layout::Enum::fields(&#tag_layout, &#sizes)) } else { quote!(0) };
   let (mut items, mut variants, mut offsets) = (vec![], vec![], vec![]);
-  for (i, variant) in data.variants.iter().enumerate() {
-    let (shadow, shape) = (&shadows[i], &shapes[i]);
+  for (i, (variant, types)) in data.variants.iter().zip(&home_types).enumerate() {
     // The offsets of the fields of the variant, measured on its sample, or, if it has none, what
-    // the representation that the derive read specifies.
-    let n = variant.fields.len();
-    let offsets_name = format_ident!("OFFSETS{}", i);
-    let name = &variant.ident;
-    let members = variant
-      .fields
-      .iter()
-      .enumerate()
-      .map(|(j, field)| {
-        field
-          .ident
-          .as_ref()
-          .map_or_else(|| Member::Unnamed(Index::from(j)), |ident| Member::Named(ident.clone()))
-      })
-      .collect::<Vec<_>>();
-    let bindings = (0..n).map(|j| format_ident!("__pun_field{}", j)).collect::<Vec<_>>();
-    let types = &home_types[i];
-    let indices = (0..n).map(Index::from).collect::<Vec<_>>();
+    // the representation that the derive read specifies. A sample is made as its variant, so the
+    // other arm of the `match` is not reached.
+    let (shape, name, n) = (&shapes[i], format_ident!("OFFSETS{}", i), types.len());
+    let indices = (0..n).map(Index::from);
     let computed = quote!([#(#fields + <Self as __PunShapes>::#shape.0[#indices]),*]);
+    let measured = sample_offsets(variant, types, &computed);
     offsets.push(quote! {
-      const #offsets_name: [#usize; #n] = {
+      const #name: [#usize; #n] = {
         // Bound by `let`, so that the samples live as long as the pointers into them.
         let samples = &<Self as __PunShapes>::SAMPLES;
         let base = #layout::sample_of(samples, #i);
         if base.is_null() {
           #computed
         } else {
-          // SAFETY (of the generated code): The reference made from `base` meets the
-          // requirements of a reference: it is not null, aligned and not dangling, because `base`
-          // is `as_ptr` of a `MaybeUninit<Self>` in `SAMPLES`, and it points to a valid `Self`,
-          // because the sample is the variant made of samples of its fields, which are valid.
-          // Nothing writes `SAMPLES` while it lives.
-          match unsafe { &*base } {
-            Self::#name { #(#members: #bindings),* } => [#(
-              // SAFETY (of the generated code): Each binding is a reference to a field of the
-              // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as
-              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
-              // not negative, as it requires too.
-              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
-            ),*],
-            // Not the variant: a sample is made as its variant, so this is not reached.
-            #[allow(unreachable_patterns)]
-            _ => #computed,
-          }
+          #measured
         }
       };
     });
-    let markers = (0..variant.fields.len())
-      .map(|j| format_ident!("__PunVariant{}Field{}", i, j))
-      .collect::<Vec<_>>();
-    let mut layouts = vec![];
-    for (j, field) in variant.fields.iter().enumerate() {
-      let options = parse_options(&field.attrs, "a field of an enum", &["valid"])?;
-      let ty = &home_types[i][j];
-      let offset = quote!(<Self as __PunShapes>::#offsets_name[#j]);
-      layouts.push(match &options.valid {
-        None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
-        Some(ranges) => {
-          let ranges = valid_ranges(ranges, ty, root)?;
-          quote!(#root::layout::Field::restricted(
-            #offset,
-            const { &<#ty as #root::Pun>::LAYOUT.restricted(#ranges) },
-          ))
-        }
-      });
-      let (marker, next) = (
-        &markers[j],
-        markers.get(j + 1).map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics)),
-      );
-      items.push(quote! {
-        #[allow(non_camel_case_types)]
-        #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-        // SAFETY: `FIELD` is the field `#j` of the variant `#i` in the layout of the enum, of
-        // type `#ty`: `layouts` holds the fields of the variant in the order of their
-        // declarations. `Next` is the field after it, or `()` after the last. So the list is
-        // the fields of the variant in the layout, in order, as the `# Safety` of `Fields`
-        // requires.
-        unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
-          type Type = #ty;
-          type Next = #next;
-          type Last = ();
-          type Path<__P: #root::Path> = #root::At<__P, Self>;
-          const FIELD: ::core::option::Option<#root::layout::Field> =
-            ::core::option::Option::Some(*<#this as #root::Pun>::LAYOUT.variant_field(#i, #j));
-        }
-      });
-    }
-    let (fields, next) = (
-      markers.first().map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics)),
-      shadows.get(i + 1).map_or_else(|| quote!(()), |shadow| quote!(#shadow #ty_generics)),
-    );
-    items.push(quote! {
-      // As visible as the enum, so that it can be named by its implementation of `Pun`.
-      #[allow(dead_code, non_camel_case_types)]
-      #vis struct #shadow #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-      // SAFETY: `TAG` is the tag of the variant `#i` of the layout of the enum, whose fields are
-      // the list from its first marker. `Next` is the variant after it, or `()` after the last.
-      // So the list is the variants of the layout, in order, as the `# Safety` of `Variants`
-      // requires.
-      unsafe impl #impl_generics #root::Variants for #shadow #ty_generics #where_clause {
-        type Fields = #fields;
-        type Next = #next;
-        const TAG: ::core::option::Option<::core::primitive::u128> =
-          ::core::option::Option::Some(<#this as #root::Pun>::LAYOUT.variant_tag(#i));
-      }
-    });
+    let layouts = variant_fields(variant, types, &quote!(<Self as __PunShapes>::#name), root)?;
+    items.push(target.variant((i, count), types, None));
     variants.push(quote!(#root::layout::Variant::new(
       <Self as __PunShapes>::TAGS[#i],
       const {
@@ -3697,7 +3725,7 @@ fn derive_tagged(
       },
     )));
   }
-  let (first, outside, pin) = (&shadows[0], repr.c, pin(root));
+  let (first, outside, pin) = (target.variants(0, count), repr.c, pin(root));
   let offset_names = (0..count).map(|i| format_ident!("OFFSETS{}", i));
   let offset_lens = data.variants.iter().map(|variant| variant.fields.len());
   let variant_indices = 0..count;
@@ -3882,7 +3910,7 @@ fn derive_tagged(
       unsafe impl #impl_generics #root::Pun for #this #where_clause {
         type Elem = ();
         type Fields = ();
-        type Variants = #first #ty_generics;
+        type Variants = #first;
         type Rules = ();
         type Metadata = ();
         const PROBE: *const Self = ::core::ptr::null();
@@ -3912,88 +3940,42 @@ fn derive_tagged(
 /// offsets of the fields are found by a `match` on the sample. Every function that the generated
 /// code calls is an associated function of a type that `Layout::PIN` fixes, or a method of a
 /// value that one of them makes, as in the rest of the derive. The description that the
-/// experiments find has the type that `Layout::discover` returns, whatever the path names.
-/// `bounds` are those of `#[pun(bound(..))]`, if any.
+/// experiments find has the type that `Layout::discover` returns, whatever the path names. `id` is
+/// the identity of the enum.
 fn derive_discovered(
-  input: &DeriveInput,
+  target: &Target<'_>,
   data: &DataEnum,
-  root: &TokenStream,
-  bounds: Option<&Bounds>,
+  id: &TokenStream,
 ) -> Result<TokenStream> {
-  let (ident, vis) = (&input.ident, &input.vis);
-  let (_, ty_generics, _) = input.generics.split_for_impl();
-  let this = quote!(#ident #ty_generics);
-  let types = data.variants.iter().flat_map(|variant| &variant.fields).map(|field| &field.ty);
-  let generics = bounded(input, (types, core::iter::empty()), bounds, root);
-  let id = identity(input, &generics, root);
-  // The bounds of the implementations, which `bounded` puts on the parameters where it can.
-  let (impl_generics, _, where_clause) = generics.split_for_impl();
+  let (input, root, this) = (target.input, target.root, &target.this);
+  let (impl_generics, _, where_clause) = target.generics.split_for_impl();
   let count = data.variants.len();
   let usize = quote!(::core::primitive::usize);
   let layout = quote!(#root::layout::Layout);
-  let discover = quote!(<#this as __PunDiscover>);
   let (homes, home_types) = variant_homes(input, data);
 
   let (mut items, mut samples, mut offsets, mut observed, mut variants) =
     (vec![], vec![], vec![], vec![], vec![]);
-  let shadows = (0..count).map(|i| format_ident!("__PunVariant{}", i)).collect::<Vec<_>>();
-  for (i, variant) in data.variants.iter().enumerate() {
-    let name = &variant.ident;
-    let n = variant.fields.len();
-    let members = variant
-      .fields
-      .iter()
-      .enumerate()
-      .map(|(j, field)| {
-        field
-          .ident
-          .as_ref()
-          .map_or_else(|| Member::Unnamed(Index::from(j)), |ident| Member::Named(ident.clone()))
-      })
-      .collect::<Vec<_>>();
-    let types = &home_types[i];
-    let bindings = (0..n).map(|j| format_ident!("__pun_field{}", j)).collect::<Vec<_>>();
-    let offsets_name = format_ident!("OFFSETS{}", i);
-
+  for (i, (variant, types)) in data.variants.iter().zip(&home_types).enumerate() {
+    let (name, n, layouts) = (format_ident!("OFFSETS{}", i), types.len(), layouts(types, root));
     // A sample of the variant, if it has values.
+    let sample = variant_sample(variant, types, root);
     samples.push(quote! {
-      if #layout::inhabited_all(&[#(&<#types as #root::Pun>::LAYOUT),*]) {
-        #layout::wrap(Self::#name {
-          // SAFETY (of the generated code): Each field type has values, which is checked above,
-          // so `Layout::sample` makes a valid value of it from its layout, as `assume_init`
-          // requires (see the samples of `Option<T>` in `std_enums.rs`).
-          #(#members: unsafe { #layout::sample::<#types>().assume_init() }),*
-        })
+      if #layout::inhabited_all(#layouts) {
+        #sample
       } else {
         #layout::uninit::<Self>()
       }
     });
-    // The offsets of its fields, in its sample.
+    // The offsets of its fields, in its sample. Where that is not the variant, which
+    // `Layout::discover` finds, they are 0.
+    let measured = sample_offsets(variant, types, &quote!([0; #n]));
     offsets.push(quote! {
-      const #offsets_name: [#usize; #n] = {
+      const #name: [#usize; #n] = {
         let sample = &<Self as __PunDiscover>::SAMPLES[#i];
         let base = sample.as_ptr();
-        if #layout::inhabited_all(&[#(&<#types as #root::Pun>::LAYOUT),*]) {
-          // SAFETY (of the generated code): The reference made from `base` meets the
-          // requirements of a reference:
-          // - It is not null, aligned, and not dangling, because `base` is `as_ptr` of `sample`,
-          //   a reference to a `MaybeUninit<Self>` in the constant `SAMPLES`.
-          // - It points to a valid `Self`, because the variant has values, which is checked
-          //   above, so its sample is the variant made of valid fields.
-          // `SAMPLES` is a constant, which nothing writes while the reference lives.
-          match unsafe { &*base } {
-            Self::#name { #(#members: #bindings),* } => [#(
-              // SAFETY (of the generated code): Each binding is a reference to a field of the
-              // value at `base`, made from `base`. So both pointers are derived from the same
-              // allocation, and the bytes between them are in it, as
-              // `byte_offset_from_unsigned` requires. The distance is the offset of the field,
-              // not negative, as it requires too.
-              unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
-            ),*],
-            // Not the variant: `Layout::discover` finds that the sample is not.
-            #[allow(unreachable_patterns)]
-            _ => [0; #n],
-          }
+        if #layout::inhabited_all(#layouts) {
+          #measured
         } else {
           [0; #n]
         }
@@ -4002,27 +3984,12 @@ fn derive_discovered(
     let indices = (0..n).map(Index::from);
     observed.push(quote! {
       &[#(#root::layout::Field::new(
-        <Self as __PunDiscover>::#offsets_name[#indices],
+        <Self as __PunDiscover>::#name[#indices],
         &<#types as #root::Pun>::LAYOUT,
       )),*]
     });
     // The layout of the variant: its fields where the sample has them (none if it has no value).
-    let mut fields = vec![];
-    for (j, field) in variant.fields.iter().enumerate() {
-      let options = parse_options(&field.attrs, "a field of an enum", &["valid"])?;
-      let ty = &types[j];
-      let offset = quote!(<Self as __PunDiscover>::#offsets_name[#j]);
-      fields.push(match &options.valid {
-        None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
-        Some(ranges) => {
-          let ranges = valid_ranges(ranges, ty, root)?;
-          quote!(#root::layout::Field::restricted(
-            #offset,
-            const { &<#ty as #root::Pun>::LAYOUT.restricted(#ranges) },
-          ))
-        }
-      });
-    }
+    let fields = variant_fields(variant, types, &quote!(<Self as __PunDiscover>::#name), root)?;
     variants.push(quote!(#root::layout::Variant::discovered(
       #i,
       const { &<Self as __PunDiscover>::DESC }.variant_ranges(#i),
@@ -4040,60 +4007,10 @@ fn derive_discovered(
       },
     )));
 
-    // The lists of the fields and of the variants, as for an enum of a specified layout.
-    let markers = (0..n).map(|j| format_ident!("__PunVariant{}Field{}", i, j)).collect::<Vec<_>>();
-    for (j, ty) in types.iter().enumerate() {
-      let (marker, next) = (
-        &markers[j],
-        markers.get(j + 1).map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics)),
-      );
-      items.push(quote! {
-        #[allow(non_camel_case_types)]
-        #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-        // SAFETY: If the variant `#i` has values, `FIELD` is its field `#j` in the layout of the
-        // enum, of type `#ty`, at the offset observed on its sample (at the end of the enum if it
-        // has no byte and no rules, `Layout::sort_rust_fields`), and `Next` is the field after it.
-        // Otherwise the layout of the variant has no field, and `FIELD` is `None`, which ends the
-        // list. Either way the list is the fields of the variant in the layout, in order, as the
-        // `# Safety` of `Fields` requires.
-        unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
-          type Type = #ty;
-          type Next = #next;
-          type Last = ();
-          type Path<__P: #root::Path> = #root::At<__P, Self>;
-          const FIELD: ::core::option::Option<#root::layout::Field> =
-            if #discover::DESC.inhabited(#i) {
-              ::core::option::Option::Some(*<#this as #root::Pun>::LAYOUT.variant_field(#i, #j))
-            } else {
-              ::core::option::Option::None
-            };
-        }
-      });
-    }
-    let (first_field, next) = (
-      markers.first().map_or_else(|| quote!(()), |marker| quote!(#marker #ty_generics)),
-      shadows.get(i + 1).map_or_else(|| quote!(()), |shadow| quote!(#shadow #ty_generics)),
-    );
-    let shadow = &shadows[i];
-    items.push(quote! {
-      #[allow(dead_code, non_camel_case_types)]
-      #vis struct #shadow #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-      // SAFETY: `TAG` is the index of the variant `#i`, and `RANGES` its tags, in the layout of
-      // the enum. `Next` is the variant after it, or `()` after the last. So the list is the
-      // variants of the layout, in order, as the `# Safety` of `Variants` requires.
-      unsafe impl #impl_generics #root::Variants for #shadow #ty_generics #where_clause {
-        type Fields = #first_field;
-        type Next = #next;
-        const TAG: ::core::option::Option<::core::primitive::u128> =
-          ::core::option::Option::Some(<#this as #root::Pun>::LAYOUT.variant_tag(#i));
-        const RANGES: ::core::option::Option<&'static [(::core::primitive::u128, ::core::primitive::u128)]> =
-          <#this as #root::Pun>::LAYOUT.variant_ranges(#i);
-      }
-    });
+    let inhabited = quote!(<#this as __PunDiscover>::DESC.inhabited(#i));
+    items.push(target.variant((i, count), types, Some(&inhabited)));
   }
-  let (first, pin) = (&shadows[0], pin(root));
+  let (first, pin) = (target.variants(0, count), pin(root));
   let offset_decls = data.variants.iter().enumerate().map(|(i, variant)| {
     let (name, n) = (format_ident!("OFFSETS{}", i), variant.fields.len());
     quote!(const #name: [#usize; #n];)
@@ -4158,7 +4075,7 @@ fn derive_discovered(
       unsafe impl #impl_generics #root::Pun for #this #where_clause {
         type Elem = ();
         type Fields = ();
-        type Variants = #first #ty_generics;
+        type Variants = #first;
         type Rules = ();
         type Metadata = ();
         const PROBE: *const Self = ::core::ptr::null();
@@ -4198,55 +4115,28 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
   }
   let options = parse_options(&input.attrs, "a union", &["crate", "bound"])?;
   let root = options.root.clone().unwrap_or_else(|| quote!(::puns));
-  let (ident, vis) = (&input.ident, &input.vis);
-  let (_, ty_generics, _) = input.generics.split_for_impl();
-  let this = quote!(#ident #ty_generics);
   let types = data.fields.named.iter().map(|field| &field.ty);
   let generics = bounded(input, (types, core::iter::empty()), options.bounds.as_ref(), &root);
-  let id = identity(input, &generics, &root);
+  let (target, id) = (Target::new(input, &generics, &root), identity(input, &generics, &root));
+  let this = &target.this;
   // The bounds of the implementations, which `bounded` puts on the parameters where it can.
   let (impl_generics, _, where_clause) = generics.split_for_impl();
   let count = data.fields.named.len();
-  let shadows = (0..count).map(|i| format_ident!("__PunVariant{}", i)).collect::<Vec<_>>();
   let (mut items, mut variants, mut named, mut same) = (vec![], vec![], vec![], vec![]);
   for (i, field) in data.fields.named.iter().enumerate() {
     let name = format_ident!("F{}", i);
-    let ty = home(&this, &name, &field.ty);
+    let ty = home(this, &name, &field.ty);
     let member = &field.ident;
-    same.push(same_type(&quote!((*p).#member), &ty, &field.ty));
+    // An attribute below the derive may put a struct in place of the union. The pattern of a struct
+    // names each of its fields, so this one refuses a struct of several.
+    let same_field = same_type(&quote!((*p).#member), &ty, &field.ty);
+    same.push(quote!(let Self { #member: _ } = *p; #same_field));
     named.push((name, &field.ty));
     let options = parse_options(&field.attrs, "a field of a union", &["valid"])?;
     // Measured on the union as compiled, as for a struct of the `Rust` representation: 0 if the
     // union is `repr(C)`.
-    let offset = quote!({
-      let value = #root::layout::Layout::uninit::<Self>();
-      let start: *const Self = value.as_ptr();
-      // SAFETY: `start` points to `value`, an uninitialized `Self`, which is `Sized` as every
-      // union is, so `(*start).#member` is a place in its allocation. `&raw const` makes a pointer
-      // to it without reading it, which needs neither initialized bytes nor alignment. That
-      // pointer and `start` are derived from the same allocation, and the bytes between them are
-      // in it, as `byte_offset_from_unsigned` requires [1]. The distance is the offset of the
-      // field, which is not negative, as it requires too.
-      //
-      // [1] Per https://doc.rust-lang.org/1.99.0/core/primitive.pointer.html#method.offset_from:
-      //
-      //     `self` and `origin` must either
-      //
-      //     - point to the same address, or
-      //     - both be derived from a pointer to the same allocation, and the memory range
-      //       between the two pointers must be in bounds of that object.
-      unsafe { (&raw const (*start).#member).byte_offset_from_unsigned(start) }
-    });
-    let layout = match &options.valid {
-      None => quote!(#root::layout::Field::new(#offset, &<#ty as #root::Pun>::LAYOUT)),
-      Some(ranges) => {
-        let ranges = valid_ranges(ranges, &ty, &root)?;
-        quote!(#root::layout::Field::restricted(
-          #offset,
-          const { &<#ty as #root::Pun>::LAYOUT.restricted(#ranges) },
-        ))
-      }
-    };
+    let offset = measured(member, &root);
+    let layout = layout_field(&offset, &ty, options.valid.as_ref(), &root)?;
     variants.push(quote!(#root::layout::Variant::new(
       #i as ::core::primitive::u128,
       const {
@@ -4255,40 +4145,9 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
         )
       },
     )));
-    let marker = format_ident!("__PunVariant{}Field0", i);
-    let next = shadows.get(i + 1).map_or_else(|| quote!(()), |shadow| quote!(#shadow #ty_generics));
-    let shadow = &shadows[i];
-    items.push(quote! {
-      #[allow(non_camel_case_types)]
-      #vis struct #marker #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-      // SAFETY: `FIELD` is the one field of the variant `#i` of the layout of the union, the
-      // field `#i` of the union, of type `#ty`, at offset 0. `Next` is `()`. So the list is the
-      // fields of the variant, as the `# Safety` of `Fields` requires.
-      unsafe impl #impl_generics #root::Fields for #marker #ty_generics #where_clause {
-        type Type = #ty;
-        type Next = ();
-        type Last = ();
-        type Path<__P: #root::Path> = #root::At<__P, Self>;
-        const FIELD: ::core::option::Option<#root::layout::Field> =
-          ::core::option::Option::Some(*<#this as #root::Pun>::LAYOUT.variant_field(#i, 0));
-      }
-
-      #[allow(dead_code, non_camel_case_types)]
-      #vis struct #shadow #impl_generics(::core::marker::PhantomData<#this>) #where_clause;
-
-      // SAFETY: `TAG` is `#i`, the index of the variant of the union layout that is its field `#i`.
-      // `Next` is the variant after it, or `()` after the last. So the list is the variants of the
-      // layout, in order, as the `# Safety` of `Variants` requires.
-      unsafe impl #impl_generics #root::Variants for #shadow #ty_generics #where_clause {
-        type Fields = #marker #ty_generics;
-        type Next = #next;
-        const TAG: ::core::option::Option<::core::primitive::u128> =
-          ::core::option::Option::Some(<#this as #root::Pun>::LAYOUT.variant_tag(#i));
-      }
-    });
+    items.push(target.variant((i, count), &[ty], None));
   }
-  let first = shadows.first().map_or_else(|| quote!(()), |shadow| quote!(#shadow #ty_generics));
+  let first = target.variants(0, count);
   // A field added after the derive read the union would be a value that the layout does not
   // accept, which is sound as a target, and as a source, where it guarantees nothing.
   let homes = homes(input, &named, &quote!(#(#same)*));
@@ -4470,13 +4329,23 @@ mod tests {
     assert_eq!(compiled_root("#![crate_type]", &args), None);
     assert_eq!(compiled_root("#! /* a comment */ [crate_type = \"lib\"]", &args), None);
     assert_eq!(compiled_root("#![crate_type = \"lib\"", &args), None);
-    let added =
-      compiled_root("fn main() {}", &["--crate-name", "x", "-Zcrate-attr=crate_type=\"lib\""]);
-    assert_eq!(added, None);
+    // `rustc` reads both spellings of the name of an option.
+    for added in ["-Zcrate-attr=crate_type=\"lib\"", "-Zcrate_attr=crate_type=\"lib\""] {
+      assert_eq!(compiled_root("fn main() {}", &["--crate-name", "x", added]), None, "{added}");
+    }
     // Two files, such as the path of `rustc` that a driver is given, then the root file.
     assert_eq!(compiled_root("fn main() {}", &["rustc", "--crate-name", "x"]), None);
     assert_eq!(compiled(&["--crate-name", "x", "-"]), None);
     assert_eq!(compiled(&["--crate-name", "x", "/nonexistent/main.rs"]), None);
+  }
+
+  #[test]
+  fn a_crate_whose_derives_rustc_caches_is_none() {
+    let typed = ["--crate-name", "x", "--crate-type", "lib", "-Z"];
+    for cached in ["cache-proc-macros", "cache-proc-macros=yes", "cache_proc_macros=yes"] {
+      assert_eq!(compiled(&[&typed[..], &[cached]].concat()), None, "{cached}");
+    }
+    assert!(compiled(&[&typed[..], &["threads=8"]].concat()).is_some());
   }
 
   #[test]

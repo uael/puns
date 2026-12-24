@@ -588,6 +588,153 @@ fn a_pointer_of_a_lazy_region_leads_after_the_region() {
   let refused = Err(Error::Validity { at: 4 });
   assert_eq!((label(0), label(-4), label(12)), (refused, refused, refused));
 }
+/// A view checks a variant only for what its base does not prove. Two pointees of a value share no
+/// byte all the same, whichever of its aims the base proves, so a view finds the first variant that
+/// `from_head` accepts.
+#[test]
+fn a_view_keeps_the_pointees_of_a_variant_apart() {
+  /// A byte at its distance from here.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct To {
+    #[pun(pointer(u8 = off))]
+    off: InPlace<u8>,
+  }
+
+  /// A pointer, then a region of 1 byte that holds one.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct ToAndRegion {
+    to: To,
+    #[pun(len = 1, regions(eager region: To = 1, rest))]
+    data: InPlace<[u8]>,
+  }
+
+  /// The same region, after a byte.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct OnlyRegion {
+    byte: u8,
+    #[pun(len = 1, regions(eager region: To = 1, rest))]
+    data: InPlace<[u8]>,
+  }
+
+  /// Two pointers, whose pointees are in the order of the pointers.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Ab {
+    #[pun(pointer(a: u8 = off1))]
+    off1: InPlace<u8>,
+    #[pun(pointer(b: u8 = off2))]
+    off2: InPlace<u8>,
+  }
+
+  /// The same pointers, whose pointees are in the other order.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Ba {
+    #[pun(pointer(b: u8 = off2))]
+    off1: InPlace<u8>,
+    #[pun(pointer(a: u8 = off1))]
+    off2: InPlace<u8>,
+  }
+
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Once {
+    #[pun(pointer(a: u8 = off1))]
+    off1: InPlace<u8>,
+    off2: u8,
+  }
+
+  /// The second pointer of `Ab` alone.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct OnlyB {
+    off1: u8,
+    #[pun(pointer(b: u8 = off2))]
+    off2: InPlace<u8>,
+  }
+
+  /// Two pointers to one byte, which no value holds.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Twice {
+    #[pun(pointer(a: u8 = off1))]
+    off1: InPlace<u8>,
+    #[pun(pointer(b: u8 = off1))]
+    off2: InPlace<u8>,
+  }
+
+  #[derive(Pun)]
+  #[repr(u8)]
+  enum Maybe {
+    No,
+    Yes(To),
+  }
+
+  /// Two parts of a value, one after the other.
+  #[derive(Pun)]
+  #[repr(C)]
+  struct Parts<A: Pun, B: Pun>(A, B);
+
+  type Both = Parts<To, To>;
+  type First = Parts<To, u8>;
+  type Second = Parts<u8, To>;
+  type ToAndMaybe = Parts<To, Maybe>;
+  type ToAndBytes = Parts<To, [u8; 2]>;
+  type MaybeAndTo = Parts<Maybe, To>;
+  type OnlyMaybe = Parts<Maybe, u8>;
+
+  /// Compares what a view of `$one`, then of `$base`, finds in 4 bytes with what `from_head` does.
+  /// Gives how often it finds each, and none.
+  macro_rules! view {
+    ($one:ident $base:ident) => {{
+      #[derive(Pun)]
+      enum View<'a> {
+        One(&'a $one),
+        Base(&'a $base),
+      }
+      let mut found = [0; 3];
+      for index in (0u8..=255).step_by(if cfg!(miri) { 17 } else { 1 }) {
+        let bytes = [index & 3, (index >> 2) & 3, (index >> 4) & 3, index >> 6];
+        let expected = if puns::from_head::<$one>(&bytes).is_ok() {
+          0
+        } else if puns::from_head::<$base>(&bytes).is_ok() {
+          1
+        } else {
+          2
+        };
+        let got = match View::from_head(&bytes) {
+          Ok((View::One($one { .. }), _)) => 0,
+          Ok((View::Base($base { .. }), _)) => 1,
+          Err(_) => 2,
+        };
+        assert_eq!(got, expected, "{}, {bytes:?}", stringify!($one));
+        found[got] += 1;
+      }
+      found
+    }};
+  }
+  let found = [
+    view!(Both First),
+    view!(Both Second),
+    view!(ToAndRegion OnlyRegion),
+    view!(ToAndMaybe ToAndBytes),
+    view!(MaybeAndTo OnlyMaybe),
+    view!(Ab Ba),
+    view!(Ba Ab),
+  ];
+  assert!(cfg!(miri) || !found.as_flattened().contains(&0), "{found:?}");
+  assert_eq!((view!(Twice Once)[0], view!(Once Twice)[1]), (0, 0));
+
+  // A value proves its aims, and any part of them in their order.
+  let (from, _) = puns::from_head::<Ab>(&[2, 3, 7, 8]).unwrap();
+  let (whole, first, second): (&Ab, &Once, &OnlyB) =
+    (puns::pun_ref(from), puns::pun_ref(from), puns::pun_ref(from));
+  assert_eq!((whole.off1.get(), whole.off2.get()), (2, 3));
+  assert_eq!((first.off1.get(), second.off2.get()), (2, 3));
+}
 
 /// Two shared pointers to one list, whose prefix holds a pointer that is not shared.
 #[derive(Pun)]
@@ -2141,6 +2288,48 @@ mod reads {
     assert_eq!((same.name.pointee(), name.pointee()), ("a", "a"));
     // Plain bytes of a `Pair`, which a shared reference may read.
     assert_eq!(puns::as_bytes(root).len(), size_of::<Pair>());
+  }
+
+  #[test]
+  fn where_a_value_holds_an_eager_aim() {
+    const fn holds<T: ?Sized + puns::Pun>() -> bool {
+      T::LAYOUT.holds_eager_aims()
+    }
+
+    #[derive(puns::Pun)]
+    #[repr(C)]
+    struct Lazy {
+      #[pun(regions(near: Near<u32> = 4, rest))]
+      data: [u8],
+    }
+
+    assert!(holds::<Near<u32>>());
+    assert!(holds::<[Option<Near<u32>>]>());
+    // Neither in a pointee, nor in bytes that may be uninitialized.
+    assert!(!holds::<Lazy>());
+    assert!(!holds::<core::mem::MaybeUninit<Near<u32>>>());
+  }
+
+  #[test]
+  fn an_empty_slice_proves_no_element() {
+    #[derive(puns::Pun)]
+    #[repr(C)]
+    struct Aims {
+      #[pun(pointer(byte: u8 = 0))]
+      at: puns::InPlace<()>,
+    }
+
+    #[derive(Clone, Copy, puns::Pun)]
+    #[repr(C)]
+    #[pun(assert(1 == 2))]
+    struct Never;
+
+    // The size of a slice does not tell how many elements of size 0 it has.
+    let (aims, never): (&[Aims], &[Never]) = (&[], &[Never; 0]);
+    assert!(puns::try_pun_ref::<[Aims], [Aims; 1]>(aims).is_err());
+    assert!(puns::try_pun_ref::<[Never], [Never; 2]>(never).is_err());
+    // An array of no element needs no proof.
+    assert!(puns::pun_ref::<[Aims], [Aims; 0]>(aims).is_empty());
   }
 
   #[test]

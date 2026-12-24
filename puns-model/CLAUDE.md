@@ -8,7 +8,7 @@ published, and uses the test-only `verdict` feature of `puns`. Its crate documen
   ([The derive against other paths and rewritten
   items](../docs/testing.md#the-derive-against-other-paths-and-rewritten-items)).
 - `rewrite/` is an attribute that changes an item after the derive has read it, for the tests of
-  `puns` about the item that `rustc` compiles: two compile-fail cases and `tests/soundness.rs`. It
+  `puns` about the item that `rustc` compiles: three compile-fail cases and `tests/soundness.rs`. It
   is a dev-dependency of `puns` by path, which `cargo publish` leaves out.
 - `frames/` holds the checks in constants whose frames of evaluation `tests/frames.rs` measures,
   against what the validation counts.
@@ -26,6 +26,10 @@ both ways. A refusal for an unspecified layout is counted as imprecise, by desig
 (`hook::Verdict::unspecified`). A rule of the target that other rules of the source imply is
 checked rather than proven ([Not done yet](../docs/not_yet.md)). This is sound, and the model
 check does not count it as imprecise.
+
+A fault of the analysis that something other than the model finds, such as a review, shows a type, a
+source or a target that the model lacks. Add it to the model with the fix, and see that the model
+reports the fault without the fix.
 
 ## Build cost
 

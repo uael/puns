@@ -71,8 +71,8 @@ These tests check each claim of [What the derive trusts][soundness#what-the-deri
   its type two identities, on Linux with glibc and with musl. The unit tests of the derive check
   how it reads the arguments of `rustc`.
 - An attribute below the derive that changes the item: the compile-fail cases
-  `derive_item_rewritten` and `derive_enum_tag_rewritten`, and the tests of
-  `puns/tests/soundness.rs` that use the attribute of `puns-model/rewrite`.
+  `derive_item_rewritten`, `derive_item_replaced` and `derive_enum_tag_rewritten`, and the tests of
+  `puns/tests/soundness.rs` that use the attributes of `puns-model/rewrite`.
 
 ## Commands
 

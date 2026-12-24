@@ -7,13 +7,13 @@ error[E0080]: evaluation panicked: type is nested too deeply
 note: inside `puns::analysis::analyze`
  --> src/analysis.rs
   |
-  |   let mut relation = if hopeless { Relation::NEW } else { relate(a, b, fit.end, Checked::Marked) };
-  |                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: inside `puns::analysis::relate`
+  |   let relation = if hopeless { Relation::NEW } else { relate_whole(a, b, 0, fit.end) };
+  |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: inside `puns::analysis::relate_whole`
  --> src/analysis.rs
   |
-  |   relate_at(a, 0, b, 0, 0, end, checked)
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |   let mut relation = relate_at(a, 0, b, shift, shift, end, Checked::Marked);
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: inside `puns::analysis::relate_at`
  --> src/analysis.rs
   |

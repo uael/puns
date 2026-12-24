@@ -169,8 +169,13 @@ impl Range {
   /// Returns the width in bits in which the value is computed: [`bits`](Self::bits), but not
   /// narrower than a register ([`REGISTER`]).
   pub const fn fits(self) -> u8 {
+    self.fits_from(REGISTER)
+  }
+
+  /// Returns `width`, or [`bits`](Self::bits) if that is wider.
+  const fn fits_from(self, width: u8) -> u8 {
     let bits = self.bits();
-    if bits < REGISTER { REGISTER } else { bits }
+    if bits < width { width } else { bits }
   }
 
   /// Returns the width in bits of the narrowest of `u32`, `u64` and `u128` that holds every
@@ -400,21 +405,12 @@ pub const fn binary_how(op: Op, a: Range, b: Range) -> (How, Range) {
 /// `register` bits, and the range of its result.
 pub const fn binary_in(op: Op, a: Range, b: Range, register: u8) -> (How, Range) {
   let (range, fails, halves) = binary_range(op, a, b);
-  let mut width = register;
-  if a.bits() > width {
-    width = a.bits();
-  }
-  if b.bits() > width {
-    width = b.bits();
-  }
-  if range.bits() > width {
-    width = range.bits();
-  }
+  let result = range.fits_from(register);
+  let mut width = a.fits_from(b.fits_from(result));
   // A shift by its width or more is not what it is on `u128`.
   if matches!(op, Op::Shl | Op::Shr) && b.max() >= width as u128 {
     width = 128;
   }
-  let result = if range.bits() < register { register } else { range.bits() };
   (How { result, width, fails, halves: halves && width == 128 }, range)
 }
 
@@ -480,7 +476,6 @@ const fn fixed_point(next: &[Op], vars: Vars, var: u8, start: Range, walks: usiz
     if after.same(state) {
       return state;
     }
-    // Twice as it is, then each bound that moves goes as far as it can: at most four more times.
     state = if round < 2 { after } else { state.widen(after) };
     round += 1;
   }

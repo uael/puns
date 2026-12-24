@@ -25,7 +25,7 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   one variant leaves as padding is refused, even where the check of the tag would exclude that
   variant. Planned: relating such a target to each variant.
 - **Checking only what is not proven.** A proven part is read where it [shares a
-  check][how_puns_decides#proven-checked-and-refused] with a part that is not, and the pun is
+  check][how_puns_decides#parts-that-share-a-check] with a part that is not, and the pun is
   refused if that read reaches a byte that may be padding, as a proven union or a struct whose rule
   reads its padding may. Planned: checking only the parts that are not proven, and in a target
   union, only the fields that require no such byte initialized.
@@ -69,6 +69,7 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
   [`encodings.rs`], reads one fixed sequence of types. Planned: a choice among types at one place
   (`OPTIONAL` and `CHOICE` of ASN.1), and a type that holds itself (CBOR, MessagePack).
 
+[how_puns_decides#parts-that-share-a-check]: how_puns_decides.md#parts-that-share-a-check
 [`Atomic`]: https://doc.rust-lang.org/1.99.0/core/sync/atomic/struct.Atomic.html
 [`UnsafeCell`]: https://doc.rust-lang.org/1.99.0/core/cell/struct.UnsafeCell.html#memory-layout
 [`r-layout.repr.transparent.layout-abi`]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html#r-layout.repr.transparent.layout-abi
@@ -82,7 +83,6 @@ cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
 [`pun_ref`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.pun_ref.html
 [`tail`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.tail.html
 [api#writes-leave-a-valid-source]: api.md#writes-leave-a-valid-source
-[how_puns_decides#proven-checked-and-refused]: how_puns_decides.md#proven-checked-and-refused
 [layouts#padding-and-extent]: layouts.md#padding-and-extent
 [layouts#what-puns-assumes]: layouts.md#what-puns-assumes
 [macro@Pun#views]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#views

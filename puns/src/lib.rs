@@ -105,13 +105,29 @@ pub mod view;
 use core::{marker::PhantomData, mem::ManuallyDrop};
 
 use analysis::{
-  Analysis, Exact, MUTABLE, Marks, TAIL_UNSIZED_SOURCE, TAIL_UNSIZED_TARGET, analyze, analyze_tail,
-  mutable, mutable_part, mutable_unspecified,
+  Analysis, Exact, Marks, TAIL_UNSIZED_SOURCE, TAIL_UNSIZED_TARGET, analyze, analyze_tail, mutable,
+  mutable_part,
 };
 use layout::{Dfa, Endian, Field, Layout, Spec};
 pub use layout::{crc32, sum16};
 /// Implements [`Pun`](trait@Pun) for a struct, an enum or a union, or the reading functions of a
 /// view, from its declaration and its `#[pun(..)]` attributes.
+///
+/// ```
+/// use puns::{Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Listener {
+///   port: u16be,
+///   open: bool,
+/// }
+///
+/// let listener = puns::from_bytes::<Listener>(&[0x1f, 0x90, 1]).unwrap();
+/// assert_eq!((listener.port.get(), listener.open), (8080, true));
+/// // A byte of 2 is not a `bool`.
+/// assert!(puns::from_bytes::<Listener>(&[0x1f, 0x90, 2]).is_err());
+/// ```
 ///
 /// The derive takes the layout from the compiler, and the [valid] values from the `Pun`
 /// implementations of the fields and from the attributes, whose expressions [The language of
@@ -235,7 +251,8 @@ pub use layout::{crc32, sum16};
 /// not match its first restricted scalar, such as an EtherType. Otherwise its *base* is decided
 /// first: the first later variant to which [`pun_ref`] of it is proven, and from which
 /// [`try_pun_ref`] to it compiles. The variant is then checked only for what its base does not
-/// prove, and a base is decided once for all the variants that share it. In the view `AnyFrame` of
+/// prove, and for all of its eager aims if one of them is not proven, since no two pointees share a
+/// byte. A base is decided once for all the variants that share it. In the view `AnyFrame` of
 /// `examples/ethernet.rs`, a UDP frame is checked for its protocol after its base, the IPv4 frame,
 /// which checks the IPv4 checksum once. [Build time](crate::reference::performance#build-time)
 /// measures how a view's build time grows with its number of variants.
@@ -379,8 +396,29 @@ pub use layout::{crc32, sum16};
 /// `i128` in two's complement, so that a pointee may be before the struct, and is the field's
 /// integer by default, so a signed field gives a negative distance. `EXPR` may read other fields
 /// instead, and the field is then still an `InPlace`. After the type, `len = EXPR` gives the length
-/// of an unsized pointee. An aim that no method reads may leave out the name. [`InPlace`] shows a
-/// pointer.
+/// of an unsized pointee. An aim that no method reads may leave out the name.
+///
+/// A header that says where its text is, and how long it is:
+///
+/// ```
+/// use puns::{InPlace, Pun};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Title {
+///   count: u8,
+///   #[pun(pointer(text: str, len = count))]
+///   start: InPlace<u8>,
+/// }
+///
+/// // The text is 2 bytes long, and starts 3 bytes after the start of the `Title`.
+/// let title = puns::from_head::<Title>(&[2, 3, 0, b'h', b'i']).unwrap().0;
+/// assert_eq!(title.text(), "hi");
+/// // A text that goes past the end of the bytes is not one.
+/// assert!(puns::from_head::<Title>(&[3, 3, 0, b'h', b'i']).is_err());
+/// ```
+///
+/// [`InPlace`] shows a pointer to a value before the struct.
 ///
 /// ### `regions`
 ///
@@ -981,8 +1019,9 @@ impl<K: Pun + Copy> Tag<K> for [u8] {
 /// It holds where the pointee is, in a struct with a `#[pun(pointer(..))]` or eager regions
 /// ([`macro@Pun`]). Since no safe code makes a value of a struct that holds one, the safe read of a
 /// pointee needs no check ([Eager aims](crate::reference::soundness#eager-aims)). It is
-/// `repr(transparent)` over `T`, which [`InPlace::get`] reads. It is not a [`Pun`] type, so no pun
-/// makes one, and it is not `Clone`, `Copy` or `Default`. `puns` makes one only in the
+/// `repr(transparent)` over `T`, which [`InPlace::get`] reads, and has the niches of `T`, which an
+/// `Option` of the struct may use. It is not a [`Pun`] type, so no pun makes one, and it is not
+/// `Clone`, `Copy` or `Default`. `puns` makes one only in the
 /// [samples](macro@Pun#enums-with-fields) of an enum, which it reads at compile time and never
 /// gives to safe code.
 ///
@@ -1993,7 +2032,9 @@ pub enum Error {
     /// aim that leads to no pointee that fits there, or a pointee whose own pointees end past the
     /// start of what follows it in the order of a copy. A `size` or `len` rule read by `from_head`
     /// is at 0, and so is the error of a [view](macro@Pun#views). The check visits a deep pointee
-    /// after the ones that follow it, so the first part it finds is not always the lowest.
+    /// after the ones that follow it, so the first part it finds is not always the lowest. It
+    /// checks the fields of a struct in the order of their declaration, so for a struct of the
+    /// `Rust` representation this offset may differ from one build to another.
     at: usize,
   },
   /// The check of the pointees of eager aims stopped at one of its bounds before it found the
@@ -2069,13 +2110,6 @@ const UNSPECIFIED: &str = "the pun depends on a part of the source or of the tar
   and `Result` included, whose layout `puns` does not assume): another compiler, or \
   `-Zrandomize-layout`, could arrange it otherwise. Only the same type at the same place proves \
   it.\nAdd `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`";
-
-/// A `&mut` to a source with a part of an unspecified layout.
-const UNSPECIFIED_MUT: &str = "what may be written through the `&mut` must leave a valid source, \
-  which has a part with an unspecified layout (a struct, a tuple or an enum of the `Rust` \
-  representation): the analysis does not tell what a write leaves there.\nAdd `#[repr(C)]` (or \
-  `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`. A tuple takes no `repr`: \
-  put a `repr(C)` struct in its place, or take a `&` if nothing is written";
 
 /// A value that holds an eager aim, which no function makes.
 const EAGER_BY_VALUE: &str = "the target holds an eager aim, whose pointee is checked with it and \
@@ -2176,7 +2210,9 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   /// The analysis of the last bytes of the source as the target.
   const TAIL_ANALYSIS: Analysis = analyze_tail(&S::LAYOUT, &D::LAYOUT);
 
-  const MUTABLE: bool = mutable(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit);
+  /// Why a `&mut` to a `D` cannot be made from one to an `S`, apart from their eager aims, if it
+  /// cannot.
+  const MUTABLE: Option<&'static str> = mutable(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit);
 
   /// Fail to compile if `message` says why.
   const fn require(message: Option<Message>) {
@@ -2208,22 +2244,16 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     None
   }
 
-  /// Why no `&mut` is made from a `&mut` to an `S` to a `D`, for their eager aims, if it is not.
-  const fn eager_mut() -> Option<Message> {
+  /// Why no `&mut` to a `D` is made from one to an `S`, if it is not: their eager aims, or `why`.
+  const fn check_mut(why: Option<&'static str>) -> Option<Message> {
     if S::LAYOUT.holds_eager(false) || D::LAYOUT.holds_eager(false) {
-      Some(Message::new(EAGER_MUT))
-    } else {
-      None
+      return Some(Message::new(EAGER_MUT));
+    }
+    match why {
+      Some(why) => Some(Message::new(why)),
+      None => None,
     }
   }
-
-  /// Why a `&mut` to a `D` cannot be made from one to an `S`, when [`Plan::MUTABLE`] is false.
-  const NOT_MUTABLE: &'static str =
-    if mutable_unspecified(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit) {
-      UNSPECIFIED_MUT
-    } else {
-      MUTABLE
-    };
 
   /// Why the pun of the last bytes of the source does not meet the `need` (a part), if it does
   /// not.
@@ -2250,10 +2280,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   const BY_REF: () = Self::require(Self::check(Need::REF));
   const BY_MUT: () = {
     let () = Self::BY_REF;
-    Self::require(Self::eager_mut());
-    if !Self::MUTABLE {
-      Message::new(Self::NOT_MUTABLE).panic();
-    }
+    Self::require(Self::check_mut(Self::MUTABLE));
   };
   const HEAD: () = Self::require(Self::check(Need::PART));
   const HEAD_REF: () = Self::require(Self::check(Need::PART_REF));
@@ -2266,10 +2293,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
   const FROM_TAIL: () = Self::require(Self::check_from_tail());
   const FROM_TAIL_MUT: () = {
     let () = Self::FROM_TAIL;
-    Self::require(Self::eager_mut());
-    if !Self::MUTABLE {
-      Message::new(Self::NOT_MUTABLE).panic();
-    }
+    Self::require(Self::check_mut(Self::MUTABLE));
   };
 
   /// Why the target cannot be taken from the end of the source (bytes) at run time, if it
@@ -2290,13 +2314,7 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     if let Some(message) = Self::check(Need::PART_REF) {
       return Some(message);
     }
-    if let Some(message) = Self::eager_mut() {
-      return Some(message);
-    }
-    match mutable_part(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit, 0) {
-      Some(why) => Some(Message::new(why)),
-      None => None,
-    }
+    Self::check_mut(mutable_part(&S::LAYOUT, &D::LAYOUT, &Self::ANALYSIS.fit, 0))
   }
 
   /// Why a `&mut` to the last bytes of the source cannot be handed out, if it cannot.
@@ -2304,22 +2322,13 @@ impl<S: ?Sized + Pun, D: ?Sized + Pun> Plan<S, D> {
     if let Some(message) = Self::check_tail(Need::PART_REF) {
       return Some(message);
     }
-    if let Some(message) = Self::eager_mut() {
-      return Some(message);
-    }
     let Analysis { fit, shift, .. } = Self::TAIL_ANALYSIS;
-    match mutable_part(&S::LAYOUT, &D::LAYOUT, &fit, shift) {
-      Some(why) => Some(Message::new(why)),
-      None => None,
-    }
+    Self::check_mut(mutable_part(&S::LAYOUT, &D::LAYOUT, &fit, shift))
   }
 
   const TRY_MUT: () = {
     let () = Self::TRY_REF;
-    Self::require(Self::eager_mut());
-    if !Self::MUTABLE {
-      Message::new(Self::NOT_MUTABLE).panic();
-    }
+    Self::require(Self::check_mut(Self::MUTABLE));
   };
 
   /// Pointer to the target at `source`, when there is nothing to check (`BY_REF`,
@@ -2850,7 +2859,7 @@ pub const fn pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> &mut D 
   // `value`, and points to a valid `D`. It is made from `source`, a pointer that may write, so
   // writes through it are allowed. The reference has the lifetime of the exclusive borrow `value`,
   // so nothing else reads or writes the bytes while it lives. What may be written through it is any
-  // `D`, padding included. `Plan::MUTABLE` is `true` (`mutable`): every value of `D`, padding
+  // `D`, padding included. `Plan::MUTABLE` is `None` (`mutable`): every value of `D`, padding
   // included, is accepted by the layout of `S` apart from its rules, so it is a valid `S` (`Pun`,
   // section Safety). So `value` is a valid `S` when the borrow ends.
   unsafe { &mut *Plan::<S, D>::cast(source).cast_mut() }
@@ -3212,7 +3221,7 @@ pub const fn try_pun_mut<S: ?Sized + Pun, D: ?Sized + Pun>(value: &mut S) -> Res
   // requirements of `try_cast` hold as in `try_pun_ref`.
   match unsafe { Plan::<S, D>::try_cast::<Plan<S, D>>(source, None) } {
     // SAFETY: `Plan::<S, D>::TRY_MUT` compiled, so `Plan::<S, D>::TRY_REF` did too, and
-    // `Plan::MUTABLE` is `true`. As in `try_pun_ref`, `target` is aligned for `D`, is within
+    // `Plan::MUTABLE` is `None`. As in `try_pun_ref`, `target` is aligned for `D`, is within
     // `value`, and points to a valid `D`. It is made from `source`, a pointer that may write. The
     // reference has the lifetime of the exclusive borrow `value`. As in `pun_mut`, every value of
     // `D`, padding included, is a valid `S`, so `value` is a valid `S` when the borrow ends.
@@ -3892,7 +3901,7 @@ pub const fn from_head_mut<D: ?Sized + Pun>(
       // valid `D`, as in `from_head`. It is made from `front`, the exclusive borrow of the first
       // `size` bytes, which is not used again, so nothing else reads or writes them while the
       // reference lives. Any `D`, padding included, may be written through it. `Plan::MUTABLE` is
-      // `true`, so every value of `D` is valid bytes: `D` has no padding.
+      // `None`, so every value of `D` is valid bytes: `D` has no padding.
       Ok((unsafe { &mut *target }, rest))
     }
     Err(error) => Err(error),
@@ -3957,7 +3966,7 @@ pub const fn from_tail_mut<D: ?Sized + Pun>(
       // SAFETY: `target` is the address of the sized `D` that `Plan::back` validated, and `back` is
       // its `size_of::<D>()` bytes. It is not null, aligned, within `back`, and points to a valid
       // `D`, as in `from_tail`. It is made from `back`, the exclusive borrow of these bytes, which
-      // is not used again. As in `from_head_mut`, `Plan::MUTABLE` is `true`, so any `D` written
+      // is not used again. As in `from_head_mut`, `Plan::MUTABLE` is `None`, so any `D` written
       // through it is valid bytes.
       Ok((rest, unsafe { &mut *target }))
     }
@@ -4257,7 +4266,8 @@ pub const fn aim_of<S: ?Sized + Pun, K: Item<S::Rules>>(value: &S) -> &ValueOf<S
 /// Returns a mutable reference to the pointee of an eager aim of the value at `holder`.
 ///
 /// The second argument names the aim of `S` ([`AimOf`]). The pointee is where the struct's check
-/// found it, and the one that the method `name(&self)` of the aim reads.
+/// found it, and the one that the method `name(&self)` of the aim reads. The result is made from
+/// `holder`, and keeps its provenance.
 ///
 /// # Safety
 ///

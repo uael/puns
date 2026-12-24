@@ -8,6 +8,10 @@
 //! string, alone and after a field. The bytes are every pattern of every length up to 6, over an
 //! alphabet that reaches every decision of the types below. Each pattern is placed at an aligned
 //! and at a misaligned address. Under Miri, the lengths go up to 3, over a smaller alphabet.
+//!
+//! `try_pun_ref` and `pun_ref` are also checked from every slice of up to 2 values to arrays of up
+//! to 2 elements, with elements of size 0 among them, since the size of a slice does not tell how
+//! many of those it has.
 
 use core::num::NonZero;
 
@@ -16,6 +20,7 @@ use puns::{
   layout::{Dfa, DfaState, Layout},
   num::u8in,
 };
+use puns_model::{Bytes, Mode, Unions, Valid};
 
 #[derive(Pun, Debug)]
 #[repr(C)]
@@ -67,6 +72,18 @@ struct ZeroTail {
 struct Void1 {
   n: core::convert::Infallible,
   x: u8,
+}
+
+/// An element of size 0 whose rule no value meets.
+#[derive(Pun, Debug, Clone, Copy)]
+#[repr(C)]
+#[pun(assert(1 == 2))]
+struct Unmet;
+
+impl puns_model::Oracle for Unmet {
+  fn check(_: &Bytes, _: usize, _: &mut [bool], mode: Mode) -> Valid {
+    Ok(!mode.required)
+  }
 }
 
 /// A byte, then elements without values: the byte alone is the only value.
@@ -627,6 +644,76 @@ fn typed_sources_to_strings() {
   count += check_typed::<ByteNz, str>(o("str"), &mut errors);
   count += check_typed::<[u8; 2], Msg>(o("Msg"), &mut errors);
   println!("== typed sources to strings: {count} values, {} errors", errors.len());
+  for error in errors.iter().take(20) {
+    println!("   {error}");
+  }
+  assert!(errors.is_empty(), "{} errors", errors.len());
+}
+
+/// Checks `try_pun_ref` and `pun_ref` from every slice of up to 2 values of `S` to `[D; N]`, and
+/// returns the number of slices tried.
+///
+/// The array is valid if the slice has its size and each of its elements is a valid `D`, its
+/// requirements included. A slice that does not meet the requirements of `S` is left out, since
+/// `puns` promises nothing of it.
+fn check_slices<S: puns_model::Oracle, D: puns_model::Oracle, const N: usize>(
+  errors: &mut Vec<String>,
+) -> usize {
+  let verdict = const { hook::verdict::<[S], [D; N]>() };
+  let holds = |bytes: &Bytes| {
+    S::check(bytes, 0, &mut vec![false; bytes.len()], Mode::requires(Unions::Field)) == Ok(true)
+  };
+  let values: Vec<_> = puns_model::values::<S>().into_iter().filter(|p| holds(p)).collect();
+  let mut slices = vec![vec![]];
+  slices.extend(values.iter().map(|a| vec![a]));
+  slices.extend(values.iter().flat_map(|a| values.iter().map(move |b| vec![a, b])));
+  for slice in &slices {
+    // SAFETY: Each `p` is a value of `values::<S>()`, of `size_of::<S>()` bytes. The model check
+    // relies on the oracles being right, which Miri checks. These are the requirements of `make`.
+    let source: Vec<S> = slice.iter().map(|p| unsafe { puns_model::make::<S>(p) }).collect();
+    let bytes: Vec<Option<u8>> = slice.iter().flat_map(|p| p.iter().copied()).collect();
+    let want = bytes.len() == size_of::<[D; N]>()
+      && <[D; N] as puns_model::Oracle>::check(
+        &bytes,
+        0,
+        &mut vec![false; bytes.len()],
+        Mode::requires(Unions::Field),
+      ) == Ok(true);
+    let got = hook::try_pun_ref::<[S], [D; N]>(&source).is_some_and(|result| result.is_ok());
+    if got != want || verdict.pun_ref && !want {
+      errors.push(format!(
+        "{} of {} -> {}: try_pun_ref {got}, pun_ref compiles {}, but valid {want}",
+        core::any::type_name::<[S]>(),
+        source.len(),
+        core::any::type_name::<[D; N]>(),
+        verdict.pun_ref
+      ));
+    }
+  }
+  slices.len()
+}
+
+/// Checks the slices of `S` to the arrays of 0, 1 and 2 elements of each target.
+fn check_slices_of<S: puns_model::Oracle>(errors: &mut Vec<String>) -> usize {
+  check_slices::<S, (), 0>(errors)
+    + check_slices::<S, (), 1>(errors)
+    + check_slices::<S, (), 2>(errors)
+    + check_slices::<S, Unmet, 0>(errors)
+    + check_slices::<S, Unmet, 1>(errors)
+    + check_slices::<S, Unmet, 2>(errors)
+    + check_slices::<S, bool, 0>(errors)
+    + check_slices::<S, bool, 1>(errors)
+    + check_slices::<S, bool, 2>(errors)
+}
+
+#[test]
+fn slices_to_arrays() {
+  let mut errors = vec![];
+  let count = check_slices_of::<()>(&mut errors)
+    + check_slices_of::<Unmet>(&mut errors)
+    + check_slices_of::<bool>(&mut errors)
+    + check_slices_of::<u8in<0, 2>>(&mut errors);
+  println!("== slices to arrays: {count} slices, {} errors", errors.len());
   for error in errors.iter().take(20) {
     println!("   {error}");
   }

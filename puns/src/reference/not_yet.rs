@@ -8,7 +8,7 @@
 //! [`pun_ref`]: pun_ref
 //! [`tail`]: tail
 //! [api#writes-leave-a-valid-source]: super::api#writes-leave-a-valid-source
-//! [how_puns_decides#proven-checked-and-refused]: super::how_puns_decides#proven-checked-and-refused
+//! [how_puns_decides#parts-that-share-a-check]: super::how_puns_decides#parts-that-share-a-check
 //! [layouts#padding-and-extent]: super::layouts#padding-and-extent
 //! [layouts#what-puns-assumes]: super::layouts#what-puns-assumes
 //! [macro@Pun#views]: macro@Pun#views

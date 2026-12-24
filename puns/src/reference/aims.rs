@@ -1,8 +1,8 @@
 // The chapter is docs/aims.md, read on GitHub as well. Rustdoc keeps the first
 // definition of a link, so these, before it, make its links to items and chapters intra-doc.
+//! [`aim_mut`]: aim_mut
 //! [`AIM_PARTS`]: AIM_PARTS
 //! [`AimOf`]: AimOf
-//! [`aim_mut`]: aim_mut
 //! [`Error::Limit`]: Error::Limit
 //! [`Error::Validity`]: Error::Validity
 //! [`from_bytes`]: from_bytes
@@ -10,13 +10,13 @@
 //! [`from_tail`]: from_tail
 //! [`InPlace`]: InPlace
 //! [`Pointee`]: trait@Pointee
-//! [trait-pun]: trait@Pun
 //! [`Thin`]: Thin
 //! [layouts#the-same-type]: super::layouts#the-same-type
 //! [macro@Pun#aims]: macro@Pun#aims
 //! [macro@Pun#regions]: macro@Pun#regions
 //! [rules]: super::rules
 //! [soundness#eager-aims]: super::soundness#eager-aims
+//! [trait-pun]: trait@Pun
 #![doc = include_str!("../../docs/aims.md")]
 
 // The items of the crate, which the links of this chapter name. Only rustdoc reads them.

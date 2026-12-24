@@ -193,9 +193,25 @@ fn line<S: Pun, D: Pun>() -> String {
   format!("{} -> {}: {}\n", type_name::<S>(), type_name::<D>(), flags::<S, D>())
 }
 
+/// A type within another one.
+#[derive(Pun)]
+#[repr(C)]
+struct Within<D: Pun>(D);
+
+/// Returns which byte patterns of the size of `D` it accepts from bytes ([`patterns`]), alone as
+/// within a struct, an array or a slice.
+fn accepted<D: Pun>() -> String {
+  let (name, alone) = (type_name::<D>(), patterns::<D>());
+  assert_eq!(patterns::<Within<D>>(), alone, "`{name}` within a struct, and alone");
+  assert_eq!(patterns::<[D; 1]>(), alone, "`{name}` within an array, and alone");
+  let slice = hook::verdict::<[u8], [D]>().try_pun_ref;
+  assert_eq!(slice, alone != "refused", "`{name}` within a slice, and alone");
+  alone
+}
+
 /// Returns which byte patterns of the size of `D` it accepts from bytes (`try_pun_ref`): how many,
 /// and a hash of which. If `puns` refuses to read a `D` from bytes, it says so.
-fn accepted<D: Pun>() -> String {
+fn patterns<D: Pun>() -> String {
   if !hook::verdict::<[u8], D>().try_pun_ref {
     return "refused".to_owned();
   }

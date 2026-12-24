@@ -474,15 +474,15 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> src/validate.rs
   |
-  |     matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Stored(_), .. })))
-  |              ^^^^^^^^^
+  |     let () = RulesOf::<T>::LISTED;
+  |              ^^^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
  --> src/validate.rs
   |
   |     let stored = const {
   |  ________________^
-  | |     assert!(listed::<T, T::Rules>(0), "not the rules of the struct");
+  | |     let () = RulesOf::<T>::LISTED;
   | |     matches!(T::LAYOUT.rule(L::RULE), Some(Rule::Aim(Aim { start: Start::Stored(_), .. })))
   | |   };
   | |___^
