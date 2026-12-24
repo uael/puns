@@ -315,9 +315,8 @@ compute, for your own code.
   message payload, and gives the tag values that select it.
 - [`Error`][error-type] says which check failed: the alignment, the size, the values, or the limit
   of the check of pointees.
-- [`InPlace`][InPlace], [`Thin`][Thin], [`Pointee`][Pointee], [`Metadata`][Metadata],
-  [`AimOf`][AimOf] and [`AIM_PARTS`][AIM_PARTS] declare and bound the aims of a struct
-  ([Aims][aims]).
+- [`InPlace`][InPlace], [`Thin`][Thin], [`Pointee`][Pointee], [`AimOf`][AimOf] and
+  [`AIM_PARTS`][AIM_PARTS] declare and bound the aims of a struct ([Aims][aims]).
 - [`num`][num] has numbers of a fixed byte order, and integers restricted to some values.
 - [`layout`][layout] has the types that declare a scalar by hand, the checksums, the automata of
   patterns, and `UNSTABLE`, which says whether the `unstable` feature is on.
@@ -486,7 +485,6 @@ additional terms or conditions.
 [InPlace]: https://docs.rs/puns/0.3.0-beta.4/puns/struct.InPlace.html
 [Thin]: https://docs.rs/puns/0.3.0-beta.4/puns/struct.Thin.html
 [Pointee]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Pointee.html
-[Metadata]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Metadata.html
 [AimOf]: https://docs.rs/puns/0.3.0-beta.4/puns/struct.AimOf.html
 [AIM_PARTS]: https://docs.rs/puns/0.3.0-beta.4/puns/constant.AIM_PARTS.html
 [changelog]: https://github.com/uael/puns/blob/v0.3.0-beta.4/CHANGELOG.md

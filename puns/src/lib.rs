@@ -759,7 +759,9 @@ pub use layout::{crc32, sum16};
 /// assert!(puns::from_bytes::<Word>(&[1, 2, 3, 4]).is_ok());
 /// ```
 pub use puns_derive::Pun;
-pub use thin::{Metadata, Pointee, Thin};
+#[doc(hidden)]
+pub use thin::Metadata;
+pub use thin::{Pointee, Thin};
 pub use validate::AIM_PARTS;
 #[doc(hidden)]
 pub use validate::Shared;
