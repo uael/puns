@@ -1,5 +1,6 @@
 //! The code that the derive writes names each item by its whole path: every kind of type derives
-//! `Pun` in a module without the prelude where the names of the primitive types mean another type.
+//! `Pun` in a module without the prelude where the names of the primitive types mean another type,
+//! and has constants of its own with the names of those of `Pun`.
 
 mod renamed {
   #![no_implicit_prelude]
@@ -37,6 +38,15 @@ mod renamed {
   pub enum Order {
     Less,
     More,
+  }
+
+  /// Its variants have the names of the constants of `Pun`.
+  #[derive(Pun)]
+  #[repr(u8)]
+  pub enum Constant {
+    ID,
+    LAYOUT,
+    PROBE,
   }
 
   #[derive(Pun)]
@@ -117,6 +127,24 @@ mod renamed {
     Packet(&'a Packet),
     Other(&'a [p::u8]),
   }
+
+  #[derive(Pun)]
+  enum Never {}
+
+  macro_rules! constants {
+    ($($(#[$generic:ident])? $ty:ty),* $(,)?) => {$(
+      impl$(<$generic>)? $ty {
+        pub const ID: p::u8 = 1;
+        const LAYOUT: p::u8 = 2;
+        const PROBE: p::u8 = 3;
+      }
+    )*};
+  }
+
+  constants! {
+    Kind, Order, Packet, Table, Name, #[T] Pair<T>, Wrapped, Word, Message, Value, Found, Any<'_>,
+    Never,
+  }
 }
 
 use renamed::{Any, Kind, Message, Packet, Table};
@@ -125,6 +153,7 @@ fn main() {
   let bytes = [1, 0, 0, 2, 2, 9];
   let packet = puns::from_bytes::<Packet>(&bytes).unwrap();
   assert!(packet.odd() && matches!(packet.kind(), Ok(Kind::Answer)));
+  assert_eq!(Packet::ID, 1);
   assert_eq!(packet.rest(), [9]);
   assert!(matches!(Any::from_bytes(&bytes), Ok(Any::Packet(_))));
   assert!(matches!(Any::from_bytes(&bytes[1..]), Ok(Any::Other(_))));

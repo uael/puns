@@ -3168,13 +3168,13 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
         // behavior, which `docs/soundness.md` discloses ("Errors of const evaluation").
         const LAYOUT: #root::layout::Layout = unsafe {
           #root::layout::Layout::structure::<Self>(
-            Self::PROBE,
+            <Self as #root::Pun>::PROBE,
             const { &#root::layout::Layout::#sorted([#(#layouts),*]) },
             const { &[#(#rules),*] },
           )
         }
         #rust
-        .identified(Self::ID)
+        .identified(<Self as #root::Pun>::ID)
         .measured::<Self>();
         const ID: #root::layout::Id = #id;
         #null_optimized
@@ -3274,7 +3274,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
         type Metadata = ();
         const PROBE: *const Self = ::core::ptr::null();
         const LAYOUT: #root::layout::Layout =
-          #root::layout::Layout::uninhabited::<Self>().identified(Self::ID);
+          #root::layout::Layout::uninhabited::<Self>().identified(<Self as #root::Pun>::ID);
         const ID: #root::layout::Id = #id;
       }
     });
@@ -3915,7 +3915,7 @@ fn derive_tagged(
             )
           },
         )
-        .identified(Self::ID);
+        .identified(<Self as #root::Pun>::ID);
         const ID: #root::layout::Id = #id;
       }
     };
@@ -4077,7 +4077,7 @@ fn derive_discovered(
               &<Self as __PunDiscover>::DESC,
               &<Self as __PunDiscover>::FIELDS,
             )
-            .identified(Self::ID);
+            .identified(<Self as #root::Pun>::ID);
         const ID: #root::layout::Id = #id;
       }
     };
@@ -4193,7 +4193,7 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
         const LAYOUT: #root::layout::Layout = #root::layout::Layout::union::<Self>(
           const { &#root::layout::Enum::union(const { &[#(#variants),*] }) },
         )
-        .identified(Self::ID);
+        .identified(<Self as #root::Pun>::ID);
         const ID: #root::layout::Id = #id;
       }
     };
