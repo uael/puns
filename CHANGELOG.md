@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0-beta.5](https://github.com/uael/puns/compare/v0.3.0-beta.4...v0.3.0-beta.5) - 2026-12-25
+
+### Added
+
+- [**breaking**] an automaton is its states, without an `id` ([#132](https://github.com/uael/puns/pull/132))
+- assume the last of equal niches where rustc takes it ([#116](https://github.com/uael/puns/pull/116))
+- enums whose values are all initialized bytes are plain ([#114](https://github.com/uael/puns/pull/114))
+- assume the first of equal niches, and write the tag of a variant in place ([#104](https://github.com/uael/puns/pull/104))
+
+### Fixed
+
+- a static with the name of a generated variable refuses no type ([#146](https://github.com/uael/puns/pull/146))
+- a source is initialized where it is in every order of its fields ([#145](https://github.com/uael/puns/pull/145))
+- the analysis ends where a source of an unspecified layout has no end ([#144](https://github.com/uael/puns/pull/144))
+- a type may have a constant of its own named `ID` or `PROBE` ([#143](https://github.com/uael/puns/pull/143))
+- an unsized tail that may be uninitialized is no source of an eager aim ([#142](https://github.com/uael/puns/pull/142))
+- a loop that ends at a fault leaves no window open ([#140](https://github.com/uael/puns/pull/140))
+- the tag of an enum whose fields are aligned to more than an integer ([#137](https://github.com/uael/puns/pull/137))
+- `set_variant` compiles for a variant that no value is ([#136](https://github.com/uael/puns/pull/136))
+- say what to write instead in the refusals that only gave a reason ([#135](https://github.com/uael/puns/pull/135))
+- messages say what to write instead ([#131](https://github.com/uael/puns/pull/131))
+- an enum of more than 128 variants with fields compiles ([#122](https://github.com/uael/puns/pull/122))
+- an array of values with eager aims is a slice of them ([#120](https://github.com/uael/puns/pull/120))
+- a check of elements of no byte with an eager aim ends at once ([#119](https://github.com/uael/puns/pull/119))
+- a rule casts what a function of rules or a walk computes ([#118](https://github.com/uael/puns/pull/118))
+- a `&mut` pun may break a rule in an enum as in a struct ([#117](https://github.com/uael/puns/pull/117))
+- types of many fields that point at themselves compile ([#115](https://github.com/uael/puns/pull/115))
+- check any number of pointees that wait for others ([#113](https://github.com/uael/puns/pull/113))
+- check an enum or a union of no byte that has a rule or an aim ([#112](https://github.com/uael/puns/pull/112))
+- a slice of elements of size 0 keeps its length ([#111](https://github.com/uael/puns/pull/111))
+- an empty slice proves no element of an array ([#108](https://github.com/uael/puns/pull/108))
+- the derive refuses an item of another kind in place of the one it read ([#107](https://github.com/uael/puns/pull/107))
+- a type inside another one is known as it is alone ([#106](https://github.com/uael/puns/pull/106))
+- a proof keeps the pointees of a value apart and in order ([#100](https://github.com/uael/puns/pull/100))
+- four refusals that no reason backs ([#102](https://github.com/uael/puns/pull/102))
+- no verdict depends on where rustc puts a field ([#101](https://github.com/uael/puns/pull/101))
+- the derive names each item by its whole path ([#98](https://github.com/uael/puns/pull/98))
+- the identity of a literal holds its whole value ([#99](https://github.com/uael/puns/pull/99))
+- no identity where `rustc` keeps the output of the derive ([#103](https://github.com/uael/puns/pull/103))
+
+### Other
+
+- what a second user of the reference looked for ([#147](https://github.com/uael/puns/pull/147))
+- what each check requires of its input and its loops ([#141](https://github.com/uael/puns/pull/141))
+- how to write bytes, and what a whole read of the docs found ([#139](https://github.com/uael/puns/pull/139))
+- what a first user of the reference looked for ([#138](https://github.com/uael/puns/pull/138))
+- read QUIC integers with `quic`, and hide a trait that no caller uses ([#134](https://github.com/uael/puns/pull/134))
+- one loop for CRC-32, and one list of rules ([#133](https://github.com/uael/puns/pull/133))
+- measure the checks and the builds again ([#130](https://github.com/uael/puns/pull/130))
+- read numbers that a usize of 16 bits would cut ([#129](https://github.com/uael/puns/pull/129))
+- correct what the comparison with 0.3.0-beta.4 found ([#126](https://github.com/uael/puns/pull/126))
+- types that never lead back to themselves take no loop ([#125](https://github.com/uael/puns/pull/125))
+- a type has one check wherever it is in a pointee ([#124](https://github.com/uael/puns/pull/124))
+- compute the ranges of a scalar in one place ([#123](https://github.com/uael/puns/pull/123))
+- a check of types that point at one another has few instances ([#121](https://github.com/uael/puns/pull/121))
+- state what a result depends on, and what holds an eager aim ([#110](https://github.com/uael/puns/pull/110))
+- simpler code, with the same verdicts and the same machine code ([#97](https://github.com/uael/puns/pull/97))
+- start the chapters of the reference from examples, in plainer sentences ([#95](https://github.com/uael/puns/pull/95))
+- an example of Bluetooth HCI packets typed by their tags ([#89](https://github.com/uael/puns/pull/89))
+
 ## [0.3.0-beta.4](https://github.com/uael/puns/compare/v0.3.0-beta.3...v0.3.0-beta.4) - 2026-12-04
 
 ### Other
