@@ -1558,7 +1558,9 @@ const fn find_skip(
   if len_b == 0 {
     return Skip::No;
   }
-  let len_a = a.repeats(pos, run_a, false, &mut repeats_a);
+  // An opaque part of the source is as what every layout of it has: the same for each of its bytes.
+  let seen = Run { kind: run_a.kind.seen(), ..*run_a };
+  let len_a = a.repeats(pos, &seen, false, &mut repeats_a);
   // Outermost repetitions first: they skip the most.
   let mut i = 0;
   while i < len_b {
