@@ -480,7 +480,7 @@ and names the crate by the inputs of its `StableCrateId`. The [crate docs of
 `puns-derive`][puns-derive] state its parts, and where the derive cannot make one, and [What the
 derive trusts][soundness#what-the-derive-trusts] what it trusts of `rustc` there.
 
-[`pun_mut`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.pun_mut.html
+[`pun_mut`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.pun_mut.html
 [how_puns_decides#parts-that-share-a-check]: how_puns_decides.md#parts-that-share-a-check
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [type-layout]: https://doc.rust-lang.org/1.99.0/reference/type-layout.html
@@ -499,24 +499,24 @@ derive trusts][soundness#what-the-derive-trusts] what it trusts of `rustc` there
 [`r-type.struct.layout`]: https://doc.rust-lang.org/1.99.0/reference/types/struct.html#r-type.struct.layout
 [`transmute`]: https://doc.rust-lang.org/1.99.0/core/mem/fn.transmute.html
 [offset_of layout]: https://doc.rust-lang.org/1.99.0/core/mem/macro.offset_of.html#layout-is-subject-to-change
-[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.4/puns_derive/
+[puns-derive]: https://docs.rs/puns-derive/0.3.0-beta.5/puns_derive/
 
-[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.as_bytes.html
-[`Dfa`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/struct.Dfa.html
-[`from_head`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.from_head.html
-[`head_mut`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.head_mut.html
-[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/constant.UNSTABLE.html
-[`num`]: https://docs.rs/puns/0.3.0-beta.4/puns/num/index.html
-[`Pun`]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Pun.html
-[`Scalar`]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Scalar.html
-[`Spec`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/struct.Spec.html
-[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/struct.Spec.html#method.maybe_uninit
-[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/struct.Spec.html#method.stored_as
-[`tail_mut`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.tail_mut.html
-[`u8in`]: https://docs.rs/puns/0.3.0-beta.4/puns/num/struct.u8in.html
+[`as_bytes`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.as_bytes.html
+[`Dfa`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/struct.Dfa.html
+[`from_head`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.from_head.html
+[`head_mut`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.head_mut.html
+[`layout::UNSTABLE`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/constant.UNSTABLE.html
+[`num`]: https://docs.rs/puns/0.3.0-beta.5/puns/num/index.html
+[`Pun`]: https://docs.rs/puns/0.3.0-beta.5/puns/trait.Pun.html
+[`Scalar`]: https://docs.rs/puns/0.3.0-beta.5/puns/trait.Scalar.html
+[`Spec`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/struct.Spec.html
+[`Spec::maybe_uninit`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/struct.Spec.html#method.maybe_uninit
+[`Spec::stored_as`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/struct.Spec.html#method.stored_as
+[`tail_mut`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.tail_mut.html
+[`u8in`]: https://docs.rs/puns/0.3.0-beta.5/puns/num/struct.u8in.html
 [aims#checking-an-aim]: aims.md#checking-an-aim
 [api#initialized-bytes]: api.md#initialized-bytes
-[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#compile-time-errors
+[macro@Pun#compile-time-errors]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#compile-time-errors
 [how_puns_decides#the-analysis]: how_puns_decides.md#the-analysis
 [rules]: rules.md
 [rules#reading-the-bytes-of-the-value]: rules.md#reading-the-bytes-of-the-value
