@@ -274,11 +274,14 @@ The trybuild test has passing cases (`tests/compile-pass/` and `tests/compile-pa
 trybuild builds instead of checking. A filter by case (`-- trybuild=<case>`) leaves them out, so a
 refusal that a constant makes is then not seen: write `.stderr` files with a whole run. The one of
 `rust_enum_absent_fields` names an allocation of `rustc` by a number, which any change of the
-analysis may change. Miri ignores it. Generate its `.stderr` files with the pinned
-stable, or copy each from the log of its CI job, where `ACTUAL OUTPUT` is the new file. `gh api
-repos/uael/puns/actions/jobs/<job>/logs` gives that log while other jobs of the run go on, which
-`gh run view --log` does not. A program that `puns` must accept, and refused once, is a passing case
-of its own: in another test file, a refusal keeps the whole file from building, and names no test.
+analysis may change. Miri ignores it. Generate its `.stderr` files with the pinned stable, or copy
+each from the log of its CI job, where `ACTUAL OUTPUT` is the new file.
+`gh api repos/uael/puns/actions/jobs/<job>/logs` gives that log while other jobs of the run go on,
+which `gh run view --log` does not. A program that `puns` must accept, and refused once, is a
+passing case of its own: in another test file, a refusal keeps the whole file from building, and
+names no test. A case whose function takes an unsized type takes a pointer to it,
+`let _: fn(&Packet) -> &Flags = flags;`, since `let _ = flags;` instantiates nothing, and the
+refusal is not seen.
 
 Each Miri run of the tests is ten jobs in CI. Without the feature, there are eight parts: seven
 name their files, of which `tests/aims.rs` is four, by the names of its tests, and the eighth takes

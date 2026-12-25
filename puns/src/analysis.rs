@@ -132,7 +132,7 @@ impl RunKind {
     match self {
       RunKind::Pad => true,
       RunKind::Atom(spec) => spec.may_be_uninit(),
-      RunKind::Opaque(layout) => !layout.always_init(),
+      RunKind::Opaque(layout) => !layout.initialized(),
       RunKind::Any | RunKind::Pattern(_) => false,
     }
   }
@@ -140,7 +140,7 @@ impl RunKind {
   /// What a source is known to hold in this run: for an opaque run, what every layout of it has.
   const fn seen(self) -> Self {
     match self {
-      RunKind::Opaque(layout) if layout.always_init() => RunKind::Any,
+      RunKind::Opaque(layout) if layout.initialized() => RunKind::Any,
       RunKind::Opaque(_) => RunKind::Pad,
       kind => kind,
     }

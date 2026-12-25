@@ -470,6 +470,23 @@ fn an_enum_whose_values_cover_its_bytes_is_plain() {
     byte: Bytes,
   }
 
+  /// The rule reads a byte by its offset, so it depends on the order of the fields of the tuple.
+  #[derive(Pun, Clone, Copy)]
+  #[repr(C)]
+  #[pun(assert(be(0, 1) < 8))]
+  struct Covered {
+    kind: u8,
+    pair: (u8, bool),
+  }
+
+  #[derive(Pun, Clone, Copy)]
+  #[repr(C)]
+  #[pun(assert(be(0, 1) < 8))]
+  struct Hollow {
+    kind: u8,
+    pair: (u8, u16),
+  }
+
   /// Reads each byte of each value if the type is plain, and returns whether it is.
   fn plain<T: Pun + Copy>(values: &[T]) -> bool {
     if !T::LAYOUT.is_plain() {
@@ -495,6 +512,11 @@ fn an_enum_whose_values_cover_its_bytes_is_plain() {
     Holder { some: NonZero::new(1), byte: Bytes::B(1) }
   ]));
   assert!(plain::<core::convert::Infallible>(&[]));
+  assert!(plain(&[Covered { kind: 1, pair: (2, true) }]));
+  assert!(!plain(&[Hollow { kind: 1, pair: (2, 3) }]));
+  // Another order of the fields leaves padding.
+  #[cfg(not(feature = "unstable"))]
+  assert!(!plain(&[(1u8, 2u16, 3u8)]));
 
   // The value is uninitialized where there is none, or shorter than the longest.
   assert!(!plain(&[None, Some(1u8)]));
