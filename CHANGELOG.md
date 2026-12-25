@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/uael/puns/compare/v0.3.0-beta.5...v0.3.0) - 2026-12-25
+
+What changes from 0.2.4, the last stable version. The changelog of each beta lists the pull requests.
+
+### Added
+
+- *Aims*: a struct can point at another place of the bytes that hold it, as a file header does at a table, or a self-relative pointer at its value. One check follows the pointers of a whole list or tree, and safe methods read what they lead to ([Aims](https://github.com/uael/puns/blob/v0.3.0/docs/aims.md)).
+- Enums of the `Rust` representation, `Option` and `Result` included, without the `unstable` feature, where `puns` knows the layout that `rustc` gives them. The build fails if `rustc` ever lays one out otherwise ([What `puns` assumes](https://github.com/uael/puns/blob/v0.3.0/docs/layouts.md#what-puns-assumes)).
+- `Pun` for tuples of up to 12 elements, and its derive for packed unions.
+- The reference, in [`docs/`](https://github.com/uael/puns/tree/v0.3.0/docs) and as `puns::reference`.
+
+### Changed
+
+- [**breaking**] `Error::Validity` holds the offset of the part that is not valid. Match it as `Error::Validity { .. }`.
+- [**breaking**] `Error` is `#[non_exhaustive]`, with a new variant `Limit` for pointers that a check does not follow to their end.
+- [**breaking**] `layout::Dfa` has no field `id`.
+
+### Removed
+
+- [**breaking**] `validate_but_never` and `layout::Spec::never`, which declared self-relative pointers. Declare one as an aim instead.
+- [**breaking**] `layout::sorted_ranges`.
+- [**breaking**] The types that the derive makes layouts of, such as `layout::Layout`, `Field` and `Rule`, are hidden and no part of the API.
+
+### Fixed
+
+- The derive refuses an attribute macro below it that puts an item of another kind in place of the one that it read, which gave invalid values in safe code ([#107](https://github.com/uael/puns/pull/107)).
+- The analysis ends for a source that has a rule that reads bytes by offset, a part with an unspecified layout and an unsized end ([#144](https://github.com/uael/puns/pull/144)).
+
 ## [0.3.0-beta.5](https://github.com/uael/puns/compare/v0.3.0-beta.4...v0.3.0-beta.5) - 2026-12-25
 
 ### Added

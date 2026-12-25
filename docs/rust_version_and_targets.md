@@ -91,18 +91,18 @@ What `unsafe` code assumes of the target (the alignment of a primitive, the widt
 [1.82]: https://blog.rust-lang.org/2024/10/17/Rust-1.82.0/
 [1.83]: https://blog.rust-lang.org/2024/11/28/Rust-1.83.0/
 [1.99]: https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/
-[sixteen]: https://github.com/uael/puns/blob/v0.3.0-beta.5/puns-model/sixteen/src/lib.rs
+[sixteen]: https://github.com/uael/puns/blob/v0.3.0/puns-model/sixteen/src/lib.rs
 
-[derive-offsets]: https://docs.rs/puns-derive/0.3.0-beta.5/puns_derive/#sizes-and-offsets
+[derive-offsets]: https://docs.rs/puns-derive/0.3.0/puns_derive/#sizes-and-offsets
 [testing#miri]: testing.md#miri
 [`long_running_const_eval`]: https://doc.rust-lang.org/1.99.0/rustc/lints/listing/deny-by-default.html#long-running-const-eval
 [`LINT_TERMINATOR_LIMIT`]: https://github.com/rust-lang/rust/blob/1.99.0/compiler/rustc_const_eval/src/const_eval/machine.rs
 [`recursion_limit`]: https://doc.rust-lang.org/1.99.0/reference/attributes/limits.html#r-attributes.limits.recursion_limit
-[`Error`]: https://docs.rs/puns/0.3.0-beta.5/puns/enum.Error.html
-[`from_bytes`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.from_bytes.html
-[`num`]: https://docs.rs/puns/0.3.0-beta.5/puns/num/index.html
+[`Error`]: https://docs.rs/puns/0.3.0/puns/enum.Error.html
+[`from_bytes`]: https://docs.rs/puns/0.3.0/puns/fn.from_bytes.html
+[`num`]: https://docs.rs/puns/0.3.0/puns/num/index.html
 [how_puns_decides#bounds-of-the-analysis]: how_puns_decides.md#bounds-of-the-analysis
 [layouts#the-same-type]: layouts.md#the-same-type
-[macro@Pun#enums-with-fields]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#enums-with-fields
-[macro@Pun#get]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#get
+[macro@Pun#enums-with-fields]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#enums-with-fields
+[macro@Pun#get]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#get
 [rules]: rules.md

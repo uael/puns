@@ -116,6 +116,12 @@ Merging that PR publishes to crates.io and creates a GitHub release with a `v<ve
 - `release_always = false`: nothing is published by an ordinary push, only by merging a release PR
   (a branch whose name starts with `release-plz-`). The first release, 0.1.0, was the merge of the
   first release PR.
+- GitHub holds the CI of the release PR at `action_required`, since a bot pushed it. Approve the run
+  of its last commit: `gh api -X POST repos/uael/puns/actions/runs/<id>/approve`.
+- release-plz opens no PR where nothing changed since the last release, as from 0.3.0-beta.5 to
+  0.3.0. Open it by hand then, from a branch whose name starts with `release-plz-`: the version in
+  both `Cargo.toml` files and in the dependency on `puns-derive`, `Cargo.lock`, `cargo xtask links`,
+  and a section of `CHANGELOG.md`, which becomes the text of the GitHub release.
 
 ### Commit Message Format
 
