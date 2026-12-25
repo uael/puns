@@ -1,7 +1,7 @@
 error[E0080]: evaluation panicked:
-              cannot pun: a byte that the target requires to be initialized is padding in the source.
-              If it is between or after the fields of a struct or of a variant, declare it as a field, such as `reserved: [u8; 3]`.
-              This is at byte 0 of the target.
+              cannot pun: the pun depends on a part of the source or of the target with an unspecified layout (a struct or a tuple of the `Rust` representation, or an enum of it, `Option` and `Result` included, whose layout `puns` does not assume): another compiler, or `-Zrandomize-layout`, could arrange it otherwise. Only the same type at the same place proves it.
+              Add `#[repr(C)]` (or `#[repr(u8)]` to an enum), or enable the `unstable` feature of `puns`.
+              This is at byte 3 of the target.
 
     --> src/lib.rs
      |

@@ -2246,8 +2246,9 @@ impl Layout {
     let Kind::Struct(fields, _) = self.kind else { panic!("not a struct") };
     let stable = Stable::of_parts(fields);
     if self.rules_read_bytes() && !stable.deep {
-      // Rust still specifies where the fields are.
-      return Stable { specified: true, ..Stable::opaque(stable.size, false) };
+      // Rust still specifies where the fields are, and so whether they leave padding.
+      let init = Self { stable, ..*self }.initialized();
+      return Stable { specified: true, ..Stable::opaque(stable.size, init) };
     }
     stable
   }
@@ -2317,7 +2318,7 @@ impl Layout {
       if field.size > 0 {
         sized += 1;
         sum += field.size;
-        init &= field.always_init();
+        init &= field.initialized();
         // A field with rules does not count either, because its rules are checked where the field
         // is, and that depends on the order.
         all_any &= matches!(field.uniform, Uniform::Any) && !field.has_rules;
@@ -2433,30 +2434,6 @@ impl Layout {
     let same_bytes =
       self.stable.size && !self.has_rules && matches!(self.uniform, Uniform::Any | Uniform::Pad);
     !UNSTABLE && !self.stable.fixed && !same_bytes
-  }
-
-  pub(crate) const fn always_init(&self) -> bool {
-    if !self.stable.fixed {
-      return self.stable.init;
-    }
-    match self.kind {
-      Kind::Scalar(spec) => !spec.may_be_uninit(),
-      Kind::Array(elem, _) => elem.always_init(),
-      Kind::Struct(fields, _) => {
-        let (mut i, mut covered) = (0, 0);
-        while i < fields.len() {
-          if fields[i].layout.size > 0 {
-            if fields[i].offset != covered || !fields[i].layout.always_init() {
-              return false;
-            }
-            covered += fields[i].layout.size;
-          }
-          i += 1;
-        }
-        !self.unsized_ && covered == self.size
-      }
-      Kind::Slice(_) | Kind::Pattern(_) | Kind::Enum(_) => false,
-    }
   }
 
   /// Returns whether no part of the layout, at any depth, has an unspecified layout that `puns`
@@ -3199,8 +3176,12 @@ impl Layout {
     }
   }
 
-  /// Returns whether every byte of every value, up to the end of its tail, is initialized.
+  /// Returns whether every byte of every value, up to the end of its tail, is initialized. Without
+  /// the `unstable` feature, it is in every layout that Rust allows.
   pub(crate) const fn initialized(&self) -> bool {
+    if !UNSTABLE && !self.stable.fixed {
+      return self.stable.init;
+    }
     let no_tag = Field::new(0, &NO_TAG);
     match self.kind {
       Kind::Scalar(spec) => !spec.may_be_uninit(),
