@@ -132,7 +132,7 @@ This is at byte 0 of the target.
 errors][api#compile-time-errors] says why, and how to read the messages.
 
 ```sh
-cargo add puns
+cargo add puns@0.3.0-beta.4
 ```
 
 ### Reading a packet
@@ -188,12 +188,13 @@ assert_eq!(buffer[1], 63);
 ```
 
 Rules can also compute other checksums, read variable-length integers and `walk` a chain of headers
-([The language of rules][rules]), and the [derive's documentation][derive] lists the other
-attributes. A rule is checked when `puns` reads the bytes, but the fields stay writable, so `puns`
-doesn't rely on it for memory safety ([requirements]). A struct can also point at another place of
-the bytes it was read from, as the self-relative pointers of [`nearest`][nearest] do, and `puns`
-checks the value there with the struct ([Aims][aims]). No safe code can write such a pointer, so
-it's the one rule that `puns` relies on ([Soundness][soundness]).
+([The language of rules][rules]). Where options come before the payload, [`regions`][regions] split
+the trailing slice into both, with a method for each. The [derive's documentation][derive] lists the
+other attributes. A rule is checked when `puns` reads the bytes, but the fields stay writable, so
+`puns` doesn't rely on it for memory safety ([requirements]). A struct can also point at another
+place of the bytes it was read from, as the self-relative pointers of [`nearest`][nearest] do, and
+`puns` checks the value there with the struct ([Aims][aims]). No safe code can write such a pointer,
+so it's the one rule that `puns` relies on ([Soundness][soundness]).
 
 ### Reading one of several types
 
@@ -363,9 +364,9 @@ Rust's own Safe Transmute project compares the two types as well, inside the com
   invariant ([details][deriving]).
 - Without a `repr`, the compiler is free to change the layout of a type, and `puns` refuses anything
   that depends on it unless you turn on the [`unstable` feature][unstable]. For enums without
-  fields, and for many enums with fields, `Option` and `Result` included, `puns` [assumes the
-  layout][assumed] that `rustc` gives them, under conditions that page states, and fails to compile
-  if `rustc` ever lays one out otherwise. For data that leaves the program, use the integers of
+  fields, and for many enums with fields, `Option` and `Result` included, `puns` assumes the layout
+  that `rustc` gives them, and fails to compile if `rustc` ever lays one out otherwise ([What `puns`
+  assumes][assumed] has the conditions). For data that leaves the program, use the integers of
   [`puns::num`][num], like `u32be`, whose byte order is the same on every target.
 
 [Not done yet][not-yet] lists what is planned, [Limits of
@@ -454,6 +455,7 @@ additional terms or conditions.
 [num]: https://docs.rs/puns/0.3.0-beta.4/puns/num/index.html
 [layout]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/index.html
 [derive]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html
+[regions]: https://docs.rs/puns/0.3.0-beta.4/puns/derive.Pun.html#regions
 [trait-pun]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Pun.html
 [Scalar]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Scalar.html
 [Tag]: https://docs.rs/puns/0.3.0-beta.4/puns/trait.Tag.html

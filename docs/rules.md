@@ -127,7 +127,8 @@ Besides its fields, a rule is made of:
 
 Where Rust would panic with overflow checks, the rule fails, in every build profile. That is on an
 overflow of `+`, `-` or `*`, a division or remainder by zero, a shift by 128 or more, and a read or
-a range outside the value. The first failure stops the evaluation:
+a range outside the value. The first failure stops the evaluation, and the error does not say which
+rule failed ([`Error::Validity`]):
 
 ```rust
 use puns::Pun;
@@ -340,6 +341,7 @@ limit where it is, with the numbers.
 [`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/examples/ethernet.rs
 [`transport.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.4/puns/examples/transport.rs
 
+[`Error::Validity`]: https://docs.rs/puns/0.3.0-beta.4/puns/enum.Error.html#variant.Validity
 [`from_head`]: https://docs.rs/puns/0.3.0-beta.4/puns/fn.from_head.html
 [`layout::Crc`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/struct.Crc.html
 [`layout::Dfa`]: https://docs.rs/puns/0.3.0-beta.4/puns/layout/struct.Dfa.html

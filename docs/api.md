@@ -265,7 +265,8 @@ error[E0080]: evaluation panicked:
               cannot pun: a byte that the target requires
               to be initialized is padding in the source.
               If it is between or after the fields of a struct or of a
-              variant, declare it as a field, such as `reserved: [u8; 3]`.
+              variant of an enum, even one without fields, declare it
+              as a field, such as `reserved: [u8; 3]`.
               This is at byte 1 of the target.
 ...
 note: the above error was encountered while instantiating `fn pun_ref::<Header, [u8; 8]>`

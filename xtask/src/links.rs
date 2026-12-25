@@ -64,20 +64,22 @@ const SOURCES: &str = "puns/src";
 /// The source of the derive, whose generated docs link pages of `puns` as `{DOCS}page#section`.
 const DERIVE: &str = "puns-derive/src/lib.rs";
 
-/// A link that names a version: the text before the version, and the version in it, from the
-/// version of `puns` (`{v}`).
+/// A link that names a version: the text before the version, and what follows it, from the version
+/// of `puns` (`{v}`). The command that adds `puns` to a package names it too, since `cargo add puns`
+/// takes the newest stable release, which can lack what the README of a pre-release describes.
 ///
-/// The version follows the text, after a `/`, and is made of the characters of a version
+/// The version follows the text, after a `/` or an `@`, and is made of the characters of a version
 /// ([`is_version`]). A link with nothing after the text (a `)` or a space) has none yet.
 ///
 /// `puns-derive` has the version of `puns` (`version_group` in `release-plz.toml`).
-const PINNED: [(&str, &str); 6] = [
-  ("https://docs.rs/puns", "{v}"),
-  ("https://docs.rs/puns-derive", "{v}"),
-  ("https://img.shields.io/docsrs/puns", "{v}"),
-  ("https://crates.io/crates/puns", "{v}"),
-  ("https://github.com/uael/puns/blob", "v{v}"),
-  ("https://github.com/uael/puns/tree", "v{v}"),
+const PINNED: [(&str, &str); 7] = [
+  ("https://docs.rs/puns", "/{v}"),
+  ("https://docs.rs/puns-derive", "/{v}"),
+  ("https://img.shields.io/docsrs/puns", "/{v}"),
+  ("https://crates.io/crates/puns", "/{v}"),
+  ("https://github.com/uael/puns/blob", "/v{v}"),
+  ("https://github.com/uael/puns/tree", "/v{v}"),
+  ("cargo add puns", "@{v}"),
 ];
 
 /// The branches that a link names as they are, since no release contains them: `wip`, which keeps
@@ -85,7 +87,7 @@ const PINNED: [(&str, &str); 6] = [
 const BRANCHES: [&str; 1] = ["wip"];
 
 /// Images of the repository, which GitHub, crates.io and docs.rs all show from this host.
-const RAW: (&str, &str) = ("https://raw.githubusercontent.com/uael/puns", "v{v}");
+const RAW: (&str, &str) = ("https://raw.githubusercontent.com/uael/puns", "/v{v}");
 
 const fn is_version(c: char) -> bool {
   c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')
@@ -460,19 +462,17 @@ fn pin(text: &str, version: &str) -> String {
       out.push_str(&rest[..at + base.len()]);
       match after.chars().next() {
         // A version, which this replaces.
-        Some('/') => {
+        Some(mark) if want.starts_with(mark) => {
           let name = after[1..].split(|c| !is_version(c)).next().unwrap_or_default();
           if BRANCHES.contains(&name) {
             rest = after;
             continue;
           }
-          out.push('/');
           out.push_str(&want);
           rest = &after[1 + name.len()..];
         }
         // None yet.
         None | Some(')' | ' ' | '>' | '\n') => {
-          out.push('/');
           out.push_str(&want);
           rest = after;
         }
@@ -1079,7 +1079,8 @@ mod tests {
                 ![f](https://raw.githubusercontent.com/uael/puns/main/docs/charts/checks.svg)\n\
                 [g]: https://docs.rs/puns-derive/latest/puns_derive/\n\
                 [h]: https://github.com/uael/puns/issues\n\
-                [i]: https://github.com/uael/puns/tree/wip\n";
+                [i]: https://github.com/uael/puns/tree/wip\n\
+                cargo add puns\ncargo add puns@0.1.0 --features unstable\n";
     let want = "[a]: https://docs.rs/puns/1.2.3-beta.4/puns/#soundness\n\
                 [b](https://docs.rs/puns/1.2.3-beta.4) \
                 [c](https://crates.io/crates/puns/1.2.3-beta.4)\n\
@@ -1088,7 +1089,8 @@ mod tests {
                 ![f](https://raw.githubusercontent.com/uael/puns/v1.2.3-beta.4/docs/charts/checks.svg)\n\
                 [g]: https://docs.rs/puns-derive/1.2.3-beta.4/puns_derive/\n\
                 [h]: https://github.com/uael/puns/issues\n\
-                [i]: https://github.com/uael/puns/tree/wip\n";
+                [i]: https://github.com/uael/puns/tree/wip\n\
+                cargo add puns@1.2.3-beta.4\ncargo add puns@1.2.3-beta.4 --features unstable\n";
     assert_eq!(pin(text, "1.2.3-beta.4"), want);
     assert_eq!(pin(want, "1.2.3-beta.4"), want);
   }

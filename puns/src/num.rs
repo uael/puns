@@ -36,6 +36,24 @@
 //! A rule of `#[derive(Pun)]` reads a signed integer under a cast, and does not read a
 //! floating-point number ([Fields in a rule](crate::reference::rules#fields-in-a-rule)).
 //!
+//! An enum of 2 bytes or more, such as one of `repr(u16)`, has the byte order of the target. For
+//! another order, declare the field as a number, and make the enum from its value with
+//! [`try_pun`](crate::try_pun):
+//!
+//! ```
+//! use puns::{Pun, num::u16be};
+//!
+//! #[derive(Pun, Clone, Copy, Debug, PartialEq)]
+//! #[repr(u16)]
+//! enum Kind {
+//!   Data = 1,
+//!   End = 2,
+//! }
+//!
+//! let kind = u16be::from_bytes([0, 2]);
+//! assert_eq!(puns::try_pun::<_, Kind>(kind.get()).unwrap(), Kind::End);
+//! ```
+//!
 //! # Constant types and ranges
 //!
 //! A *constant type*, for a magic number, is an integer whose only valid value is its parameter
