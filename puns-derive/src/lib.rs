@@ -84,6 +84,10 @@
 //! layout's fails the build, with "not where the field is", "not the rules of the struct" or "not
 //! the operations of the expression".
 //!
+//! Each name that the generated code binds starts with `__`, because a pattern takes a static or a
+//! constant that the module of the type has under that name, whatever the hygiene of the macro. Only
+//! the parameter `bytes` of the functions of a view does not, since their documentation shows it.
+//!
 //! The derive writes the type of each field once, as an associated type of a trait that it declares
 //! and implements for the type, where `Self` is the type, as in its declaration, and the rest of
 //! the generated code names that associated type. A function that is never called compiles only if
@@ -396,8 +400,8 @@ fn identity(input: &DeriveInput, generics: &syn::Generics, root: &TokenStream) -
   // Of the type that `Layout::PIN` fixes, and that `Layout::identified`, `Pun::ID` and `Scalar::ID`
   // take, whatever type the path names, so `Id::new` is its function.
   quote!({
-    let id: #root::layout::Id = #root::layout::Id::new(#name, #args);
-    id
+    let __id: #root::layout::Id = #root::layout::Id::new(#name, #args);
+    __id
   })
 }
 
@@ -2026,8 +2030,8 @@ fn valid_ranges(
     })
     .collect::<Result<Vec<_>>>()?;
   Ok(quote!({
-    let merged = const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
-    merged.0.split_at(merged.1).0
+    let __merged = const { &#root::layout::Spec::merge_ranges([#(#ranges),*]) };
+    __merged.0.split_at(__merged.1).0
   }))
 }
 
@@ -2182,14 +2186,14 @@ fn homes(input: &DeriveInput, fields: &[(Ident, &Type)], check: &TokenStream) ->
     // As visible as the type, so that the implementations of the lists can name its types.
     #vis trait __PunTypes {
       #(type #names: ?::core::marker::Sized;)*
-      fn item(p: *mut Self);
+      fn item(__p: *mut Self);
     }
 
     impl #impl_generics __PunTypes for #ident #ty_generics #where_clause {
       #(type #names = #types;)*
       // Never called, and so, `#[inline]`, never compiled to machine code.
       #[inline]
-      fn item(p: *mut Self) {
+      fn item(__p: *mut Self) {
         // SAFETY: Never called: only its type-checking matters.
         unsafe { #check }
       }
@@ -2232,7 +2236,7 @@ fn variant_homes(input: &DeriveInput, data: &DataEnum) -> (TokenStream, Vec<Vec<
     arms.push(quote!(Self::#name { #(#members: ref mut #bindings),* } => { #(#checks)* }));
     paths.push(row);
   }
-  (homes(input, &named, &quote!(match *p { #(#arms)* })), paths)
+  (homes(input, &named, &quote!(match *__p { #(#arms)* })), paths)
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -2421,10 +2425,10 @@ fn projected(start: &Ident, member: &impl ToTokens) -> TokenStream {
 /// Returns the offset of the field `member` of a `Sized` struct or a union, measured on an
 /// uninitialized value.
 fn measured(member: &impl ToTokens, root: &TokenStream) -> TokenStream {
-  let offset = projected(&format_ident!("start"), member);
+  let offset = projected(&format_ident!("__start"), member);
   quote!({
-    let value = #root::layout::Layout::uninit::<Self>();
-    let start: *const Self = value.as_ptr();
+    let __value = #root::layout::Layout::uninit::<Self>();
+    let __start: *const Self = __value.as_ptr();
     #offset
   })
 }
@@ -2474,7 +2478,7 @@ fn variant_sample(
 }
 
 /// Returns the offsets of the fields of `variant`, whose types have the homes `types`, in its
-/// sample, to which `base` points, or `otherwise` if the value there is of another variant.
+/// sample, to which `__base` points, or `otherwise` if the value there is of another variant.
 fn sample_offsets(
   variant: &syn::Variant,
   types: &[TokenStream],
@@ -2483,18 +2487,18 @@ fn sample_offsets(
   let (name, members) = (&variant.ident, variant.fields.members());
   let bindings = (0..types.len()).map(|j| format_ident!("__pun_field{}", j)).collect::<Vec<_>>();
   quote! {
-    // SAFETY (of the generated code): The reference made from `base` meets the requirements of a
-    // reference. It is not null, aligned and not dangling, because `base` is `as_ptr` of a
+    // SAFETY (of the generated code): The reference made from `__base` meets the requirements of a
+    // reference. It is not null, aligned and not dangling, because `__base` is `as_ptr` of a
     // `MaybeUninit<Self>` in the constant `SAMPLES`, which nothing writes. It points to a valid
     // `Self`, because the variant has values, which is checked before, so the sample is the variant
     // made of samples of its fields, which are valid.
-    match unsafe { &*base } {
+    match unsafe { &*__base } {
       Self::#name { #(#members: #bindings),* } => [#(
         // SAFETY (of the generated code): Each binding is a reference to a field of the value at
-        // `base`, made from `base`. So both pointers are derived from the same allocation, and the
-        // bytes between them are in it, as `byte_offset_from_unsigned` requires. The distance is
-        // the offset of the field, not negative, as it requires too.
-        unsafe { (#bindings as *const #types).byte_offset_from_unsigned(base) }
+        // `__base`, made from `__base`. So both pointers are derived from the same allocation, and
+        // the bytes between them are in it, as `byte_offset_from_unsigned` requires. The distance
+        // is the offset of the field, not negative, as it requires too.
+        unsafe { (#bindings as *const #types).byte_offset_from_unsigned(__base) }
       ),*],
       #[allow(unreachable_patterns)]
       _ => #otherwise,
@@ -2815,9 +2819,9 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
 
   // Layout of the fields.
   let offsets_trait = (!sized).then(|| {
-    // `base` points to a `Self` in `memory`, all of whose places are in that allocation
+    // `__base` points to a `Self` in `__memory`, all of whose places are in that allocation
     // (`Layout::measure_base`).
-    let base = format_ident!("base");
+    let base = format_ident!("__base");
     let measured = fields.iter().map(|field| projected(&base, &field.member));
     // The impl of `Offsets` for memory of any size.
     let mut sized_memory = generics.clone();
@@ -2852,11 +2856,11 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
       {
         #[allow(unused_variables)]
         const OFFSETS: [::core::primitive::usize; #count] = {
-          let memory = #root::layout::Layout::uninit::<[::core::primitive::u8; __PunMemory]>();
+          let __memory = #root::layout::Layout::uninit::<[::core::primitive::u8; __PunMemory]>();
           // SAFETY: As for `__PunOffsets`, these are the requirements of `measure_base`.
-          let base = unsafe {
+          let __base = unsafe {
             #root::layout::Layout::measure_base::<Self, __PunMemory>(
-              &memory,
+              &__memory,
               <Self as #root::Pun>::PROBE,
             )
           };
@@ -3068,14 +3072,14 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
   let same = data.fields.iter().zip(&fields).enumerate().map(|(i, (declared, field))| {
     let member = &field.member;
     let written = home(&this, &format_ident!("F{}", i), &declared.ty);
-    let same = same_type(&quote!((*p).#member), &written, &declared.ty);
+    let same = same_type(&quote!((*__p).#member), &written, &declared.ty);
     // The field of an eager aim is the `InPlace<T>` of `puns`, which no safe code makes, where `T`
     // is its type in the layout, tied by a function of `Layout`, which the type of `LAYOUT` fixes,
     // and not by a path, which could name another type `InPlace<T>` for some `T`.
     let home = &field.home;
     let in_place = in_place_field(&field.options).then(|| {
       located(
-        quote!(#root::layout::Layout::in_place::<#home>(&mut (&raw mut (*p).#member));),
+        quote!(#root::layout::Layout::in_place::<#home>(&mut (&raw mut (*__p).#member));),
         declared.ty.span(),
       )
     });
@@ -3087,8 +3091,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<TokenStream> 
     input,
     &named,
     &quote! {
-      let Self { #(#members: _),* } = *p;
-      let Self { .. } = *p;
+      let Self { #(#members: _),* } = *__p;
+      let Self { .. } = *__p;
       #(#same)*
     },
   );
@@ -3332,8 +3336,8 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<TokenStream> {
       const SPEC: #root::layout::Spec = if #root::layout::Spec::is_zero_sized::<Self>() {
         #root::layout::Spec::any::<Self>()
       } else {
-        let merged = const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
-        #root::layout::Spec::native_ranges::<Self>(merged.0.split_at(merged.1).0)
+        let __merged = const { &#root::layout::Spec::sorted_ranges([#(#variants),*]) };
+        #root::layout::Spec::native_ranges::<Self>(__merged.0.split_at(__merged.1).0)
       };
     }
   })
@@ -3391,12 +3395,12 @@ fn derive_view(
     let (name, at) = (decide(i), index(i));
     let bases = (i + 1..count).map(|j| {
       let base = decide(j);
-      quote!(#j => { let _ = Self::#base::<HEAD>(known); })
+      quote!(#j => { let _ = Self::#base::<HEAD>(__known); })
     });
     // The last variant has no later one to be decided from.
     let base = (i + 1 < count).then(|| {
       quote! {
-        if #root::view::open::<Self, #at, #count, HEAD>(known) {
+        if #root::view::open::<Self, #at, #count, HEAD>(__known) {
           match const { #root::view::base_of::<Self, #at, HEAD>() } {
             #(#bases)*
             _ => {}
@@ -3408,26 +3412,26 @@ fn derive_view(
       #[doc(hidden)]
       #[inline(always)]
       const fn #name<const HEAD: ::core::primitive::bool>(
-        known: &mut #known,
+        __known: &mut #known,
       ) -> #option<&#lifetime #ty> {
         #base
-        #root::view::decide::<Self, #at, #count, HEAD>(known)
+        #root::view::decide::<Self, #at, #count, HEAD>(__known)
       }
     }
   });
   let from_heads = references.iter().enumerate().map(|(i, (variant, _))| {
     let name = decide(i);
     quote! {
-      if let #option::Some(value) = Self::#name::<true>(&mut known) {
-        return #result::Ok((Self::#variant(value), known.rest(#i)));
+      if let #option::Some(__value) = Self::#name::<true>(&mut __known) {
+        return #result::Ok((Self::#variant(__value), __known.rest(#i)));
       }
     }
   });
   let wholes = references.iter().enumerate().map(|(i, (variant, _))| {
     let name = decide(i);
     quote! {
-      if let #option::Some(value) = Self::#name::<false>(&mut known) {
-        return #result::Ok(Self::#variant(value));
+      if let #option::Some(__value) = Self::#name::<false>(&mut __known) {
+        return #result::Ok(Self::#variant(__value));
       }
     }
   });
@@ -3457,7 +3461,7 @@ fn derive_view(
       /// A call compiles only if the type of each variant meets the compile-time conditions of
       /// `puns::from_bytes`.
       #vis const fn from_head(bytes: #bytes) -> #result<(Self, #bytes), #root::Error> {
-        let mut known = #root::view::Known::<Self, #count, true>::new(bytes);
+        let mut __known = #root::view::Known::<Self, #count, true>::new(bytes);
         #(#from_heads)*
         #result::Err(#root::Error::Validity { at: 0 })
       }
@@ -3476,7 +3480,7 @@ fn derive_view(
       /// A call compiles only if the type of each variant meets the compile-time conditions of
       /// `puns::from_bytes`.
       #vis const fn from_bytes(bytes: #bytes) -> #result<Self, #root::Error> {
-        let mut known = #root::view::Known::<Self, #count, false>::new(bytes);
+        let mut __known = #root::view::Known::<Self, #count, false>::new(bytes);
         #(#wholes)*
         #result::Err(#root::Error::Validity { at: 0 })
       }
@@ -3695,9 +3699,9 @@ fn derive_tagged(
     offsets.push(quote! {
       const #name: [#usize; #n] = {
         // Bound by `let`, so that the samples live as long as the pointers into them.
-        let samples = &<Self as __PunShapes>::SAMPLES;
-        let base = #layout::sample_of(samples, #i);
-        if base.is_null() {
+        let __samples = &<Self as __PunShapes>::SAMPLES;
+        let __base = #layout::sample_of(__samples, #i);
+        if __base.is_null() {
           #computed
         } else {
           #measured
@@ -3735,7 +3739,7 @@ fn derive_tagged(
       // variants, which are its valid values, and it holds no `UnsafeCell`.
       unsafe impl #root::Scalar for #tag {
         const SPEC: #root::layout::Spec = {
-          let merged = const {
+          let __merged = const {
             // SAFETY: `bits_of` requires every byte of a value of `#tag` to be initialized. As for
             // `TAGS` below, this holds with a primitive representation, and is not established
             // with `repr(C)` alone, where the error of const evaluation is relied on.
@@ -3743,7 +3747,7 @@ fn derive_tagged(
               #(unsafe { #root::layout::Spec::bits_of(#tag::#names) }),*
             ])
           };
-          #root::layout::Spec::native_ranges::<Self>(merged.0.split_at(merged.1).0)
+          #root::layout::Spec::native_ranges::<Self>(__merged.0.split_at(__merged.1).0)
         };
       }
 
@@ -3763,7 +3767,7 @@ fn derive_tagged(
         const SAMPLES: #root::layout::Samples<Self, #count> = [#(#samples),*];
         #(#offsets)*
         const TAGS: [::core::primitive::u128; #count] = {
-          let tags =
+          let __tags =
           // SAFETY (of the generated code): `#tag` is an enum without fields, `repr(C)` or of a
           // primitive representation, without `align`. With a primitive representation, such an
           // enum is that integer, which holds its discriminant (`docs/soundness.md`, "What Rust
@@ -3816,39 +3820,39 @@ fn derive_tagged(
           // The byte after the tag that the derive read, set to 0 and to 255 in a copy of each
           // sample, which changes the tag of the enum as compiled if it is wider, and otherwise
           // a field or padding of the variant, which leaves its variant as it is.
-          let after = <#tag as #root::Pun>::LAYOUT.size();
-          let samples = &<Self as __PunShapes>::SAMPLES;
-          let mut i = 0;
-          while i < #count {
-            let sample = #layout::sample_of(samples, i);
-            if !sample.is_null() {
-              let (values, mut byte) = ([0, 255], 0);
-              while byte < 2 {
-                // SAFETY (of the generated code): `sample` is not null, and points to a
+          let __after = <#tag as #root::Pun>::LAYOUT.size();
+          let __samples = &<Self as __PunShapes>::SAMPLES;
+          let mut __i = 0;
+          while __i < #count {
+            let __sample = #layout::sample_of(__samples, __i);
+            if !__sample.is_null() {
+              let (__values, mut __byte) = ([0, 255], 0);
+              while __byte < 2 {
+                // SAFETY (of the generated code): `__sample` is not null, and points to a
                 // `MaybeUninit<Self>` in `SAMPLES`, so it is aligned and valid for reads of the
                 // bytes of a `Self`, as `with_byte` requires.
-                let changed = unsafe {
-                  #layout::with_byte(sample, after, values[byte])
+                let __changed = unsafe {
+                  #layout::with_byte(__sample, __after, __values[__byte])
                 };
-                // SAFETY (of the generated code): The reference made from `as_ptr` of `changed`, a
+                // SAFETY (of the generated code): The reference made from `as_ptr` of `__changed`, a
                 // local `MaybeUninit<Self>`, is not null, aligned, and not dangling. It points to a
-                // sample whose byte `after` may have been changed, so it may be no `Self`. This
+                // sample whose byte `__after` may have been changed, so it may be no `Self`. This
                 // constant is evaluated at compile time, where the `match`, which reads the
                 // variant, relies on the behaviors of `rustc` that `discover` relies on, and that
                 // `docs/soundness.md` discloses ("Errors of const evaluation" and "The
                 // variant read from the tag"): `rustc` reports an error if the tag is not the tag
                 // of a variant, and otherwise reads the variant from the tag alone, without
                 // reading the fields.
-                let read = match unsafe { &*changed.as_ptr() } {
+                let __read = match unsafe { &*__changed.as_ptr() } {
                   #(Self::#names { .. } => #variant_indices,)*
                 };
-                #layout::same_variant(read, i);
-                byte += 1;
+                #layout::same_variant(__read, __i);
+                __byte += 1;
               }
             }
-            i += 1;
+            __i += 1;
           }
-          tags
+          __tags
         };
       }
 
@@ -3962,8 +3966,8 @@ fn derive_discovered(
     let measured = sample_offsets(variant, types, &quote!([0; #n]));
     offsets.push(quote! {
       const #name: [#usize; #n] = {
-        let sample = &<Self as __PunDiscover>::SAMPLES[#i];
-        let base = sample.as_ptr();
+        let __sample = &<Self as __PunDiscover>::SAMPLES[#i];
+        let __base = __sample.as_ptr();
         if #layout::inhabited_all(#layouts) {
           #measured
         } else {
@@ -3986,13 +3990,13 @@ fn derive_discovered(
       <Self as __PunDiscover>::DESC.holds_tag(#i),
       const {
         &#layout::rust_variant::<Self>({
-          let fields: &'static [#root::layout::Field] =
+          let __fields: &'static [#root::layout::Field] =
             if <Self as __PunDiscover>::DESC.inhabited(#i) {
               const { &#layout::sort_rust_fields::<Self, _>([#(#fields),*]) }
             } else {
               &[]
             };
-          fields
+          __fields
         })
       },
     )));
@@ -4119,8 +4123,8 @@ fn derive_union(input: &DeriveInput, data: &syn::DataUnion) -> Result<TokenStrea
     let member = &field.ident;
     // An attribute below the derive may put a struct in place of the union. The pattern of a struct
     // names each of its fields, so this one refuses a struct of several.
-    let same_field = same_type(&quote!((*p).#member), &ty, &field.ty);
-    same.push(quote!(let Self { #member: _ } = *p; #same_field));
+    let same_field = same_type(&quote!((*__p).#member), &ty, &field.ty);
+    same.push(quote!(let Self { #member: _ } = *__p; #same_field));
     named.push((name, &field.ty));
     let options = parse_options(&field.attrs, "a field of a union", &["valid"])?;
     // Measured on the union as compiled, as for a struct of the `Rust` representation: 0 if the
@@ -4469,5 +4473,88 @@ mod tests {
   #[test]
   fn a_copy_of_the_derive_has_one_name() {
     assert_eq!(this_derive(), this_derive());
+  }
+}
+
+#[cfg(test)]
+mod names {
+  use proc_macro2::{Delimiter, TokenStream, TokenTree};
+
+  fn is(token: Option<&TokenTree>, text: &str) -> bool {
+    match token {
+      Some(TokenTree::Ident(name)) => name == text,
+      Some(TokenTree::Punct(punct)) => text.starts_with(punct.as_char()),
+      _ => false,
+    }
+  }
+
+  /// Adds to `names` those that `pattern` binds. One after a `#` is a value of the derive.
+  fn bound_by(pattern: &[TokenTree], names: &mut Vec<String>) {
+    for (i, token) in pattern.iter().enumerate() {
+      let before = i.checked_sub(1).and_then(|i| pattern.get(i));
+      match token {
+        TokenTree::Group(group) => {
+          bound_by(&group.stream().into_iter().collect::<Vec<_>>(), names);
+        }
+        TokenTree::Ident(name) if !is(before, "#") && !is(before, ":") => {
+          let name = name.to_string();
+          let lower = name.starts_with(|first: char| first.is_lowercase() || first == '_');
+          if lower && !["mut", "ref", "_"].contains(&name.as_str()) {
+            names.push(name);
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+
+  /// Adds to `names` those that the templates of `tokens` bind by `let`, by `for` and as parameters.
+  fn bound(tokens: TokenStream, template: bool, names: &mut Vec<String>) {
+    let tokens = tokens.into_iter().collect::<Vec<_>>();
+    for (i, token) in tokens.iter().enumerate() {
+      let before = |n: usize| i.checked_sub(n).and_then(|i| tokens.get(i));
+      if let TokenTree::Group(group) = token {
+        let quote = is(before(2), "quote") || is(before(2), "quote_spanned");
+        bound(group.stream(), template || quote && is(before(1), "!"), names);
+      }
+      if !template {
+        continue;
+      }
+      let rest = &tokens[i + 1..];
+      // The colon before a type, and not one of a path.
+      let colon = |rest: &[TokenTree], at: usize| {
+        is(rest.get(at), ":")
+          && !is(rest.get(at + 1), ":")
+          && !is(at.checked_sub(1).and_then(|at| rest.get(at)), ":")
+      };
+      if is(Some(token), "let") {
+        let end = (0..rest.len()).find(|&at| is(rest.get(at), "=") || colon(rest, at));
+        bound_by(&rest[..end.unwrap_or(rest.len())], names);
+      } else if is(Some(token), "for") && is(rest.get(1), "in") {
+        bound_by(&rest[..1], names);
+      } else if is(Some(token), "fn") {
+        let parameters = rest.iter().find_map(|token| match token {
+          TokenTree::Group(group) if group.delimiter() == Delimiter::Parenthesis => {
+            Some(group.stream().into_iter().collect::<Vec<_>>())
+          }
+          _ => None,
+        });
+        let parameters = parameters.unwrap_or_default();
+        for at in (1..parameters.len()).filter(|&at| colon(&parameters, at)) {
+          bound_by(&parameters[at - 1..at], names);
+        }
+      }
+    }
+  }
+
+  /// A pattern takes a static or a constant of the module of the type that has the name it binds.
+  #[test]
+  fn the_names_that_the_generated_code_binds_are_its_own() {
+    let mut names = vec![];
+    bound(include_str!("lib.rs").parse().unwrap(), false, &mut names);
+    assert!(names.len() > 20, "{names:?}");
+    // The documentation of the functions of a view shows their parameter.
+    names.retain(|name| !name.starts_with("__") && name != "bytes");
+    assert!(names.is_empty(), "{names:?}");
   }
 }
