@@ -14,14 +14,17 @@ bytes][api#initialized-bytes]).
 The *extent* of a value is its size up to the end of its trailing slice. It leaves out the padding
 that may follow the slice, which [`size_of_val`] counts. A `repr(C)` struct of a `u32` and a `[u8]`
 of one element has an extent of 5 bytes, and a size of 8 where `u32` has alignment 4. A `size` rule
-gives the extent of a value, and [`from_head`] reads it to know how many bytes the value takes.
+gives the extent of a value, and [`from_head`] reads it to know how many bytes the value takes. A
+struct whose last field has such a rule ends where that field ends. So for an Ethernet frame that
+holds an IPv4 packet with a `size` rule, [`from_head`] returns the padding of the frame as the rest.
 
 ## Scalars
 
 A *scalar* is bytes read as one unsigned integer in a byte order, with a set of valid values. A
 `bool` is 0 or 1, a `char` is in one of two ranges, and a `NonZero` is anything but 0. A scalar that
 restricts its values has 1 to 16 bytes, and one that accepts any bytes may have any size. A [`Spec`]
-describes a scalar. One of [`Spec::maybe_uninit`] is padding wherever a source is read.
+describes a scalar. A scalar that [`Spec::maybe_uninit`] describes is padding wherever a source is
+read.
 
 ## Patterns
 
@@ -98,11 +101,12 @@ reference to it.
 
 ## `MaybeUninit` and `PhantomData`
 
-`MaybeUninit<T>` is padding with the size and the alignment of `T`. It accepts any bytes, and as a
-source it proves only a target that accepts any bytes too. Through a `&mut`, both directions count.
-A `&mut T` is made from a `MaybeUninit<T>` only if `T` requires no byte initialized. A
-`&mut MaybeUninit<T>` may write uninitialized bytes, so it is made only from a source that accepts
-them there. `MaybeUninit<T>` is `Pun` only if `T` is, so that it never holds an `UnsafeCell`.
+`MaybeUninit<T>` is padding with the size and the alignment of `T`. It accepts any bytes,
+uninitialized ones included, and as a source it proves only a target that accepts those too. What is
+written through a `&mut` stays in the source, so a pun of a `&mut` is decided in both directions: a
+`&mut T` is made from a `&mut MaybeUninit<T>` only if `T` requires no byte initialized, and a
+`&mut MaybeUninit<T>`, which may write uninitialized bytes, only from a source that accepts them
+there. `MaybeUninit<T>` is `Pun` only if `T` is, so that it never holds an `UnsafeCell`.
 
 `PhantomData<T>` is a scalar with no bytes, so types that differ only in phantom parameters or
 lifetimes have the same layout ([What deriving `Pun` means][soundness#what-deriving-pun-means]).
@@ -367,8 +371,8 @@ An enum is laid out as follows:
 - **An enum without fields** is its discriminant, in the least integer of 1, 2, 4, 8 or 16 bytes
   that holds every discriminant, signed if one is negative, in the byte order of the target. It has
   no byte if it has one variant or none.
-- **A variant is absent** if its fields have no values, size 0 and alignment 1. It takes no value of
-  the tag. If only one variant is not absent, the enum is its fields.
+- **A variant is absent** if it has no values and each of its fields has size 0 and alignment 1. It
+  takes no value of the tag. If only one variant is not absent, the enum is its fields.
 - **A direct tag** is an unsigned integer at offset 0 that holds the index of the variant. It is as
   wide as the least alignment of the first field of each variant (among those that are not of size 0
   and alignment 1), and at least wide enough for every index. If no integer of that width has that

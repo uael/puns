@@ -177,11 +177,12 @@ compile for a shared aim.
 ## Regions
 
 A *region* is a named range of the last field of a struct, at the cursor, with the size that
-[`regions`][macro@Pun#regions] gives it. Regions are lazy unless they say `eager`. The check of the
-struct then requires only that the region's size can be computed, and that the region fits in the
-tail, aligned for its type. The bytes of a region with a type are checked at each read, as
-[`from_bytes`] checks bytes. So to prove a lazy region, the source needs one whose type has the same
-alignment, or the same type where the region stores its size.
+[`regions`][macro@Pun#regions] gives it. Regions are lazy unless `eager` stands before their name,
+as in `regions(eager origin: Point = 4, rest)`. For a lazy region, the check of the struct requires
+only that its size can be computed, and that it fits in the tail, aligned for its type. The bytes of
+a lazy region with a type are checked at each read, as [`from_bytes`] checks bytes. So to prove a
+lazy region, the source needs one whose type has the same alignment, or the same type where the
+region stores its size.
 
 The expression of a size cannot name another region. So one that reads a length stored after another
 region computes again where that length is, as in the QUIC packets of [`transport.rs`].

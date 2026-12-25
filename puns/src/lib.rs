@@ -428,9 +428,8 @@ pub use layout::{crc32, sum16};
 /// field's bytes are consecutive [regions](crate::reference::aims#regions) from the cursor, each
 /// value aligned for its type by its offset in the struct, after what it stores before it. A region
 /// with `= EXPR` is that many bytes, one without is as large as what its type stores, and the last
-/// one without takes the rest. A region without a type is `[u8]`. The field of eager regions is an
-/// `InPlace` of bytes. A type parameter that only a region names needs a `PhantomData` field
-/// (E0392).
+/// one without takes the rest. A region without a type is `[u8]`. A type parameter that only a
+/// region names needs a `PhantomData` field (E0392).
 ///
 /// A region with a type is checked when it is read:
 ///
@@ -459,6 +458,34 @@ pub use layout::{crc32, sum16};
 /// // The bytes of `origin` are checked when it is read: a `y` over 1000 is not a `Point`.
 /// let far = puns::from_bytes::<Shape>(&[1, 0, 2, 0xff, 0xff]).unwrap();
 /// assert_eq!(far.origin().err(), Some(puns::Error::Validity { at: 3 }));
+/// ```
+///
+/// With `eager` before its name, a region is checked with the struct, and its method returns the
+/// value without a `Result`. The field is then an [`InPlace`] of bytes:
+///
+/// ```
+/// use puns::{InPlace, Pun, num::u16be};
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Point {
+///   x: u16be,
+///   #[pun(valid(..=1000))]
+///   y: u16be,
+/// }
+///
+/// #[derive(Pun)]
+/// #[repr(C)]
+/// struct Shape {
+///   kind: u8,
+///   #[pun(regions(eager origin: Point = 4, rest))]
+///   data: InPlace<[u8]>,
+/// }
+///
+/// let shape = puns::from_bytes::<Shape>(&[1, 0, 2, 0, 3, 9]).unwrap();
+/// assert_eq!((shape.origin().x.get(), shape.rest()), (2, &[9][..]));
+/// let far = puns::from_bytes::<Shape>(&[1, 0, 2, 0xff, 0xff]);
+/// assert_eq!(far.err(), Some(puns::Error::Validity { at: 3 }));
 /// ```
 ///
 /// ## `valid`
@@ -2058,7 +2085,9 @@ pub enum Error {
     /// - A scalar, or a pattern such as a `str`.
     /// - An enum whose tag is no variant's, or a union none of whose fields fits.
     /// - A struct with a rule that does not hold, or an aim that leads to no pointee that fits
-    ///   there. The offset is that of the struct, and does not say which rule failed.
+    ///   there. The offset is that of the struct, and does not say which rule failed. A condition
+    ///   on one field can be written as [`valid`](macro@Pun#valid) or as the field's type, such as
+    ///   [`u8c<1>`](num::u8c), and the offset is then that of the field.
     /// - A pointee whose own pointees end past the start of what follows it in the order of a copy.
     ///
     /// The offset is 0 for a `size` or `len` rule read by `from_head`, and for a
@@ -2216,8 +2245,8 @@ const fn unmet(
     return Some(
       Message::new(
         "a byte that the target requires to be initialized is padding in the source.\nIf it is \
-         between or after the fields of a struct or of a variant, declare it as a field, such as \
-         `reserved: [u8; 3]`",
+         between or after the fields of a struct or of a variant of an enum, even one without \
+         fields, declare it as a field, such as `reserved: [u8; 3]`",
       )
       .at(offset.saturating_sub(shift)),
     );

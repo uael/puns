@@ -298,10 +298,10 @@ through a union, since no stable `const fn` gives the address on Rust 1.99. Of t
 > originally created from an integer. [...] (And even outside `const`, such transmutation is
 > touching on many unspecified aspects of the Rust memory model and should be avoided. [...])
 
-At run time, `core` does not call it undefined behavior, but says to avoid it, and no documentation
-promises that the integer is the address, which is never made into a pointer again.
-A check of an address does not compile in a constant ([In a constant][api#in-a-constant]), and runs
-under Miri with strict provenance.
+At run time, `core` does not call it undefined behavior, but says to avoid it. No documentation
+promises that the integer is the address. `puns` only reads the alignment from it, and never makes a
+pointer of it again. A check of an address does not compile in a constant ([In a
+constant][api#in-a-constant]), and runs under Miri with strict provenance.
 
 #### The provenance of a reference to a value with an eager aim
 

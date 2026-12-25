@@ -1,7 +1,7 @@
 # Not done yet
 
-What is planned, each with what it would allow. How each item would be done, and what it would
-cost, is in [Not done yet][not-done] of `puns/CLAUDE.md`, under the same title.
+What is planned, each with what it would allow. Contributors find how each would be done, and what
+it would cost, under the same title in [`puns/CLAUDE.md`][not-done].
 
 - **`Vec`, `String` and maps, through their contents.** The bytes of a `Vec` are a pointer and
   lengths, so today a pun reinterprets what it holds, as [`pun_ref`] of `v.as_slice()`. Planned: a
