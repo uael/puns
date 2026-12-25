@@ -337,27 +337,27 @@ name is a field that the optimizer keeps in a register. The derive reports an ex
 limit where it is, with the numbers.
 
 [how_puns_decides#parts-that-share-a-check]: how_puns_decides.md#parts-that-share-a-check
-[`codegen.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.5/puns/examples/codegen.rs
-[`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.5/puns/examples/ethernet.rs
-[`transport.rs`]: https://github.com/uael/puns/blob/v0.3.0-beta.5/puns/examples/transport.rs
+[`codegen.rs`]: https://github.com/uael/puns/blob/v0.3.0/puns/examples/codegen.rs
+[`ethernet.rs`]: https://github.com/uael/puns/blob/v0.3.0/puns/examples/ethernet.rs
+[`transport.rs`]: https://github.com/uael/puns/blob/v0.3.0/puns/examples/transport.rs
 
-[`Error::Validity`]: https://docs.rs/puns/0.3.0-beta.5/puns/enum.Error.html#variant.Validity
-[`from_head`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.from_head.html
-[`layout::Crc`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/struct.Crc.html
-[`layout::Dfa`]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/struct.Dfa.html
-[`try_pun`]: https://docs.rs/puns/0.3.0-beta.5/puns/fn.try_pun.html
+[`Error::Validity`]: https://docs.rs/puns/0.3.0/puns/enum.Error.html#variant.Validity
+[`from_head`]: https://docs.rs/puns/0.3.0/puns/fn.from_head.html
+[`layout::Crc`]: https://docs.rs/puns/0.3.0/puns/layout/struct.Crc.html
+[`layout::Dfa`]: https://docs.rs/puns/0.3.0/puns/layout/struct.Dfa.html
+[`try_pun`]: https://docs.rs/puns/0.3.0/puns/fn.try_pun.html
 [aims]: aims.md
 [layouts#padding-and-extent]: layouts.md#padding-and-extent
 [aims#regions]: aims.md#regions
 [how_puns_decides#requirements]: how_puns_decides.md#requirements
 [not_yet]: not_yet.md
-[fn@crc32]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/fn.crc32.html
-[fn@sum16]: https://docs.rs/puns/0.3.0-beta.5/puns/layout/fn.sum16.html
+[fn@crc32]: https://docs.rs/puns/0.3.0/puns/layout/fn.crc32.html
+[fn@sum16]: https://docs.rs/puns/0.3.0/puns/layout/fn.sum16.html
 [soundness#eager-aims]: soundness.md#eager-aims
 [soundness#what-deriving-pun-means]: soundness.md#what-deriving-pun-means
 [rust_version_and_targets#limits-of-rust]: rust_version_and_targets.md#limits-of-rust
-[macro@Pun#assert]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#assert
-[macro@Pun#len]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#len
-[macro@Pun#pointer]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#pointer
-[macro@Pun#regions]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#regions
-[macro@Pun#size]: https://docs.rs/puns/0.3.0-beta.5/puns/derive.Pun.html#size
+[macro@Pun#assert]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#assert
+[macro@Pun#len]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#len
+[macro@Pun#pointer]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#pointer
+[macro@Pun#regions]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#regions
+[macro@Pun#size]: https://docs.rs/puns/0.3.0/puns/derive.Pun.html#size

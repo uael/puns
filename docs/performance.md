@@ -200,9 +200,9 @@ mostly does not do, so measure the checks in a release build.
 [aims]: aims.md
 [aims#bounds-of-a-check]: aims.md#bounds-of-a-check
 [rules#reading-the-bytes-of-the-value]: rules.md#reading-the-bytes-of-the-value
-[build-time]: https://github.com/uael/puns/blob/v0.3.0-beta.5/xtask/src/build_time.rs
-[checks]: https://github.com/uael/puns/blob/v0.3.0-beta.5/puns/benches/checks.rs
-[codegen]: https://github.com/uael/puns/blob/v0.3.0-beta.5/puns/examples/codegen.rs
+[build-time]: https://github.com/uael/puns/blob/v0.3.0/xtask/src/build_time.rs
+[checks]: https://github.com/uael/puns/blob/v0.3.0/puns/benches/checks.rs
+[codegen]: https://github.com/uael/puns/blob/v0.3.0/puns/examples/codegen.rs
 [commit]: https://github.com/uael/puns/commit/98bb00fa9c47c24cc8123dffb752d31768ce0459
-[record]: https://github.com/uael/puns/blob/v0.3.0-beta.5/docs/checks.txt
-[chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0-beta.5/docs/charts/checks.svg
+[record]: https://github.com/uael/puns/blob/v0.3.0/docs/checks.txt
+[chart]: https://raw.githubusercontent.com/uael/puns/v0.3.0/docs/charts/checks.svg
