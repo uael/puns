@@ -1,10 +1,11 @@
-//! The code that the derive writes names each item by its whole path: every kind of type derives
-//! `Pun` in a module without the prelude where the names of the primitive types mean another type,
+//! The code that the derive writes names each item by its whole path, and what it binds by names of
+//! its own: every kind of type derives `Pun` in a module without the prelude where the names of the
+//! primitive types mean another type, which has a static for each name that a pattern would take,
 //! and has constants of its own with the names of those of `Pun`.
 
 mod renamed {
   #![no_implicit_prelude]
-  #![allow(dead_code, non_camel_case_types)]
+  #![allow(dead_code, non_camel_case_types, non_upper_case_globals)]
 
   use ::core::{prelude::v1::derive, primitive as p};
   use ::puns::{InPlace, Pun, num::u16be};
@@ -26,6 +27,15 @@ mod renamed {
   type isize = ();
   type f32 = ();
   type f64 = ();
+
+  macro_rules! statics {
+    ($($name:ident)*) => {$(static $name: p::u8 = 0;)*};
+  }
+
+  statics! {
+    after base byte changed fields i id known memory merged p read sample samples start tags value
+    values
+  }
 
   #[derive(Pun)]
   #[repr(u8)]
